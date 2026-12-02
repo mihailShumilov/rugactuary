@@ -1,7 +1,7 @@
 /**
  * Merkle tree for commitment batches (BUILD_SPEC §9.1).
  * leaf = sha256(0x00 ‖ jcs_bytes); node = sha256(0x01 ‖ left ‖ right); odd level → duplicate the last node.
- * Leaf ORDER is the caller's job: predictions sorted by pool (then h), outcomes by prediction_id.
+ * Leaf ORDER is the caller's job (see batch.ts): records sorted by id in UTF-8 byte order.
  */
 import { fromHex, sha256, toHex } from "./hash";
 
