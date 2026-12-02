@@ -506,7 +506,8 @@ backfill_progress(slice_key TEXT PK, status TEXT, pools INTEGER, updated_at INTE
    - **The label window starts at the commit's `block_time`, not at t0** (§7.2). That removes any doubt about forecasts written after the fact.
 
 #### B) Resolver (cron hourly)
-- Select predictions whose `block_time + 7d ≤ now` and that have no outcome yet.
+- Reserve at window end: the collector takes a `poolsMulti` observation at `e = floor_to_hour(block_time + H)` for every committed record (valid only within `[e, e+2h]`, plus a re-check at `e + 24h` for pools missing from the response; protocol P1 §3). The hourly resolver uses OHLCV only.
+- Select predictions (per head H ∈ {24h, 72h, 7d}) whose `e ≤ now` and that have no outcome yet.
 - For each: `poolOhlcv` hour candles over `[block_time, block_time+7d]` with `include_empty_intervals=true`, plus the observed reserve (`poolsMulti`) at maturity (check on 10 Dec whether `poolsMulti` still returns pools that megafilter has dropped; if not, label by OHLCV + trades only). Compute the label (§7.2).
 - Write `outcomes`. Seal the hour's outcomes into a **resolve batch** (Merkle root of outcome records). Commit a Memo that includes the batch Brier score.
 - Recompute `metrics_snapshots` (§7.7).
@@ -642,7 +643,7 @@ Not used in v1. ADR 001 measured a median abs error of 83% for a trade-flow reco
 - **Models:**
   1. **Baseline A:** base rate per (DEX × offset_bucket).
   2. **Baseline B:** logistic regression (standardized features, L2), isotonic-calibrated.
-  3. **Main:** LightGBM binary, monotone constraints where sensible (e.g. `dev_sold_frac` ↑ → risk ↑), early stopping on validation log loss, ≤ 400 trees, ≤ 31 leaves, then **isotonic calibration** on a held-out calibration fold.
+  3. **Main:** LightGBM binary, monotone constraints where sensible (e.g. `dev_sold_frac` ↑ → risk ↑), early stopping on a pool-grouped, time-ordered inner hold-out from the training fold only (never the validation fold; protocol P1 §5), ≤ 400 trees, ≤ 31 leaves, then **isotonic calibration** on a held-out calibration fold.
 - **Forward-only baseline C:** GT Score observed at t0 → isotonic map to probability, fitted on the earliest resolved forward week. Report it once enough rows resolve.
 - **Outputs:**
   - `model.json` (§7.6);
@@ -731,8 +732,10 @@ No TreeSHAP in TS for v1. Instead:
 {"v":1,"kind":"prediction","batch":"c-2026-12-03T10:15Z","pool":"<addr>","mint":"<mint>",
  "dex":"pumpswap","quote":"SOL","t0":1796292900,"offset_h":6,
  "model":"<model_hash>","fv":"F1","lv":"L1","features_sha256":"<hex>",
- "p_death":0.741000,"lgd":0.940000,"el_frac":0.712000,"price_t0":0.000123,"reserve_t0":31450.12}
+ "h":168,"p_death":0.741000,"p_a":0.690000,"p_b":0.702000,"gt_score_t0":41.2,
+ "lgd":0.940000,"el_frac":0.712000,"price_t0":0.000123,"reserve_t0":31450.12}
 ```
+- One record per head (`h` ∈ {24, 72, 168}); prediction id `${batch}:${pool}:${h}`; `p_death` clipped to [0.001, 0.999] (protocol P1 §2). Outcome records and resolve batches carry `h` too.
 - **Outcome record:** `{ "v":1, "kind":"outcome", "prediction_id", "died", "death_time", "death_reason", "end_price_ratio", "end_reserve_usd" }`.
 - **Merkle tree:**
   - leaf = `sha256(0x00 ‖ jcs_bytes)`; node = `sha256(0x01 ‖ left ‖ right)`;
@@ -857,7 +860,7 @@ Output is human-readable and also JSON (`--json`). The README shows a one-liner 
   - Hero probability as an integer %. Tables use 1 decimal. Never show more precision than calibration supports.
   - USD: `$1,234`, and `$12.3k` above 10k.
   - Addresses: `Ab12…xY9z` with copy button and Solscan link.
-  - Always show the horizon: "within 7 days".
+  - Always show the horizon as an end state: "dead at day 7" / "still dead after 7 days" (label L1 is the state at the window end, not "ever dead within 7 days"; protocol P1 §1).
   - Our numbers carry the "Rug Actuary estimate" label. A persistent footer says "Not financial advice."
   - Plain language for newcomers; the technical detail lives in the Data X-ray and `/method`.
 - **Data X-ray:**
