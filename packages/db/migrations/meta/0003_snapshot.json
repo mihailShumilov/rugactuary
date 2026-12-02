@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "33b29cdd-c4bc-456e-9a2a-6bba513a1912",
+  "id": "fd62ef3d-920c-444e-a115-770ae1941375",
   "prevId": "3617c79e-14ae-45fc-920b-a0acdcbb0c45",
   "tables": {
     "api_usage": {
@@ -327,6 +327,21 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "model_hash": {
+          "name": "model_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "job_errors": {
+          "name": "job_errors",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
         }
       },
       "indexes": {
@@ -643,6 +658,20 @@
         },
         "last_trades_ts": {
           "name": "last_trades_ts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "gt_category_pumpfun": {
+          "name": "gt_category_pumpfun",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "launchpad_details_present": {
+          "name": "launchpad_details_present",
           "type": "integer",
           "primaryKey": false,
           "notNull": false,

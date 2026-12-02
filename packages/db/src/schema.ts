@@ -21,6 +21,9 @@ export const pools = sqliteTable(
     scopeReason: text("scope_reason"),
     // `to` (= t0) of the last trades/range fetch; trades up to it are stored in R2 RAW (trades/<pool>/…).
     lastTradesTs: integer("last_trades_ts"),
+    // Literal tokenInfo signals (protocol §4), stored once at the first prediction job; null until read.
+    gtCategoryPumpfun: integer("gt_category_pumpfun"),
+    launchpadDetailsPresent: integer("launchpad_details_present"),
   },
   (t) => [index("pools_base_mint_idx").on(t.baseMint), index("pools_created_at_idx").on(t.createdAt)],
 );
@@ -59,6 +62,8 @@ export const decisionPoints = sqliteTable(
     reason: text("reason"),
     t0: integer("t0"), // fetch time of the pools/multi snapshot (protocol P1 §2)
     snapshotId: integer("snapshot_id"),
+    modelHash: text("model_hash"), // MODEL_HASH active when the point was processed (null if unset)
+    jobErrors: integer("job_errors").notNull().default(0), // PoolJob errors (gate-wait retries not counted)
   },
   (t) => [primaryKey({ columns: [t.poolAddress, t.offsetH] }), index("decision_points_due_idx").on(t.status, t.dueAt)],
 );
