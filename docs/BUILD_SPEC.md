@@ -1452,7 +1452,7 @@ Critical path: **forward commitments must start on 3 Dec**. Forecasts made on 3�
 |---|---|---|---|
 | M0 | 2 Dec eve | Scaffold & tooling (§17.1) | CI green; dev server shows tokens; agents/skills/MCP present |
 | M1 | 2–3 Dec | **Data probe & go/no-go** (§6.7) | ADR 001 with numbers: DEX ids, dead-pool enumeration verdict, trades/range lookback, reserve reconstruction error, credits/pool; Plan A or B chosen |
-| M2 | 3 Dec by 20:00 | **Forward pipeline live + protocol commit** | Protocol memo confirmed on mainnet; collector + decision points + predictions + commit batches running in prod for ≥ 6 h; model **M0** = cohort base rates from a mini-backfill (~500 pools) or logistic if ready; `/status` live; verifier verifies the first batch |
+| M2 | 3 Dec by 20:00 (protocol + M0 commit ~22:30 UTC, after the first pilot 24 h labels; ADR 001 follow-up) | **Forward pipeline live + protocol commit** | Protocol memo confirmed on mainnet; collector + decision points + predictions + commit batches running in prod for ≥ 6 h; model **M0** = cohort base rates from a mini-backfill (~500 pools) or logistic if ready; `/status` live; verifier verifies the first batch |
 | M3 | 4–7 Dec | **Backfill + main model** | ~5k pools backfilled within budget; dataset exported; LightGBM M1 trained + calibrated; report.json; golden parity test green; model-critic PASS; `RA1\|model` memo for M1; engine switched to M1 |
 | M4 | 6–9 Dec | **Core product** | `/t/:mint` complete (hero, sizing, slippage, drivers, cohort curve, Data X-ray, receipt); `/track-record`; `/api/*` per §12; fixtures mode works; judge pass #1 with score table |
 | — | 9 Dec | **Scope freeze gate** | Decide cuts from §22.2 based on judge #1 and remaining time |
