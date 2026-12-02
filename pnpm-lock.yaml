@@ -168,6 +168,10 @@ importers:
         version: 4.6.7
 
   packages/core:
+    dependencies:
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
     devDependencies:
       fast-check:
         specifier: ^4.11.0
@@ -188,9 +192,22 @@ importers:
       '@rug-actuary/core':
         specifier: workspace:*
         version: link:../core
+      '@solana-program/compute-budget':
+        specifier: ^0.20.0
+        version: 0.20.0(@solana/kit@8.6.0(typescript@5.9.3))
+      '@solana-program/memo':
+        specifier: ^0.16.0
+        version: 0.16.0(@solana/kit@8.6.0(typescript@5.9.3))
       '@solana/kit':
         specifier: ^8.6.0
         version: 8.6.0(typescript@5.9.3)
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      fast-check:
+        specifier: ^4.11.0
+        version: 4.11.0
 
   tools/probe:
     dependencies:
@@ -1892,6 +1909,16 @@ packages:
   '@sindresorhus/is@7.2.0':
     resolution: {integrity: sha512-P1Cz1dWaFfR4IR+U13mqqiGsLFf1KbayybWwdd2vfctdV6hDpUkgCY0nKOLLTMSoRd/jJNjtbqzf13K8DCCXQw==}
     engines: {node: '>=18'}
+
+  '@solana-program/compute-budget@0.20.0':
+    resolution: {integrity: sha512-7SrwpFVNX6R5sjmPnqHUohCwZ3167TsWtE1Htg5wVrnsSoKfS8o1JxH033S/mYE56jGLwusYgNAwJn+Md1JmTQ==}
+    peerDependencies:
+      '@solana/kit': ^8.5.0
+
+  '@solana-program/memo@0.16.0':
+    resolution: {integrity: sha512-6lFy3qfJ/kWfvnc3rI5goHDLdQdWp1BSdK3Dyi00RnEqvkGGtxr2fHYqU70wwdU6EhMjViFwh5YNqHIFmKD/3w==}
+    peerDependencies:
+      '@solana/kit': ^8.5.0
 
   '@solana/accounts@8.6.0':
     resolution: {integrity: sha512-yIcrKjbUXzs1K6KkcRJfAHFOsn8Jpp9AeczcHOHQoBv11AxHM5KmdCTv8rnv7OObq696sd3gpbamVxtqnL0meQ==}
@@ -5055,6 +5082,14 @@ snapshots:
   '@rolldown/pluginutils@1.1.1': {}
 
   '@sindresorhus/is@7.2.0': {}
+
+  '@solana-program/compute-budget@0.20.0(@solana/kit@8.6.0(typescript@5.9.3))':
+    dependencies:
+      '@solana/kit': 8.6.0(typescript@5.9.3)
+
+  '@solana-program/memo@0.16.0(@solana/kit@8.6.0(typescript@5.9.3))':
+    dependencies:
+      '@solana/kit': 8.6.0(typescript@5.9.3)
 
   '@solana/accounts@8.6.0(typescript@5.9.3)':
     dependencies:

@@ -1,0 +1,65 @@
+/**
+ * Read-only: fetch a committed transaction and extract its memos (verifier, status pages).
+ * Decodes the base64 wire transaction with Kit codecs; memo programs are matched by
+ * `getMemosFromInstructions` (all deployed Memo program addresses).
+ */
+
+import {
+  type Address,
+  decompileTransactionMessage,
+  type GetTransactionApi,
+  getBase64Encoder,
+  getCompiledTransactionMessageDecoder,
+  getTransactionDecoder,
+  type Instruction,
+  type Rpc,
+  type Signature,
+} from "@solana/kit";
+import { getMemosFromInstructions } from "@solana-program/memo";
+
+export class TransactionNotFound extends Error {
+  override name = "TransactionNotFound";
+}
+export class UnsupportedTransaction extends Error {
+  override name = "UnsupportedTransaction";
+}
+
+export type MemoTransaction = {
+  signature: Signature;
+  slot: bigint;
+  blockTime: number | null;
+  /** Fee payer (first static account). */
+  feePayer: Address;
+  succeeded: boolean;
+  memos: string[];
+};
+
+export async function fetchMemoTransaction(
+  rpc: Rpc<GetTransactionApi>,
+  signature: Signature,
+): Promise<MemoTransaction> {
+  const tx = await rpc
+    .getTransaction(signature, { encoding: "base64", maxSupportedTransactionVersion: 0, commitment: "confirmed" })
+    .send();
+  if (tx === null) throw new TransactionNotFound(`transaction ${signature} not found`);
+  const wire = getBase64Encoder().encode(tx.transaction[0]);
+  const decoded = getTransactionDecoder().decode(wire);
+  const compiled = getCompiledTransactionMessageDecoder().decode(decoded.messageBytes);
+  let message: ReturnType<typeof decompileTransactionMessage>;
+  try {
+    // Committer memos never use address lookup tables, so no lookup data is needed.
+    message = decompileTransactionMessage(compiled);
+  } catch {
+    throw new UnsupportedTransaction(`transaction ${signature} cannot be decompiled without lookup tables`);
+  }
+  const feePayer = message.feePayer.address;
+  const instructions: readonly Instruction[] = message.instructions;
+  return {
+    signature,
+    slot: tx.slot,
+    blockTime: tx.blockTime === null ? null : Number(tx.blockTime),
+    feePayer,
+    succeeded: tx.meta !== null && tx.meta.err === null,
+    memos: getMemosFromInstructions(instructions).map((m) => m.memo),
+  };
+}
