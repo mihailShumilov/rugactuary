@@ -94,7 +94,10 @@ export function rowsFromPage(items: unknown[], dex: string, offset_h: number, s:
     const tx6 = a.transactions.h6.buys + a.transactions.h6.sells;
     const reserve = a.reserve_in_usd ?? Number.NaN;
     const price = a.base_token_price_usd ?? Number.NaN;
+    const createdAt = Math.floor(Date.parse(a.pool_created_at) / 1000);
     const id = `${a.address}:${offset_h}`;
+    // A NaN would be stored as null and make every later Cohort.parse fail, wedging the pilot.
+    if (!Number.isFinite(createdAt)) continue;
     if (!quote || !(reserve >= MIN_RESERVE) || !(tx6 >= MIN_TX_6H) || !(price > 0) || seen.has(id)) continue;
     seen.add(id);
     out.push({
@@ -102,7 +105,7 @@ export function rowsFromPage(items: unknown[], dex: string, offset_h: number, s:
       dex,
       quote,
       offset_h,
-      created_at: Math.floor(Date.parse(a.pool_created_at) / 1000),
+      created_at: createdAt,
       s,
       price_ref: price,
       reserve_ref: reserve,

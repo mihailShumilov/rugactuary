@@ -23,7 +23,16 @@ export async function handleScheduled(controller: ScheduledController, env: Env)
       const res = await pilotTick({ bucket: env.RAW, gate, apiKey: env.COINGECKO_API_KEY });
       console.log(JSON.stringify({ level: "info", event: "pilot.tick", ...res }));
     } catch (err) {
-      console.error(JSON.stringify({ level: "error", event: "pilot.tick_failed", message: (err as Error).message }));
+      const e = err as Error;
+      // CoinGeckoHttpError carries part of the response body: redact and cap it.
+      console.error(
+        JSON.stringify({
+          level: "error",
+          event: "pilot.tick_failed",
+          name: e.name,
+          message: redact(e.message).slice(0, 200),
+        }),
+      );
     }
   }
   if (job === "collect" && env.MODE === "live" && committerConfigured(env)) {

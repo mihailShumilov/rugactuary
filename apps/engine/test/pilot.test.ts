@@ -35,6 +35,9 @@ describe("pilot pure helpers", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ pool: POOL, quote: "SOL", reserve_ref: 30000.5, tx_6h: 25, s: 100 });
     expect(rowsFromPage([item()], "pumpswap", 6, 100, seen)).toHaveLength(1); // other bucket is a new row
+    const badDate = item({ address: "BadDate1" });
+    badDate.attributes.pool_created_at = "not a date";
+    expect(rowsFromPage([badDate], "pumpswap", 1, 100, seen)).toHaveLength(0);
   });
 
   it("observes only inside [e, e + 2 h] and only once", () => {
