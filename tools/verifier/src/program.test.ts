@@ -20,8 +20,8 @@ import {
   type RpcTransport,
 } from "@solana/kit";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { buildProgram } from "./program";
-import type { VerifierDeps } from "./verify";
+import { buildProgram, DownloadTooLarge, fetchBytes, MAX_DOWNLOAD_BYTES } from "./program";
+import { sanitize, type VerifierDeps } from "./verify";
 
 const BASE = "https://ra.example";
 const T0 = 1_796_292_900;
@@ -33,8 +33,10 @@ const BLOCKHASH = getBase58Decoder().decode(new Uint8Array(32).fill(3)) as Block
 const enc = (s: string) => new TextEncoder().encode(s);
 
 let signer: Awaited<ReturnType<typeof generateKeyPairSigner>>;
+let spammer: Awaited<ReturnType<typeof generateKeyPairSigner>>;
 beforeAll(async () => {
   signer = await generateKeyPairSigner();
+  spammer = await generateKeyPairSigner();
 });
 afterEach(() => {
   process.exitCode = 0;
@@ -72,10 +74,10 @@ class World {
   serve(id: string, jsonl: Uint8Array) {
     this.files.set(`${BASE}/public/batches/${id}.jsonl`, jsonl);
   }
-  async commit(memo: string, blockTime: number, manifestFor?: string): Promise<string> {
+  async commit(memo: string, blockTime: number, manifestFor?: string, payer = signer): Promise<string> {
     const s = await signMemoMessage(
       buildMemoMessage({
-        feePayer: signer,
+        feePayer: payer,
         memo,
         lifetime: { blockhash: BLOCKHASH, lastValidBlockHeight: 10n },
         computeUnitLimit: 20_000,
@@ -244,6 +246,72 @@ describe("verifier CLI", () => {
     expect(code).toBe(0);
     const none = await w.run(["--committer", signer.address, "all", "--since", "2030-01-01"]);
     expect(none.json.reports).toEqual([]);
+  });
+
+  it("all: ignores memo spam paid by others and unreadable txs; checks p= against the on-chain protocol memo", async () => {
+    const w = new World();
+    await w.commit(`RA1|protocol|${PROTOCOL}|${MODEL}`, T0 - 100);
+    await committedBatch(w, "c-real", preds("c-real"));
+    // Spam: a well-formed commit memo for a batch that does not exist, paid by someone else.
+    await w.commit(
+      commitMemo({ batchId: "c-fake", root: "f".repeat(64), n: 1, modelHash: MODEL, protocolSha256: PROTOCOL }),
+      T0 + 10,
+      undefined,
+      spammer,
+    );
+    w.txs.set("1".repeat(88), { wire: "AAAA", blockTime: T0 + 20 }); // undecodable
+    const { json, code } = await w.run(["--committer", signer.address, "all", "--since", "2026-01-01"]);
+    expect(json).toMatchObject({ ok: true, foreign: 1, unreadable: ["1".repeat(88)], protocols: [PROTOCOL] });
+    expect(json.reports.map((r: { subject: string }) => r.subject)).toEqual(["c-real"]);
+    const p = json.reports[0].checks.find((c: { name: string }) => c.name === "protocol_matches_onchain_protocol_memo");
+    expect(p).toMatchObject({ ok: true });
+    expect(p.skipped).toBeUndefined();
+    expect(code).toBe(0);
+  });
+
+  it("batch: --protocol-sig mismatch fails; no --committer reports the fee payer as not checked", async () => {
+    const w = new World();
+    const psig = await w.commit(`RA1|protocol|${"9".repeat(64)}|${MODEL}`, T0 - 100);
+    await committedBatch(w, "c-p", preds("c-p"));
+    const bad = await w.run(["--protocol-sig", psig, "batch", "c-p"]);
+    expect(bad.json.checks.find((c: { name: string }) => c.name === "protocol_matches_onchain_protocol_memo").ok).toBe(
+      false,
+    );
+    const fee = bad.json.checks.find((c: { name: string }) => c.name === "fee_payer_is_committer");
+    expect(fee).toMatchObject({ skipped: true });
+  });
+
+  it("text output marks skipped checks and strips control characters", async () => {
+    const w = new World();
+    await committedBatch(w, "c-text", preds("c-text"));
+    const lines: string[] = [];
+    await buildProgram({ out: (l) => lines.push(l), makeDeps: () => w.deps() }).parseAsync([
+      "node",
+      "cli",
+      "batch",
+      "c-text",
+    ]);
+    expect(lines.some((l) => l.startsWith("  skip  fee_payer_is_committer"))).toBe(true);
+    expect(lines.join("\n").includes(String.fromCharCode(27))).toBe(false);
+    expect(sanitize("a\u001b[31mb\u202e")).toBe("a?[31mb?");
+  });
+
+  it("fetchBytes caps downloads by Content-Length and by streamed size", async () => {
+    const big = (async () =>
+      new Response("x", { headers: { "content-length": String(MAX_DOWNLOAD_BYTES + 1) } })) as unknown as typeof fetch;
+    await expect(fetchBytes("https://x", big)).rejects.toThrow(DownloadTooLarge);
+    const chunk = new Uint8Array(8 * 1024 * 1024);
+    const stream = (async () =>
+      new Response(
+        new ReadableStream({
+          pull(c) {
+            c.enqueue(chunk);
+          },
+        }),
+      )) as unknown as typeof fetch;
+    await expect(fetchBytes("https://x", stream)).rejects.toThrow(DownloadTooLarge);
+    const ok = (async () => new Response("abc")) as unknown as typeof fetch;
+    expect(new TextDecoder().decode((await fetchBytes("https://x", ok)) ?? new Uint8Array())).toBe("abc");
   });
 
   it("reports errors as JSON with exit code 2", async () => {

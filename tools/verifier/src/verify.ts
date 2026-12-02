@@ -22,6 +22,7 @@ import {
   withinCommitWindow,
 } from "@rug-actuary/core";
 import {
+  ForeignTransaction,
   fetchMemoTransaction,
   type MemoTransaction,
   type ParsedMemo,
@@ -42,7 +43,8 @@ export type VerifierDeps = {
   baseUrl: string | null;
 };
 
-export type Check = { name: string; ok: boolean; detail?: string };
+/** `skipped`: the check could not run with the given options; it does not count as a pass in output. */
+export type Check = { name: string; ok: boolean; detail?: string; skipped?: true };
 export type Report = {
   ok: boolean;
   command: "batch" | "proof" | "outcomes";
@@ -51,7 +53,12 @@ export type Report = {
   data: Record<string, unknown>;
 };
 
-export type TxOptions = { sig?: string; committer?: string };
+export type TxOptions = {
+  sig?: string;
+  committer?: string;
+  /** First 12 hex chars of protocol hashes committed on-chain (`RA1|protocol|…` memos of the committer). */
+  protocol12s?: readonly string[];
+};
 
 const Manifest = z.object({ batch_id: z.string(), tx_sig: z.string().min(64).max(100) });
 
@@ -107,10 +114,28 @@ function findMemo<K extends ParsedMemo["kind"]>(
   return null;
 }
 
+const notChecked = (name: string, how: string): Check => ({
+  name,
+  ok: true,
+  skipped: true,
+  detail: `not checked (${how})`,
+});
+
 function txChecks(tx: MemoTransaction, committer: string | undefined): Check[] {
-  const checks: Check[] = [{ name: "tx_succeeded", ok: tx.succeeded }];
-  if (committer) checks.push({ name: "fee_payer_is_committer", ok: tx.feePayer === committer, detail: tx.feePayer });
-  return checks;
+  return [
+    { name: "tx_succeeded", ok: tx.succeeded },
+    committer
+      ? { name: "fee_payer_is_committer", ok: tx.feePayer === committer, detail: tx.feePayer }
+      : notChecked("fee_payer_is_committer", "pass --committer"),
+  ];
+}
+
+/** Read an on-chain `RA1|protocol|…` memo; returns the protocol sha256. */
+export async function loadProtocolMemo(deps: VerifierDeps, sig: string, committer?: string): Promise<string> {
+  const tx = await fetchMemoTransaction(deps.rpc, sig as Signature, committer ? { expectedFeePayer: committer } : {});
+  const m = findMemo(tx, "protocol", null);
+  if (!tx.succeeded || m === null) throw new VerifierError(`${sig} is not a successful RA1 protocol memo`);
+  return m.protocolSha256;
 }
 
 const finish = (command: Report["command"], subject: string, checks: Check[], data: Report["data"]): Report => ({
@@ -146,6 +171,15 @@ export async function verifyBatch(deps: VerifierDeps, batchId: string, opts: TxO
       ok: models.length === 1 && models[0]?.slice(0, 12) === memo.model12,
       detail: models.map((m) => m.slice(0, 12)).join(","),
     });
+    checks.push(
+      opts.protocol12s && opts.protocol12s.length > 0
+        ? {
+            name: "protocol_matches_onchain_protocol_memo",
+            ok: opts.protocol12s.includes(memo.protocol12),
+            detail: memo.protocol12,
+          }
+        : notChecked("protocol_matches_onchain_protocol_memo", "pass --protocol-sig or use `all`"),
+    );
   }
   const bt = tx.blockTime;
   const violations = bt === null ? preds.length : preds.filter((r) => !withinCommitWindow(r.t0, bt)).length;
@@ -226,7 +260,10 @@ export async function verifyOutcomes(
       heads.set(pid, p.h);
     }
     if (opts.deep) {
-      const r = await verifyBatch(deps, cid, opts.committer ? { committer: opts.committer } : {});
+      const r = await verifyBatch(deps, cid, {
+        ...(opts.committer ? { committer: opts.committer } : {}),
+        ...(opts.protocol12s ? { protocol12s: opts.protocol12s } : {}),
+      });
       if (!r.ok) deepFailures.push(cid);
     }
   }
@@ -272,29 +309,52 @@ export async function verifyOutcomes(
 }
 
 /** Human-readable report lines. */
+/** Remove terminal control characters (memos and files are attacker-controlled input). */
+export function sanitize(s: string): string {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping control characters is the point
+  return s.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "?");
+}
+
 export function formatReport(r: Report): string[] {
   const lines = [`${r.ok ? "OK  " : "FAIL"} ${r.command} ${r.subject}`];
-  for (const c of r.checks) lines.push(`  ${c.ok ? "pass" : "FAIL"}  ${c.name}${c.detail ? `  (${c.detail})` : ""}`);
+  for (const c of r.checks) {
+    const mark = c.skipped ? "skip" : c.ok ? "pass" : "FAIL";
+    lines.push(`  ${mark}  ${c.name}${c.detail ? `  (${c.detail})` : ""}`);
+  }
   for (const [k, v] of Object.entries(r.data)) {
     if (k === "proof" || k === "record") continue;
     lines.push(`  ${k}: ${typeof v === "object" && v !== null ? JSON.stringify(v) : String(v)}`);
   }
-  return lines;
+  return lines.map(sanitize);
 }
+
+export type AllResult = {
+  reports: Report[];
+  /** Memo txs that mention the committer but were paid by someone else (ignored; anyone can do this). */
+  foreign: number;
+  /** Signatures that could not be fetched or decoded (shown, not failed: they may be spam). */
+  unreadable: string[];
+  protocols: string[];
+};
 
 /**
  * `verify all --since <date> --committer <address>`: walk the committer's signatures (newest first)
- * back to `since`, and verify every commit and resolve memo found.
+ * back to `since`. Only transactions whose fee payer is the committer are verified (anyone can
+ * reference the committer address in a memo tx). The cap counts committer-paid txs only; a separate
+ * hard cap bounds the total scan.
  */
 export async function verifyAll(
   deps: VerifierDeps,
-  opts: { committer: string; since: number; maxSignatures?: number },
-): Promise<Report[]> {
-  const reports: Report[] = [];
+  opts: { committer: string; since: number; maxOwn?: number; maxScanned?: number; protocol12s?: readonly string[] },
+): Promise<AllResult> {
+  const own: { sig: Signature; memos: ParsedMemo[] }[] = [];
+  const unreadable: string[] = [];
+  let foreign = 0;
+  let scanned = 0;
   let before: Signature | undefined;
-  let seen = 0;
-  const max = opts.maxSignatures ?? 5_000;
-  for (;;) {
+  const maxOwn = opts.maxOwn ?? 5_000;
+  const maxScanned = opts.maxScanned ?? 50_000;
+  scan: for (;;) {
     const page = await deps.rpc
       .getSignaturesForAddress(opts.committer as Parameters<ReadRpc["getSignaturesForAddress"]>[0], {
         limit: 1000,
@@ -302,23 +362,34 @@ export async function verifyAll(
         ...(before ? { before } : {}),
       })
       .send();
-    if (page.length === 0) return reports;
+    if (page.length === 0) break;
     for (const s of page) {
-      seen++;
-      if (s.blockTime !== null && Number(s.blockTime) < opts.since) return reports;
+      if (++scanned > maxScanned || own.length >= maxOwn) break scan;
+      if (s.blockTime !== null && Number(s.blockTime) < opts.since) break scan;
       if (s.err !== null || s.memo === null) continue;
-      const tx = await fetchMemoTransaction(deps.rpc, s.signature);
-      for (const raw of tx.memos) {
-        const m = parseMemo(raw);
-        const sig = { sig: s.signature, committer: opts.committer };
-        if (m?.kind === "commit") reports.push(await safe("batch", m.batchId, () => verifyBatch(deps, m.batchId, sig)));
-        if (m?.kind === "resolve")
-          reports.push(await safe("outcomes", m.batchId, () => verifyOutcomes(deps, m.batchId, sig)));
+      try {
+        const tx = await fetchMemoTransaction(deps.rpc, s.signature, { expectedFeePayer: opts.committer });
+        own.push({ sig: s.signature, memos: tx.memos.flatMap((m) => parseMemo(m) ?? []) });
+      } catch (e) {
+        if (e instanceof ForeignTransaction) foreign++;
+        else unreadable.push(s.signature);
       }
     }
-    if (seen >= max) return reports;
     before = page.at(-1)?.signature;
   }
+
+  const protocols = own.flatMap((t) => t.memos.flatMap((m) => (m.kind === "protocol" ? [m.protocolSha256] : [])));
+  const protocol12s = [...(opts.protocol12s ?? []), ...protocols.map((p) => p.slice(0, 12))];
+  const reports: Report[] = [];
+  for (const t of own) {
+    const o = { sig: t.sig, committer: opts.committer, protocol12s };
+    for (const m of t.memos) {
+      if (m.kind === "commit") reports.push(await safe("batch", m.batchId, () => verifyBatch(deps, m.batchId, o)));
+      if (m.kind === "resolve")
+        reports.push(await safe("outcomes", m.batchId, () => verifyOutcomes(deps, m.batchId, o)));
+    }
+  }
+  return { reports, foreign, unreadable, protocols };
 }
 
 async function safe(command: Report["command"], subject: string, f: () => Promise<Report>): Promise<Report> {
