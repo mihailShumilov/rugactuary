@@ -27,7 +27,8 @@
     "check:cg-direct": "node scripts/check-cg-direct.mjs",
     "prepare": "lefthook install || true",
     "probe": "node --env-file=apps/engine/.dev.vars --import tsx tools/probe/src/cli.ts",
-    "probe:run": "node --env-file=apps/engine/.dev.vars --import tsx"
+    "probe:run": "node --env-file=apps/engine/.dev.vars --import tsx",
+    "committer:keygen": "tsx packages/solana/scripts/committer-keygen.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
