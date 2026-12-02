@@ -8,7 +8,7 @@
  * 4. sweep queued points whose job can no longer be committed in time.
  * Each step is isolated: a failure is logged and the next step still runs.
  */
-import { BudgetExceeded, type CoinGeckoClient } from "@rug-actuary/coingecko";
+import { AuthError, BudgetExceeded, type CoinGeckoClient } from "@rug-actuary/coingecko";
 import {
   COMMIT_WINDOW_S,
   DECISION_OFFSETS_H,
@@ -261,7 +261,7 @@ export async function processDuePoints(d: CollectDeps, s: CollectSummary): Promi
     } catch (e) {
       // Points stay pending; the next tick retries them until they turn late.
       d.log("error", "collector.snapshot_failed", { n: part.length, ...errFields(e) });
-      if (e instanceof BudgetExceeded) return;
+      if (e instanceof BudgetExceeded || e instanceof AuthError) return; // the rest of the step would fail alike
       continue;
     }
     const t0 = res.meta.fetchedAt;
@@ -386,7 +386,7 @@ async function observe(d: CollectDeps, rows: { pool: string; e: number }[], kind
     } catch (e) {
       // No row is written: the next tick retries while the window is open.
       d.log("error", "collector.observation_failed", { kind, n: part.length, ...errFields(e) });
-      if (e instanceof BudgetExceeded) return n;
+      if (e instanceof BudgetExceeded || e instanceof AuthError) return n;
       continue;
     }
     const at = res.meta.fetchedAt;

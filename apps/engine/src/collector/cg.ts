@@ -2,7 +2,7 @@
  * CoinGecko response contracts used by the forward collector (Zod at the boundary) and the client factory.
  * All calls go through packages/coingecko → CoinGeckoGate (golden rule 1).
  */
-import { type CoinGeckoClient, createCoinGeckoClient, type Gate, type RawStore } from "@rug-actuary/coingecko";
+import { B58, type CoinGeckoClient, createCoinGeckoClient, type Gate, type RawStore } from "@rug-actuary/coingecko";
 import type { LiquidityEvent, Trade } from "@rug-actuary/core";
 import { z } from "zod";
 
@@ -23,26 +23,32 @@ const Ts = z.string().transform((s, ctx) => {
   }
   return Math.floor(ms / 1000);
 });
-const RelId = z.object({ data: z.object({ id: z.string() }) });
 /** `solana_<address>` → `<address>`. */
 export const stripNetwork = (id: string) => id.replace(/^solana_/, "");
+/** Relationship to a Solana token: `solana_<base58>`. */
+const TokenRel = z.object({
+  data: z.object({ id: z.string().refine((id) => B58.safeParse(stripNetwork(id)).success, "base58 token id") }),
+});
+/** CoinGecko dex id. */
+export const DexId = z.string().regex(/^[a-z0-9-]{1,64}$/, "dex id");
+const DexRel = z.object({ data: z.object({ id: DexId }) });
 
 const TxCounts = z.object({ buys: z.number().int().nonnegative(), sells: z.number().int().nonnegative() });
 
 export const MegafilterItem = z.object({
   attributes: z.object({
-    address: z.string().min(32).max(44),
+    address: B58,
     pool_created_at: Ts,
     reserve_in_usd: NumOrNull,
   }),
-  relationships: z.object({ base_token: RelId, quote_token: RelId, dex: RelId }),
+  relationships: z.object({ base_token: TokenRel, quote_token: TokenRel, dex: DexRel }),
 });
 export type MegafilterItem = z.infer<typeof MegafilterItem>;
 export const ListBody = z.object({ data: z.array(z.unknown()) });
 
 export const PoolsMultiItem = z.object({
   attributes: z.object({
-    address: z.string(),
+    address: B58,
     base_token_price_usd: NumOrNull,
     reserve_in_usd: NumOrNull,
     locked_liquidity_percentage: NumOrNull,
@@ -160,7 +166,15 @@ export function r2RawStore(bucket: R2Bucket): RawStore {
   };
 }
 
-export type CgDeps = { apiKey: string; gate: Gate; raw?: R2Bucket; fetchImpl?: typeof fetch; maxGateWaitMs?: number };
+export type CgDeps = {
+  apiKey: string;
+  gate: Gate;
+  raw?: R2Bucket;
+  fetchImpl?: typeof fetch;
+  maxGateWaitMs?: number;
+  /** Share of the daily soft cap this client may use (Gate.acquire). */
+  dayCapFrac?: number;
+};
 
 export function makeClient(d: CgDeps): CoinGeckoClient {
   return createCoinGeckoClient({
@@ -169,5 +183,6 @@ export function makeClient(d: CgDeps): CoinGeckoClient {
     ...(d.raw ? { rawStore: r2RawStore(d.raw) } : {}),
     ...(d.fetchImpl ? { fetchImpl: d.fetchImpl } : {}),
     ...(d.maxGateWaitMs !== undefined ? { maxGateWaitMs: d.maxGateWaitMs } : {}),
+    ...(d.dayCapFrac !== undefined ? { dayCapFrac: d.dayCapFrac } : {}),
   });
 }

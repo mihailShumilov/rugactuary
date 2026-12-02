@@ -24,6 +24,8 @@ export const pools = sqliteTable(
     // Literal tokenInfo signals (protocol §4), stored once at the first prediction job; null until read.
     gtCategoryPumpfun: integer("gt_category_pumpfun"),
     launchpadDetailsPresent: integer("launchpad_details_present"),
+    // Set when a job hit budget:trades_cap: later decision points of the pool skip with no CoinGecko call.
+    tradesCappedAt: integer("trades_capped_at"),
   },
   (t) => [index("pools_base_mint_idx").on(t.baseMint), index("pools_created_at_idx").on(t.createdAt)],
 );

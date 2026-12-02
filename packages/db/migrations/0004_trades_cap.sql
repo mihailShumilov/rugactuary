@@ -1,0 +1,1 @@
+ALTER TABLE `pools` ADD `trades_capped_at` integer;

@@ -20,7 +20,12 @@ export class CoinGeckoGate extends DurableObject<Env> {
         PRIMARY KEY (day, category));`);
   }
 
-  async acquire(category: CgCategory, cost = 1, nowMs = Date.now()): Promise<AcquireResult> {
+  async acquire(
+    category: CgCategory,
+    cost = 1,
+    nowMs = Date.now(),
+    opts: { dayCapFrac?: number } = {},
+  ): Promise<AcquireResult> {
     if (!CG_CATEGORIES.includes(category)) throw new TypeError(`Unknown category ${category}`);
     const rpm = Number(this.env.CG_RPM_LIMIT);
     const hardCap = Number(this.env.CG_CREDIT_HARD_CAP);
@@ -29,6 +34,9 @@ export class CoinGeckoGate extends DurableObject<Env> {
 
     if (this.total() + cost > hardCap) return { ok: false, budgetExceeded: "hard_cap" };
     if (this.dayTotal(day) + cost > dailyCap) return { ok: false, budgetExceeded: "daily" };
+    const frac = opts.dayCapFrac;
+    if (frac !== undefined && frac > 0 && frac < 1 && this.dayTotal(day) + cost > dailyCap * frac)
+      return { ok: false, budgetExceeded: "daily_reserved" };
 
     const row = this.sql
       .exec<{ tokens: number; updated_ms: number }>("SELECT tokens, updated_ms FROM bucket")

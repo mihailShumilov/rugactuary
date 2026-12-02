@@ -6,7 +6,7 @@
  * decision point out of `queued` (done or skipped with a reason) in the same D1 transaction that writes its rows,
  * so a redelivered message is a no-op.
  */
-import { BudgetExceeded, type CoinGeckoClient, CoinGeckoHttpError } from "@rug-actuary/coingecko";
+import { AuthError, B58, BudgetExceeded, type CoinGeckoClient, CoinGeckoHttpError } from "@rug-actuary/coingecko";
 import {
   buildPredictionRecords,
   COMMIT_WINDOW_S,
@@ -49,7 +49,7 @@ import { jsonLog, redact } from "../committer/runtime";
 import { loadActiveModel } from "../predictor/model-store";
 
 export const PoolJob = z.object({
-  pool: z.string().min(32).max(44),
+  pool: B58,
   offset_h: z.union(DECISION_OFFSETS_H.map((h) => z.literal(h))),
   t0: z.number().int().positive(),
   snapshot_id: z.number().int().positive(),
@@ -64,6 +64,15 @@ export const LATEST_CYCLE_AFTER_T0_S = COMMIT_WINDOW_S - 300 - 300;
 /** A prediction written less than this before a tick goes to the tick after (avoids `batch_sealed`). */
 export const CYCLE_GUARD_S = 120;
 export const RATE_RETRY_S = 30;
+/** 401 from CoinGecko: retry later without counting a job error (the key may be rotated). */
+export const AUTH_RETRY_S = 300;
+/**
+ * Deliveries after which a gate-wait / auth retry gives up with a recorded reason instead of a silent DLQ
+ * (queue max_retries is 20).
+ */
+export const MAX_DELIVERY_ATTEMPTS = 15;
+/** Share of the daily soft cap the consumer may use; the rest is left to the cron (reserve observations first). */
+export const CONSUMER_DAY_CAP_FRAC = 0.85;
 export const ERROR_RETRY_S = 60;
 /** PoolJob errors (D1 counter; gate-wait retries excluded) before `skipped: job_error`. */
 export const MAX_ERROR_ATTEMPTS = 3;
@@ -114,6 +123,7 @@ type PoolRow = {
   last_trades_ts: number | null;
   gt_category_pumpfun: number | null;
   launchpad_details_present: number | null;
+  trades_capped_at: number | null;
 };
 
 function skip(d: JobDeps, job: PoolJob, reason: string): D1PreparedStatement {
@@ -143,7 +153,7 @@ async function tokenInfo(d: JobDeps, mint: string): Promise<TokenInfo | null> {
 
 const bit = (x: number | null): 0 | 1 | null => (x === null ? null : x === 1 ? 1 : 0);
 
-export async function processPoolJob(d: JobDeps, job: PoolJob): Promise<JobOutcome> {
+export async function processPoolJob(d: JobDeps, job: PoolJob, attempts = 1): Promise<JobOutcome> {
   const point = await d.db
     .prepare("SELECT status, t0, snapshot_id FROM decision_points WHERE pool_address = ? AND offset_h = ?")
     .bind(job.pool, job.offset_h)
@@ -155,10 +165,26 @@ export async function processPoolJob(d: JobDeps, job: PoolJob): Promise<JobOutco
   } catch (e) {
     if (e instanceof BudgetExceeded) {
       // A gate wait is not an error: it does not count towards MAX_ERROR_ATTEMPTS.
-      if (e.scope === "rate_wait") return { kind: "retry", delaySeconds: RATE_RETRY_S };
+      if (e.scope === "rate_wait") {
+        if (attempts >= MAX_DELIVERY_ATTEMPTS) return skipNow(d, job, "rate_wait_exhausted");
+        return { kind: "retry", delaySeconds: RATE_RETRY_S };
+      }
       return skipNow(d, job, "budget");
     }
-    if (e instanceof TradesCapExceeded) return skipNow(d, job, "budget:trades_cap");
+    if (e instanceof AuthError) {
+      d.log("error", "pool_job.auth_error", { pool: job.pool, offset_h: job.offset_h, attempts });
+      if (attempts >= MAX_DELIVERY_ATTEMPTS) return skipNow(d, job, "auth_error");
+      return { kind: "retry", delaySeconds: AUTH_RETRY_S }; // not a job error
+    }
+    if (e instanceof TradesCapExceeded) {
+      // Sticky: later decision points of this pool skip with no CoinGecko call.
+      await d.db
+        .prepare("UPDATE pools SET trades_capped_at = COALESCE(trades_capped_at, ?) WHERE pool_address = ?")
+        .bind(d.now(), job.pool)
+        .run();
+      d.log("warn", "pool_job.trades_cap", { pool: job.pool, offset_h: job.offset_h, message: e.message });
+      return skipNow(d, job, "budget:trades_cap");
+    }
     const row = await d.db
       .prepare(
         "UPDATE decision_points SET job_errors = job_errors + 1 WHERE pool_address = ? AND offset_h = ? RETURNING job_errors",
@@ -191,7 +217,7 @@ async function run(d: JobDeps, job: PoolJob): Promise<JobOutcome> {
   } catch (e) {
     d.log("error", "pool_job.model_unavailable", {
       error: e instanceof Error ? e.name : "unknown",
-      message: e instanceof Error ? e.message : null,
+      message: e instanceof Error ? redact(e.message).slice(0, 200) : null,
     });
     return skipNow(d, job, "model_invalid");
   }
@@ -199,7 +225,7 @@ async function run(d: JobDeps, job: PoolJob): Promise<JobOutcome> {
   const pool = await d.db
     .prepare(
       `SELECT dex_id, base_mint, quote_kind, created_at, developer_address, last_trades_ts, gt_category_pumpfun,
-         launchpad_details_present FROM pools WHERE pool_address = ?`,
+         launchpad_details_present, trades_capped_at FROM pools WHERE pool_address = ?`,
     )
     .bind(job.pool)
     .first<PoolRow>();
@@ -208,6 +234,7 @@ async function run(d: JobDeps, job: PoolJob): Promise<JobOutcome> {
     .bind(job.snapshot_id, job.pool, t0)
     .first<{ reserve_usd: number | null }>();
   if (!pool || !snap) return skipNow(d, job, "missing_state");
+  if (pool.trades_capped_at !== null) return skipNow(d, job, "budget:trades_cap"); // sticky, no API call
 
   // 1. Trades first (ascending chunks, resumable, never beyond t0), then the exact scope check: a point out of
   //    scope by activity or price spends no tokenInfo / liquidity credits.
@@ -393,6 +420,7 @@ export function jobDeps(env: Env, opts: ConsumerOptions = {}): JobDeps | null {
       gate,
       raw: env.RAW,
       maxGateWaitMs: GATE_WAIT_MS,
+      dayCapFrac: CONSUMER_DAY_CAP_FRAC,
       ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
     }),
     now: opts.now ?? (() => Math.floor(Date.now() / 1000)),
@@ -419,8 +447,19 @@ export async function handlePoolJobs(
       msg.retry({ delaySeconds: 300 });
       continue;
     }
-    const out = await processPoolJob(deps, parsed.data);
-    if (out.kind === "retry") msg.retry({ delaySeconds: out.delaySeconds });
-    else msg.ack();
+    try {
+      const out = await processPoolJob(deps, parsed.data, msg.attempts);
+      if (out.kind === "retry") msg.retry({ delaySeconds: out.delaySeconds });
+      else msg.ack();
+    } catch (e) {
+      // Infrastructure failure outside processPoolJob's own handling (e.g. D1 down): never fail the whole batch.
+      deps.log("error", "pool_job.unhandled", {
+        pool: parsed.data.pool,
+        offset_h: parsed.data.offset_h,
+        error: e instanceof Error ? e.name : "unknown",
+        message: e instanceof Error ? redact(e.message).slice(0, 200) : null,
+      });
+      msg.retry({ delaySeconds: ERROR_RETRY_S });
+    }
   }
 }

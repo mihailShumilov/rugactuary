@@ -19,6 +19,6 @@ export {
   type RawStore,
   type RequestMeta,
 } from "./client";
-export { ENDPOINT_NAMES, ENDPOINTS, type EndpointName, type EndpointParams } from "./endpoints";
+export { B58, ENDPOINT_NAMES, ENDPOINTS, type EndpointName, type EndpointParams } from "./endpoints";
 export { AuthError, BudgetExceeded, CoinGeckoHttpError, SchemaMismatch } from "./errors";
 export { LocalGate } from "./local-gate";

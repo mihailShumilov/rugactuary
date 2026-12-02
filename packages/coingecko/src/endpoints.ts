@@ -1,7 +1,9 @@
 import { z } from "zod";
 
 /** Endpoint registry (BUILD_SPEC §6.2). Path params are separate from query params. */
-const addr = z.string().min(32).max(64);
+/** Solana base58 address (32–44 chars, no 0 O I l). Also keeps path params free of `/`, `?`, `#`, `..`. */
+export const B58 = z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/, "base58 address");
+const addr = B58;
 const q = {
   page: z.number().int().positive().optional(),
   include: z.string().optional(),

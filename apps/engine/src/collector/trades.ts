@@ -23,6 +23,11 @@ export const TRADES_OVERLAP_S = 600;
 /** First fetch starts slightly before pool creation (ADR 001; protocol §4). */
 export const CREATION_LEAD_S = 60;
 export const MAX_LIQUIDITY_PAGES = 10;
+/**
+ * Cap on a pool's stored trade history read into memory (features need the full history since creation, so old
+ * segments are never dropped). Above it the point is skipped with `budget:trades_cap`.
+ */
+export const MAX_STORED_TRADES = 150_000;
 
 export class TradesCapExceeded extends Error {
   override name = "TradesCapExceeded";
@@ -55,11 +60,13 @@ export async function loadStoredTrades(raw: R2Bucket, pool: string): Promise<Tra
     cursor = list.truncated ? list.cursor : undefined;
   } while (cursor);
   const byId = new Map<string, Trade>();
+  let lines = 0;
   for (const key of keys.sort()) {
     const obj = await raw.get(key);
     if (!obj) continue;
     for (const line of (await obj.text()).split("\n")) {
       if (!line) continue;
+      if (++lines > MAX_STORED_TRADES) throw new TradesCapExceeded(`more than ${MAX_STORED_TRADES} stored trades`);
       const t = TradeRow.parse(JSON.parse(line));
       byId.delete(t.id); // re-insert so iteration order is "most recently fetched last"
       byId.set(t.id, t);
@@ -87,18 +94,21 @@ export async function storeTrades(
   });
 }
 
-/** trades/range [from, to] (unix seconds), all pages. Throws TradesCapExceeded beyond `maxPages`. */
+/**
+ * trades/range [from, to] (unix seconds), all pages up to `maxPages`. `complete` is false when the page budget ran
+ * out with a cursor still set (the trades fetched so far are returned, so they can be stored).
+ */
 export async function fetchTradesRange(
   cg: CoinGeckoClient,
   pool: string,
   from: number,
   to: number,
   maxPages: number,
-): Promise<{ trades: Trade[]; pages: number }> {
+): Promise<{ trades: Trade[]; pages: number; complete: boolean }> {
   const out: Trade[] = [];
   let cursor: string | undefined;
   for (let page = 0; ; page++) {
-    if (page >= maxPages) throw new TradesCapExceeded(`more than ${MAX_TRADE_PAGES} trade pages`);
+    if (page >= maxPages) return { trades: out, pages: page, complete: false };
     const res = await cg.request(
       "poolTradesRange",
       { address: pool, from, to, include_anomalous: true, per_page: TRADES_PER_PAGE, ...(cursor ? { cursor } : {}) },
@@ -107,14 +117,16 @@ export async function fetchTradesRange(
     const body = parseBody(TradesPage, "poolTradesRange", res);
     out.push(...body.data.map(toTrade).filter((t) => t.ts <= to));
     const next = body.meta?.next_cursor ?? null;
-    if (!next || body.data.length === 0) return { trades: out, pages: page + 1 };
+    if (!next || body.data.length === 0) return { trades: out, pages: page + 1, complete: true };
     cursor = next;
   }
 }
 
 /**
  * Fetch [start, t0] in ascending chunks, persisting each chunk and advancing `last_trades_ts` after it.
- * Returns the pages spent. Throws TradesCapExceeded when the job would exceed MAX_TRADE_PAGES.
+ * Returns the pages spent. When the job would exceed MAX_TRADE_PAGES, the pages already fetched are stored as a
+ * partial segment, `last_trades_ts` advances, and TradesCapExceeded is thrown (the caller marks the pool capped,
+ * so its later decision points skip without any call and the gap is never used).
  */
 export async function fetchTradesIncremental(
   d: { cg: CoinGeckoClient; raw: R2Bucket; db: D1Database; now: () => number },
@@ -132,6 +144,7 @@ export async function fetchTradesIncremental(
       .prepare("UPDATE pools SET last_trades_ts = MAX(COALESCE(last_trades_ts, 0), ?) WHERE pool_address = ?")
       .bind(to, pool)
       .run();
+    if (!r.complete) throw new TradesCapExceeded(`more than ${MAX_TRADE_PAGES} trade pages in one job`);
     from = to;
   }
   return pages;

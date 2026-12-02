@@ -36,6 +36,7 @@ function fakeFetch(route: Route, calls: string[]) {
     const body = route(url);
     if (body === 404) return new Response("not found", { status: 404 });
     if (body === 400) return new Response("bad request", { status: 400 });
+    if (body === 401) return new Response("unauthorized", { status: 401 });
     return new Response(JSON.stringify(body), { status: 200 });
   }) as typeof fetch;
 }
@@ -589,6 +590,74 @@ describe("pool job consumer", () => {
     });
   });
 
+  it("on the trades page cap stores the partial pages, marks the pool and skips its later points without calls", async () => {
+    const hash = await putModel();
+    const t0 = realNow() - 30;
+    const pool = addr("K", 3);
+    const job = await seedQueued(pool, t0, t0 - 3720);
+    let n = 0;
+    const endless: Route = (u) => {
+      if (!u.pathname.endsWith("/trades/range")) throw new Error(`unexpected ${u.pathname}`);
+      n++;
+      return { data: [tradeItem(n, t0 - 60, "buy", "0.0001")], meta: { next_cursor: `c${n}` } };
+    };
+    const calls: string[] = [];
+    expect(await processPoolJob(jobDepsFor(endless, calls, t0 + 60, hash), job)).toEqual({
+      kind: "ack",
+      status: "skipped",
+      reason: "budget:trades_cap",
+    });
+    expect(calls).toHaveLength(100);
+    const row = await env.DB.prepare("SELECT last_trades_ts, trades_capped_at FROM pools WHERE pool_address = ?")
+      .bind(pool)
+      .first<{ last_trades_ts: number; trades_capped_at: number | null }>();
+    expect(row).toEqual({ last_trades_ts: t0, trades_capped_at: t0 + 60 });
+    const seg = (await env.RAW.list({ prefix: `trades/${pool}/` })).objects;
+    expect(seg).toHaveLength(1); // the partial pages are kept
+    const lines = (await (await env.RAW.get(seg[0]?.key ?? ""))?.text())?.split("\n");
+    expect(lines).toHaveLength(100);
+
+    // A later point of the same pool: skipped with no CoinGecko call.
+    await env.DB.prepare("UPDATE decision_points SET status = 'queued', reason = NULL WHERE pool_address = ?")
+      .bind(pool)
+      .run();
+    calls.length = 0;
+    expect(await processPoolJob(jobDepsFor(endless, calls, t0 + 90, hash), job)).toMatchObject({
+      reason: "budget:trades_cap",
+    });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("retries a 401 after 300 s without counting a job error", async () => {
+    const hash = await putModel();
+    const t0 = realNow() - 30;
+    const pool = addr("K", 4);
+    const job = await seedQueued(pool, t0, t0 - 3720);
+    expect(
+      await processPoolJob(
+        jobDepsFor(() => 401, [], t0 + 60, hash),
+        job,
+      ),
+    ).toEqual({
+      kind: "retry",
+      delaySeconds: 300,
+    });
+    expect((await point(pool, 1))?.job_errors).toBe(0);
+  });
+
+  it("records rate_wait_exhausted instead of retrying into the DLQ", async () => {
+    const hash = await putModel();
+    const t0 = realNow() - 30;
+    const pool = addr("K", 5);
+    const job = await seedQueued(pool, t0, t0 - 3720);
+    const waitGate: Gate = { acquire: async () => ({ ok: false, retryAfterMs: 60_000 }), record: async () => {} };
+    expect(await processPoolJob(jobDepsFor(jobRoute(t0, 30), [], t0 + 60, hash, waitGate), job, 15)).toEqual({
+      kind: "ack",
+      status: "skipped",
+      reason: "rate_wait_exhausted",
+    });
+  });
+
   it("refuses to predict when the stored model does not match MODEL_HASH", async () => {
     clearModelCache();
     const t0 = realNow() - 30;
@@ -629,16 +698,16 @@ describe("reserve observations at window end", () => {
 
   it("observes only inside [e, e + 2 h], once, and re-checks absent pools in [e + 24 h, e + 26 h]", async () => {
     const now = realNow();
-    const inWin = addr("O", 1);
-    const absent = addr("O", 2);
-    const future = addr("O", 3);
-    const past = addr("O", 4);
+    const inWin = addr("Q", 1);
+    const absent = addr("Q", 2);
+    const future = addr("Q", 3);
+    const past = addr("Q", 4);
     const s = now - 86_400 - 100; // e = floor_hour(now − 100) ≤ now ≤ e + 2 h
     await committed(inWin, "c-obs-1", s, 24);
     await committed(absent, "c-obs-1", s, 24);
     await committed(future, "c-obs-2", now - 86_400 + 3700, 24); // e in the future
     await committed(past, "c-obs-3", now - 86_400 - 7300 - 3600, 24); // window closed
-    const invalid = addr("O", 6);
+    const invalid = addr("Q", 6);
     await committed(invalid, "c-obs-1", s, 24);
     const bad = multiItem(invalid, "999", 1) as { attributes: Record<string, unknown> };
     bad.attributes.transactions = 7; // unparseable item: still present
@@ -665,7 +734,7 @@ describe("reserve observations at window end", () => {
     expect(again.observed).toBe(0);
 
     // re-check: an absent `end` observation 24 h earlier
-    const old = addr("O", 5);
+    const old = addr("Q", 5);
     const eOld = Math.floor((now - 86_400 - 100) / 3600) * 3600;
     await env.DB.prepare(
       "INSERT INTO reserve_observations (pool_address, e, kind, observed_at, present) VALUES (?, ?, 'end', ?, 0)",

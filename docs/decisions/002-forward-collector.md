@@ -48,6 +48,20 @@ three prediction rows (h = 24, 72, 168).
   kept as `other`: they count in `lp_events_n` and never fail the job. The decision point leaves `queued` in the same D1 transaction that writes the
 rows (`INSERT … SELECT … WHERE EXISTS(point queued with this t0)`), so redelivery is a no-op.
 
+- Trades cap is sticky: when a job would exceed 100 pages, the pages already fetched are stored as a partial
+  segment, `last_trades_ts` advances, `pools.trades_capped_at` is set (migration 0004), and every later point of
+  that pool is `skipped: budget:trades_cap` with no CoinGecko call. A pool whose stored history exceeds 150,000
+  trade lines is skipped the same way (features need the full history, so old segments are never dropped).
+- 401 (AuthError) → `msg.retry({delaySeconds: 300})`, not a counted error. The queue's `max_retries` is 20; a
+  gate-wait or 401 retry at delivery ≥ 15 ends as `skipped: rate_wait_exhausted` / `auth_error`, so the reason is
+  recorded instead of a silent DLQ. Each message is wrapped: an unexpected failure is logged (redacted) and
+  retried after 60 s. In the cron, a 401 stops the snapshot / observation step like a budget refusal.
+- Budget priority: the consumer acquires with `dayCapFrac = 0.85` (gate refusal `daily_reserved` above 85 % of
+  the daily soft cap → `skipped: budget`); the cron (reserve observations first, then discovery and snapshots)
+  may use the full cap.
+- Input validation: pool addresses and token ids (after `solana_`) must be base58 (32–44 chars), dex ids
+  `^[a-z0-9-]{1,64}$`; an invalid item is counted / logged as invalid, never `not_found`. Endpoint address params
+  are base58-validated in `packages/coingecko`.
 - The client may wait up to 10 s on the gate inside paging; a longer wait → `msg.retry({delaySeconds: 30})`
   (not counted as an error). Budget refusal → `skipped: budget`. More than 100 trade pages in one job →
   `skipped: budget:trades_cap`. Other errors increment `decision_points.job_errors` (D1, so gate-wait retries

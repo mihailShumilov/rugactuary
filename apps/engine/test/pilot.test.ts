@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Cohort, dueRows, ObsMap, PILOT_PREFIX, pilotTick, type Row, rowsFromPage } from "../src/pilot/m0-pilot";
 
 const SOL = "solana_So11111111111111111111111111111111111111112";
-const POOL = "Pool1111111111111111111111111111111111111111";
+const POOL = "PooL1111111111111111111111111111111111111111";
 const item = (over: { reserve?: string; quote?: string; buys?: number; address?: string } = {}) => ({
   attributes: {
     address: over.address ?? POOL,

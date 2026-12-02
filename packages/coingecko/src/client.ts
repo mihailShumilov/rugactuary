@@ -7,7 +7,11 @@ export type AcquireResult = { ok: true } | { ok: false; retryAfterMs: number } |
 
 /** Implemented by the CoinGeckoGate DO stub (Workers) and LocalGate (Node probes). */
 export interface Gate {
-  acquire(category: CgCategory, cost?: number): Promise<AcquireResult>;
+  /**
+   * `opts.dayCapFrac` (0–1]: refuse once the day's total would exceed this fraction of the daily soft cap, so a
+   * lower-priority caller leaves headroom for others (e.g. reserve observations). Default 1.
+   */
+  acquire(category: CgCategory, cost?: number, nowMs?: number, opts?: AcquireOptions): Promise<AcquireResult>;
   record(category: CgCategory, status: number, latencyMs: number): Promise<void>;
 }
 
@@ -26,6 +30,8 @@ export type RequestMeta = {
   attempts: number;
 };
 
+export type AcquireOptions = { dayCapFrac?: number };
+
 export type ClientOptions = {
   apiKey: string;
   gate: Gate;
@@ -36,6 +42,8 @@ export type ClientOptions = {
   timeoutMs?: number;
   /** Max time to wait for the gate's token bucket before giving up (ms). */
   maxGateWaitMs?: number;
+  /** Passed to every gate acquire (see Gate.acquire). */
+  dayCapFrac?: number;
 };
 
 const RETRY_DELAYS_MS = [500, 1000, 2000, 4000];
@@ -51,7 +59,10 @@ export function createCoinGeckoClient(opts: ClientOptions) {
   async function acquire(category: CgCategory): Promise<void> {
     let waited = 0;
     for (;;) {
-      const r = await opts.gate.acquire(category, 1);
+      const r =
+        opts.dayCapFrac === undefined
+          ? await opts.gate.acquire(category, 1)
+          : await opts.gate.acquire(category, 1, undefined, { dayCapFrac: opts.dayCapFrac });
       if (r.ok) return;
       if ("budgetExceeded" in r) throw new BudgetExceeded(category, r.budgetExceeded);
       if (waited + r.retryAfterMs > maxGateWaitMs) throw new BudgetExceeded(category, "rate_wait");

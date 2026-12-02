@@ -35,4 +35,15 @@ describe("CoinGeckoGate", () => {
       budgetExceeded: "daily",
     });
   });
+
+  it("refuses a low-priority acquire above its share of the daily cap, but not a full-priority one", async () => {
+    const gate = env.CG_GATE.get(env.CG_GATE.idFromName("test-reserved"));
+    const t = Date.UTC(2026, 11, 3);
+    expect(await gate.acquire("collector", 25_500, t)).toEqual({ ok: true }); // 85 % of 30k
+    expect(await gate.acquire("collector", 1, t + 1, { dayCapFrac: 0.85 })).toEqual({
+      ok: false,
+      budgetExceeded: "daily_reserved",
+    });
+    expect(await gate.acquire("collector", 1, t + 2)).toEqual({ ok: true });
+  });
 });
