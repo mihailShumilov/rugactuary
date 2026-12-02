@@ -10,6 +10,9 @@
  * from a successful poolsMulti response at e counts as delisted (no e + 24 h re-check); rows are unique per
  * (pool, offset bucket), keeping the first wave that saw the pool in that bucket; one OHLCV attempt at labelling
  * time (at or after e + 1 h); ages 0.75–1.5 h include rows younger than 1 h; no majors denylist.
+ * Since 2 Dec 2026 ~20:00Z `tick` runs on the engine cron (apps/engine/src/pilot/m0-pilot.ts, state in R2
+ * rugactuary-raw/pilot/m0/). Before `label`, pull cohort.json and obs-<H>h.json from R2 into docs/decisions/data/
+ * as m0-pilot-cohort.json and m0-pilot-obs-<H>h.json.
  * Output: docs/decisions/data/m0-pilot-*.json (derived fields only, no raw API bodies).
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# M0 pilot runner: runs `m0-pilot.ts tick` every 10 minutes until 2026-12-10 12:00Z.
+# SUPERSEDED on 2 Dec 2026: the pilot now runs on the engine cron (apps/engine/src/pilot/m0-pilot.ts).
+# Kept for reference. M0 pilot runner: runs `m0-pilot.ts tick` every 10 minutes until 2026-12-10 12:00Z.
 # Capture waves stop at 2026-12-03 14:00Z; after that ticks only take scheduled reserve observations.
 # Start (keeps the Mac awake while it runs):
 #   nohup caffeinate -i tools/probe/scripts/m0-pilot-runner.sh >/dev/null 2>&1 & echo $! > .probe/m0-pilot.pid
