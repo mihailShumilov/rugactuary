@@ -1,0 +1,437 @@
+{
+  "waves": [
+    "2026-12-02T19:16:17.118Z"
+  ],
+  "filters": {
+    "dexes": [
+      "pumpswap",
+      "meteora-damm-v2"
+    ],
+    "buckets": [
+      {
+        "offset_h": 1,
+        "min": 0.75,
+        "max": 1.5
+      },
+      {
+        "offset_h": 6,
+        "min": 5,
+        "max": 7.5
+      },
+      {
+        "offset_h": 24,
+        "min": 22,
+        "max": 27
+      },
+      {
+        "offset_h": 72,
+        "min": 68,
+        "max": 78
+      }
+    ],
+    "min_reserve": 25000,
+    "min_tx_6h": 20,
+    "quotes": [
+      "SOL",
+      "USDC"
+    ]
+  },
+  "rows": [
+    {
+      "pool": "FtvvP5dE2Jc3vmUZdQiHVLLfYD8NWnLLHtotYGJAsHve",
+      "dex": "pumpswap",
+      "quote": "SOL",
+      "offset_h": 1,
+      "created_at": 1796236218,
+      "s": 1796238970,
+      "price_ref": 1.6071331351,
+      "reserve_ref": 27089.7184,
+      "tx_6h": 6745
+    },
+    {
+      "pool": "EvjZgV5ozutu3xVxJJxux5R6AvEoxKd2jvAQJ5s6hBPa",
+      "dex": "pumpswap",
+      "quote": "SOL",
+      "offset_h": 1,
+      "created_at": 1796236086,
+      "s": 1796238970,
+      "price_ref": 0.00003025124413,
+      "reserve_ref": 42154.4909,
+      "tx_6h": 3747
+    },
+    {
+      "pool": "DJKbxS6egQranL8P3AwWmR1Y8hLRfkNXFVn68MSiQwrg",
+      "dex": "pumpswap",
+      "quote": "SOL",
+      "offset_h": 1,
+      "created_at": 1796235870,
+      "s": 1796238970,
+      "price_ref": 0.00004032905384,
+      "reserve_ref": 34636.7226,
+      "tx_6h": 6530
+    },
+    {
+      "pool": "HEvLbBQmMuXPDUGsKCrvw7zJe756AGNW85Hv1FmhcWr5",
+      "dex": "pumpswap",
+      "quote": "SOL",
+      "offset_h": 1,
+      "created_at": 1796235776,
+      "s": 1796238970,
+      "price_ref": 0.0001646683081,
+      "reserve_ref": 27604.2217,
+      "tx_6h": 54
+    },
+    {
+      "pool": "2J7DT7C2tsKeYBJ8U6t8QiwWZGeX2QaXtQzgWToQBGZA",
+      "dex": "pumpswap",
+      "quote": "SOL",
+      "offset_h": 1,
+      "created_at": 1796235673,
+      "s": 1796238970,
+      "price_ref": 0.00005319480593,
+      "reserve_ref": 56342.6981,
+      "tx_6h": 3605
+    },
+    {
+      "pool": "HZgsu7Y21hh3fggEK5xu92tNsY8XY1Cw98JN7K1SVjog",
+      "dex": "pumpswap",
+      "quote": "SOL",
+      "offset_h": 1,
+      "created_at": 1796235624,
+      "s": 1796238970,
+      "price_ref": 0.00002479253365,
+      "reserve_ref": 38065.0069,
+      "tx_6h": 1021
+    },
+    {
+      "pool": "5dpofchFiymmPYoDurgYK4e2Kc8f2GMfSEt61eBRM5Qc",
+      "dex": "pumpswap",
+      "quote": "SOL",
+      "offset_h": 1,
+      "created_at": 1796235593,
+      "s": 1796238970,
+      "price_ref": 0.00008409825071,
+      "reserve_ref": 73112.1785,
+      "tx_6h": 3353
+    },
+    {
+      "pool": "9uwMvAnsuWKKwUq7oPmVux5aWYeN5fZkKvsSyJ91masx",
+      "dex": "pumpswap",
+      "quote": "SOL",
+      "offset_h": 1,
+      "created_at": 1796235406,
+      "s": 1796238970,
+      "price_ref": 0.00009790286744,
+      "reserve_ref": 161892.0562,
+      "tx_6h": 14392
+    },
+    {
+      "pool": "ESaQXGyjPa25y66KCPAGtsSyPe8T6vPuUTGbun8W1ord",
+      "dex": "pumpswap",
+      "quote": "SOL",
+      "offset_h": 1,
+      "created_at": 1796235336,
+      "s": 1796238970,
+      "price_ref": 0.00003102970624,
+      "reserve_ref": 28097.4528,
+      "tx_6h": 1291
+    },
+    {
+      "pool": "F8UqQXHFAZNpVQxikj1PkbwgWcoHhkUirH3VdVFF1ukv",
+      "dex": "pumpswap",
+      "quote": "SOL",
+      "offset_h": 1,
+      "created_at": 1796235333,
+      "s": 1796238970,
+      "price_ref": 0.00003890956968,
+      "reserve_ref": 30085.0834,
+      "tx_6h": 824
+    },
+    {
+      "pool": "77AMotjiZ3FRKLofQqU84tnJqhhzaruF4aWjWRWJ94Fi",
+      "dex": "pumpswap",
+      "quote": "SOL",
+      "offset_h": 1,
+      "created_at": 1796235141,
+      "s": 1796238970,
+      "price_ref": 0.000320408007,
+      "reserve_ref": 41740.1008,
+      "tx_6h": 15611
+    },
+    {
+      "pool": "HhxTPYTsoEhUd7F3PkPahY3XxVxFpkvPm17VBZnyg4dV",
+      "dex": "pumpswap",
+      "quote": "SOL",
+      "offset_h": 1,
+      "created_at": 1796234671,
+      "s": 1796238970,
+      "price_ref": 0.00004520906182,
+      "reserve_ref": 32553.7423,
+      "tx_6h": 965
+    },
+    {
+      "pool": "8hpAv1zmABW6CndfNMeBMiPeGPmYsQxA1b3XThNgkqBg",
+      "dex": "pumpswap",
+      "quote": "SOL",
+      "offset_h": 1,
+      "created_at": 1796234647,
+      "s": 1796238970,
+      "price_ref": 0.0001082291936,
+      "reserve_ref": 192668.9425,
+      "tx_6h": 14103
+    },
+    {
+      "pool": "E9qtPWCm2EQyJx9qWveXmdRZacY1Q6VkHP2c546HXfxA",
+      "dex": "pumpswap",
+      "quote": "SOL",
+      "offset_h": 1,
+      "created_at": 1796234536,
+      "s": 1796238970,
+      "price_ref": 0.000005583766744,
+      "reserve_ref": 98797.488,
+      "tx_6h": 9470
+    },
+    {
+      "pool": "AKtp1HRnGKLkrb4Fy3MF5NUu9t4759REh5eCjxjSfUpD",
+      "dex": "pumpswap",
+      "quote": "SOL",
+      "offset_h": 1,
+      "created_at": 1796234483,
+      "s": 1796238970,
+      "price_ref": 0.1048376489,
+      "reserve_ref": 730206.8784,
+      "tx_6h": 58
+    },
+    {
+      "pool": "FHP4A65TT2yWPAYgbAyYEtaew1GSrDGKtrSNTqxH1U1Y",
+      "dex": "pumpswap",
+      "quote": "SOL",
+      "offset_h": 1,
+      "created_at": 1796234475,
+      "s": 1796238970,
+      "price_ref": 1.2854894458,
+      "reserve_ref": 27540.7635,
+      "tx_6h": 10925
+    },
+    {
+      "pool": "Bx9E4ewfZGwt6WQZsHMgRWrh54Etagif5fm2TThAaPa3",
+      "dex": "pumpswap",
+      "quote": "SOL",
+      "offset_h": 1,
+      "created_at": 1796233839,
+      "s": 1796238970,
+      "price_ref": 0.0001241756302,
+      "reserve_ref": 207401.1943,
+      "tx_6h": 18499
+    },
+    {
+      "pool": "2DeNdPryh42fiSNpnq3Fs4UfQ1STTpWxNqUHRRv4Pt6R",
+      "dex": "pumpswap",
+      "quote": "SOL",
+      "offset_h": 1,
+      "created_at": 1796233839,
+      "s": 1796238970,
+      "price_ref": 5.472939764E-8,
+      "reserve_ref": 46227.8149,
+      "tx_6h": 3336
+    },
+    {
+      "pool": "G7FnCEgrSRN4eGXyiDCsNFBbwvAvkErRWu4vvokqUP8N",
+      "dex": "pumpswap",
+      "quote": "SOL",
+      "offset_h": 1,
+      "created_at": 1796233686,
+      "s": 1796238970,
+      "price_ref": 6.311683111E-7,
+      "reserve_ref": 111332.7577,
+      "tx_6h": 10379
+    },
+    {
+      "pool": "DhsqTMRnSbhuBHKhWmxkGD1H6wtJ66tQMsbSXwW3LqWg",
+      "dex": "pumpswap",
+      "quote": "SOL",
+      "offset_h": 6,
+      "created_at": 1796220746,
+      "s": 1796238971,
+      "price_ref": 0.00003094824972,
+      "reserve_ref": 42565.7135,
+      "tx_6h": 3227
+    },
+    {
+      "pool": "4x1bxNPMXRERf1ykph7QsT6EqSX5kN7UWz9Eo57AVjb5",
+      "dex": "pumpswap",
+      "quote": "SOL",
+      "offset_h": 6,
+      "created_at": 1796220736,
+      "s": 1796238971,
+      "price_ref": 6.283543173E-7,
+      "reserve_ref": 110338.7376,
+      "tx_6h": 10925
+    },
+    {
+      "pool": "7MskNN9iH4aLjgGF1bNPcfDaCLKbbkfLbgLyj5AeorHV",
+      "dex": "pumpswap",
+      "quote": "SOL",
+      "offset_h": 6,
+      "created_at": 1796220451,
+      "s": 1796238971,
+      "price_ref": 0.000259953466,
+      "reserve_ref": 184684.7735,
+      "tx_6h": 74954
+    },
+    {
+      "pool": "HaKvcfGu3NkUJadsuW7PKU7MpEQt2b2YTKq6ecNMsHex",
+      "dex": "pumpswap",
+      "quote": "SOL",
+      "offset_h": 6,
+      "created_at": 1796219885,
+      "s": 1796238971,
+      "price_ref": 0.0001417413137,
+      "reserve_ref": 30853.5601,
+      "tx_6h": 12838
+    },
+    {
+      "pool": "E55GgGuP9feoGUPKKN2ZSiZYbd2VL3ZsZpKgkjSY6xEr",
+      "dex": "pumpswap",
+      "quote": "SOL",
+      "offset_h": 6,
+      "created_at": 1796218118,
+      "s": 1796238971,
+      "price_ref": 0.00004238975105,
+      "reserve_ref": 51335.0691,
+      "tx_6h": 3417
+    },
+    {
+      "pool": "5xNr9kioHvBkyWsNkaVPBz6PEyVj7c3AcKDpzuKvgVuJ",
+      "dex": "pumpswap",
+      "quote": "SOL",
+      "offset_h": 6,
+      "created_at": 1796217264,
+      "s": 1796238971,
+      "price_ref": 0.0004305164027,
+      "reserve_ref": 181276.4225,
+      "tx_6h": 44788
+    },
+    {
+      "pool": "2zdGkWPCUBMr9Vx9JuJbMAHpjXXH1AFEoNjGAEb7F47E",
+      "dex": "pumpswap",
+      "quote": "SOL",
+      "offset_h": 6,
+      "created_at": 1796216964,
+      "s": 1796238971,
+      "price_ref": 0.0119253027,
+      "reserve_ref": 246612.2092,
+      "tx_6h": 2357
+    },
+    {
+      "pool": "DwaWKLeBFpeg1mARudytp4DoZo2xzrKXnU5J89pBkhbj",
+      "dex": "pumpswap",
+      "quote": "SOL",
+      "offset_h": 6,
+      "created_at": 1796216578,
+      "s": 1796238971,
+      "price_ref": 0.0008466884073,
+      "reserve_ref": 186178.2479,
+      "tx_6h": 62823
+    },
+    {
+      "pool": "EWaNBBjv76eh1vVSAZDymeaQy5qbBQ618e27FCpR445H",
+      "dex": "pumpswap",
+      "quote": "SOL",
+      "offset_h": 72,
+      "created_at": 1795987185,
+      "s": 1796238974,
+      "price_ref": 0.347901429,
+      "reserve_ref": 1334356.5936,
+      "tx_6h": 4977
+    },
+    {
+      "pool": "5ogNiNC1Qv7cDojsGgJnPUBGDfyW1g8n177FGjpi1UQb",
+      "dex": "pumpswap",
+      "quote": "SOL",
+      "offset_h": 72,
+      "created_at": 1795973096,
+      "s": 1796238974,
+      "price_ref": 0.000003293241342,
+      "reserve_ref": 3547527958.658,
+      "tx_6h": 16068
+    },
+    {
+      "pool": "EHMkaA7bSQqMo4JgLD4DfpaPpZejmSTmidhWo4V87FWw",
+      "dex": "pumpswap",
+      "quote": "SOL",
+      "offset_h": 72,
+      "created_at": 1795959693,
+      "s": 1796238974,
+      "price_ref": 0.6370932213,
+      "reserve_ref": 1805713.1077,
+      "tx_6h": 4930
+    },
+    {
+      "pool": "AjZ4ST3zHquxWgrrw4Ec6fB4CSTnwFSbwo3SpGLrpE5y",
+      "dex": "pumpswap",
+      "quote": "SOL",
+      "offset_h": 72,
+      "created_at": 1795958873,
+      "s": 1796238974,
+      "price_ref": 0.2004977885,
+      "reserve_ref": 1012257.0324,
+      "tx_6h": 4922
+    },
+    {
+      "pool": "3bcUtPYnqeTdRkc9RUoNwYHfe6JDHT3Q2qXnFRitakNK",
+      "dex": "meteora-damm-v2",
+      "quote": "SOL",
+      "offset_h": 1,
+      "created_at": 1796233993,
+      "s": 1796238974,
+      "price_ref": 0.000001242257467,
+      "reserve_ref": 26010.9218,
+      "tx_6h": 41
+    },
+    {
+      "pool": "ALovWmGFH8n6A11ht7R7ysdTGqhQ5tZ7CswLFG6zh3yb",
+      "dex": "meteora-damm-v2",
+      "quote": "SOL",
+      "offset_h": 6,
+      "created_at": 1796219943,
+      "s": 1796238975,
+      "price_ref": 0.00001887963055,
+      "reserve_ref": 35994.052,
+      "tx_6h": 389
+    },
+    {
+      "pool": "JDj2M1591eQr5NbDcEHsQxVTyiUUkF3h5TXymiyi4apd",
+      "dex": "meteora-damm-v2",
+      "quote": "SOL",
+      "offset_h": 6,
+      "created_at": 1796218689,
+      "s": 1796238975,
+      "price_ref": 0.00001853234448,
+      "reserve_ref": 35106.3209,
+      "tx_6h": 2026
+    },
+    {
+      "pool": "58NEpw7pgP9BFg49CoTbMsS4z3Uzo4cit7xmjeg5r3YC",
+      "dex": "meteora-damm-v2",
+      "quote": "SOL",
+      "offset_h": 6,
+      "created_at": 1796218131,
+      "s": 1796238975,
+      "price_ref": 0.00002686899153,
+      "reserve_ref": 39458.6348,
+      "tx_6h": 3297
+    },
+    {
+      "pool": "Haxb1tb7g8eUixFM7BgfvWJgTsutovTAdQWNgBLjMabN",
+      "dex": "meteora-damm-v2",
+      "quote": "SOL",
+      "offset_h": 6,
+      "created_at": 1796217967,
+      "s": 1796238975,
+      "price_ref": 0.00003120257824,
+      "reserve_ref": 46283.4754,
+      "tx_6h": 2843
+    }
+  ]
+}
