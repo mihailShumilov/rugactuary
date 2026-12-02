@@ -18,23 +18,39 @@ at `created_at + {1, 6, 24, 72} h` (`INSERT OR IGNORE`, so re-discovery never du
 - `now − due_at > 1800 s` → `skipped: late`, no API call (protocol §2);
 - the rest are snapshotted with `poolsMulti` in batches of 50. `t0` = the response fetch time (unix s) →
   `snapshots` row (with `offset_h`, `tx_h6`, `vol_h6`). If `t0 − due_at > 1800 s` the point is still `late`.
-- pools absent from the response → `skipped: not_found`;
-- cheap prefilter before any per-pool call (reason stored on the point): `scope:dex`, `scope:quote`,
-  `scope:reserve` (reserve < $25,000; item 5 is exact here because `reserve_t0` *is* this snapshot),
-  `scope:major`, `prefilter:activity` (`transactions.h6` buys + sells < 10), `no_model` (MODEL_HASH unset);
-- survivors → status `queued` (with `t0`, `snapshot_id`) and a `PoolJob {pool, offset_h, t0, snapshot_id}`.
+- presence is read from the raw `data[].attributes.address` (or `id`) list, not from parsed items: a pool absent
+  from the raw response → `skipped: not_found`; a pool present whose item fails the schema → `skipped:
+  snapshot_invalid` (logged), never `not_found`;
+- exact scope items decidable from the snapshot, in §2 order, before any per-pool call: `scope:dex`,
+  `scope:quote`, `scope:reserve` (reserve < $25,000; exact because `reserve_t0` *is* this snapshot),
+  `scope:major`; then `no_model` (MODEL_HASH unset). There is **no activity pre-screen** (removed in the fix
+  pass; item 4 is decided only from trades/range in the job);
+- survivors → status `queued` (with `t0`, `snapshot_id`, `model_hash`) and a `PoolJob {pool, offset_h, t0,
+  snapshot_id}`. Every terminal outcome writes `decision_points.model_hash` (the MODEL_HASH in force).
 
-**PoolJob consumer.** `tokenInfo` fresh at every job (`gt_score_t0`; launchpad and developer are stored on
-`pools` once, `COALESCE`); `trades/range` incremental from `pools.last_trades_ts − 600 s` (first fetch from
-`created_at − 60 s`) to `to = t0`, `include_anomalous=true`, 300/page, cursor paging, never beyond t0; each fetch
-is one JSONL segment in R2 RAW `trades/<pool>/<from>-<to>.jsonl` (deduplicated by trade id on load);
-`liquidityEvents` (`per_page=50`, ≤ 10 pages, filtered to before t0); F1; scope (§2 items 1–7); then three
-prediction rows (h = 24, 72, 168). The decision point leaves `queued` in the same D1 transaction that writes the
+**PoolJob consumer.** Order: freshness → model → pool / snapshot rows → **trades** → exact scope (§2 items
+1–7; item 4 counted from the fetched trades) → if out of scope, `skipped: scope:<reason>` *before* tokenInfo and
+liquidity events are bought → `tokenInfo` (fresh at every job for `gt_score_t0`) → `liquidityEvents` → F1 →
+three prediction rows (h = 24, 72, 168).
+
+- Trades: `trades/range` from `pools.last_trades_ts − 600 s` (first fetch from `created_at − 60 s`) to t0, in
+  **ascending 24 h chunks** (`to ≤ t0`, never beyond), `include_anomalous=true`, 300/page, cursor paging. Each
+  chunk is persisted as one JSONL segment `trades/<pool>/<from>-<to>.jsonl` in R2 RAW and `last_trades_ts`
+  advances right after it, so a retried job resumes at the last completed chunk. The coordinator suggested
+  ~2 h chunks; 24 h was chosen because every chunk costs ≥ 1 page on every pool (2 h chunks would add ~30
+  pages per pool over 72 h), while a failure still loses at most one chunk. On load, a trade id seen in
+  several segments keeps the most recently fetched copy (protocol §4).
+- Developer address and the two launchpad signals are read at the pool's first prediction job and stored once
+  on `pools` (`COALESCE`); later jobs reuse the stored values.
+- Liquidity events: `per_page=50`, ≤ 10 pages, filtered to before t0. If the page cap is hit with
+  `next_cursor` still set, `lp_events_n` and `lp_removed_usd_frac` are NaN (logged). Unknown event kinds are
+  kept as `other`: they count in `lp_events_n` and never fail the job. The decision point leaves `queued` in the same D1 transaction that writes the
 rows (`INSERT … SELECT … WHERE EXISTS(point queued with this t0)`), so redelivery is a no-op.
 
-- Gate wait → `msg.retry({delaySeconds: 30})` (the client runs with `maxGateWaitMs = 0`, never sleeps on the
-  gate). Budget refusal → `skipped: budget`. More than 100 trade pages in one job → `skipped: budget:trades_cap`.
-  Other errors: retry after 60 s, `skipped: job_error` from the 3rd attempt.
+- The client may wait up to 10 s on the gate inside paging; a longer wait → `msg.retry({delaySeconds: 30})`
+  (not counted as an error). Budget refusal → `skipped: budget`. More than 100 trade pages in one job →
+  `skipped: budget:trades_cap`. Other errors increment `decision_points.job_errors` (D1, so gate-wait retries
+  are excluded) → retry after 60 s; the 3rd counted error → `skipped: job_error`.
 - Freshness: if the next cycle at which the prediction could be sealed is later than `t0 + 3000 s`, the point is
   `skipped: commit_late` before any call (the committer's send deadline is `t0 + 3300 s`).
 - A sweep marks `queued` points older than `t0 + 3300 s` as `skipped: job_timeout`.
@@ -50,8 +66,11 @@ suffix guarantees one model per batch (a committer invariant) across a MODEL_HAS
 (`skipped: model_invalid`, error logged). Without `MODEL_HASH` the collector still discovers and snapshots.
 
 **model.json `rates` kind (M0 = frozen baseline A).** `rates` maps `"${h}|${dex}|${offset_h}"`,
-`"${h}|${dex}"` and `"${h}"` (dex = CoinGecko dex id) to a probability; lookup falls back in that order
-(protocol §6); every head must have its `"${h}"` fallback. `lgd` / `survivor_loss` are `{by_cohort:
+`"${h}|${dex}"` and `"${h}"` (dex = CoinGecko dex id) to `{p, n}`; lookup falls back in that order and skips any
+cell with n < 30 (protocol §6). Every head must have its `"${h}"` cell with n ≥ 30, unless the model sets
+`allow_small_head_cells: true` (recorded in the model card). `loadModel` asserts `feature_version = F1` and
+`label_version = L1`. A non-rates model must embed `baseline_a` (rates) and may embed `baseline_b`; both are
+covered by the hash and give p_a / p_b. `lgd` / `survivor_loss` are `{by_cohort:
 {"${dex}|${quote}": x}, default}`. `p` is clipped to [0.001, 0.999]; `el_frac = p·LGD + (1 − p)·Ls`.
 Record fields: `p_a` = M0's own p (M0 *is* baseline A), `p_b = null` (no frozen B yet), `gt_score_t0` from
 tokenInfo (null if absent or 404). The `logistic` kind has a schema only; inference throws.
@@ -61,7 +80,19 @@ reserve_usd, raw_key)`, one row per `(pool, e, kind)`. Each tick, for committed 
 `e = floor_to_hour(block_time + h·3600)`; if `now ∈ [e, e + 7200]` and no `end` row exists → `poolsMulti` →
 `end` row. If the pool was absent at `end`: one `recheck` row in `[e + 86400, e + 93600]`. The fetch time is
 re-checked against the window before writing, so nothing is recorded outside it. A failed call writes nothing
-(retried next tick while the window is open).
+(retried next tick while the window is open). Presence is the raw address list (as for snapshots): an item that
+fails the schema is stored as `present = 1, reserve_usd = null` (logged). Rows are `INSERT OR IGNORE`: the first
+successful response in the window is the observation and is never overwritten.
+
+**Migration.** Migration 0003 was amended in place (never applied remotely) rather than adding 0004: it now also
+has `decision_points.model_hash`, `decision_points.job_errors`, `pools.gt_category_pumpfun` and
+`pools.launchpad_details_present` (the four `launchpad` text columns are gone). A local dev D1 that applied the
+earlier 0003 must be reset (`rm -rf .wrangler/state` then `pnpm db:migrate:local`).
+
+**M0 build tools (not run).** `tools/probe/scripts/m0-72h.ts` estimates the 72 h head per protocol §5 (prints the
+expected credits and needs `--yes`; hard cap `--cap`, default 2500; pool cap `--pools`, default 300).
+`tools/probe/scripts/m0-export.ts` builds `model.json` + `model-card.md` from the 24 h pilot labels and the 72 h
+output (168 h = placeholder copy of 72 h) offline.
 
 ## Credit estimate (collector category)
 
@@ -73,16 +104,21 @@ reach reserve ≥ $25k with activity; ~10–30 trade pages per pool over 72 h (�
 | Discovery, main pass (~4 pages × 96 ticks) | ~380 |
 | Discovery, `rwa_stock` pass (1 page × 96) | ~100 |
 | Snapshots: ~24,800 points/day ÷ 50 per `poolsMulti` (~6 calls/tick) | ~580 |
-| Jobs after prefilter: ~216 pools × ~3 points ≈ 650 jobs × (tokenInfo + liquidityEvents) | ~1,300 |
-| trades/range: ~216 pools × (~14 pages history + ~1 partial page per job × 3) | ~3,700 |
+| Jobs: every reserve ≥ $25k point (no activity pre-screen), est. ~300 pools × ~3.3 points ≈ 1,000 jobs | — |
+| trades/range, in-scope pools: ~216 × (~14 pages history + ~1 partial page per job × 3) | ~3,700 |
+| trades/range, extra: jobs out of scope by activity (~350 × ~1.5 pages) + chunk overhead (~1 page per pool) | ~800 |
+| tokenInfo + liquidityEvents, in-scope jobs only (~650 × 2) | ~1,300 |
 | Window-end observations + re-checks (≤ 2 `poolsMulti` per tick) | ~200 |
-| **Total** | **~6,300** |
+| **Total** | **~7,100** |
 
-This is within the ~6.5k/day collector budget (BUILD_SPEC §6.3) but with little margin: trade pages are the
-dominant and most uncertain term (ADR 001 measured 6 to > 32 pages per pool per 72 h). No tighter prefilter is
-applied now. Levers if `/status` shows > 6.5k/day on 4 Dec: (1) raise `PREFILTER_MIN_TX_H6` from 10 to 20,
-(2) lower `MAX_TRADE_PAGES` (100), (3) drop the `rwa_stock` pass to every 2nd tick. Any lever that removes pools
-that would be in scope changes the population and must be recorded here before use.
+Removing the activity pre-screen (model-critic B1) makes the estimate exceed the ~6.5k/day collector budget
+(BUILD_SPEC §6.3) by ~10 %, with wide uncertainty: trade pages dominate (ADR 001 measured 6 to > 32 pages per pool
+per 72 h) and the count of reserve ≥ $25k pools that are inactive is not measured. The extra cost is limited
+because out-of-scope jobs stop after trades (no tokenInfo / liquidity). Levers if `/status` shows > 6.5k/day on
+4 Dec, none of which change the population: (1) lower `MAX_TRADE_PAGES` (100; affected points are skipped with a
+counted reason, which *does* change the population and must be recorded), (2) run the `rwa_stock` pass every 2nd
+tick, (3) borrow from the backfill/demo budget categories. A population-changing lever must be recorded here
+before use.
 
 ## Interpretations of the protocol text
 
@@ -110,14 +146,13 @@ that would be in scope changes the population and must be recorded here before u
 9. `reserve_growth`: exactly 1 at the 1 h point; otherwise `reserve_t0 / reserve` of the stored offset-1 snapshot
    (NaN if missing or ≤ 0). `lp_removed_usd_frac` denominator = max reserve over offset snapshots `≤ t0`,
    including the t0 snapshot.
-10. `launchpad_*`: from tokenInfo `gt_category_ids` / `categories` (pump-fun, letsbonk, bags); `other` if
-    `launchpad_details` is present without a known category; all zeros if no launchpad signal. Stored once per
-    pool (treated as static at creation).
+10. Launchpad signals (protocol af8f87d): `gt_category_pumpfun` = 1 iff tokenInfo `gt_category_ids` contains
+    `"pump-fun"`; `launchpad_details_present` = 1 iff `launchpad_details` is non-null; both NaN when tokenInfo is
+    unavailable (404). Read at the pool's first prediction job and stored once on `pools`. tokenInfo is called
+    with the `mint` path parameter.
 11. Late points get no snapshot (no API call, per §2); §4 "snapshot at every decision point" is applied to points
     that are not late.
-12. Prefilter `prefilter:activity` (pools/multi `h6` buys + sells < 10) is a budget pre-screen, not item 4. A pool
-    with ≥ 20 trades in trades/range but < 10 in the GT h6 counter would be excluded; this is a (small, declared)
-    population restriction on top of §2. Counts per reason stay in `decision_points.reason` for §8.
+12. (Withdrawn.) The earlier `prefilter:activity` pre-screen was removed; item 4 is only decided from trades/range.
 13. Reserve at `end`: the first successful `poolsMulti` response in the window is the observation, even if its
     `reserve_in_usd` is non-numeric (stored as null → the resolver's `unresolvable: reserve`).
 
