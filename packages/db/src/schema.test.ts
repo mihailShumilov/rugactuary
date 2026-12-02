@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import * as s from "./schema";
 
 describe("schema", () => {
-  it("declares every table from BUILD_SPEC §6.5", () => {
+  it("declares every table from BUILD_SPEC §6.5 (+ reserve_observations, ADR 002)", () => {
     const names = Object.values(s)
       .map((t) => getTableConfig(t).name)
       .sort();
@@ -18,6 +18,7 @@ describe("schema", () => {
       "outcomes",
       "pools",
       "predictions",
+      "reserve_observations",
       "snapshots",
       "train_rows",
     ]);

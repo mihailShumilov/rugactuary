@@ -19,6 +19,8 @@ export const pools = sqliteTable(
     source: text("source", { enum: ["forward", "backfill"] }).notNull(),
     inScope: integer("in_scope", { mode: "boolean" }),
     scopeReason: text("scope_reason"),
+    // `to` (= t0) of the last trades/range fetch; trades up to it are stored in R2 RAW (trades/<pool>/…).
+    lastTradesTs: integer("last_trades_ts"),
   },
   (t) => [index("pools_base_mint_idx").on(t.baseMint), index("pools_created_at_idx").on(t.createdAt)],
 );
@@ -38,6 +40,9 @@ export const snapshots = sqliteTable(
     holders: integer("holders"),
     top10Pct: real("top10_pct"),
     lockedLiqPct: real("locked_liq_pct"),
+    offsetH: integer("offset_h"), // decision point this snapshot was taken for (1|6|24|72)
+    volH6: real("vol_h6"),
+    txH6: integer("tx_h6"),
     rawKeys: text("raw_keys", { mode: "json" }).$type<string[]>().notNull(),
   },
   (t) => [index("snapshots_pool_ts_idx").on(t.poolAddress, t.ts)],
@@ -49,8 +54,11 @@ export const decisionPoints = sqliteTable(
     poolAddress: text("pool_address").notNull(),
     offsetH: integer("offset_h").notNull(),
     dueAt: integer("due_at").notNull(),
-    status: text("status", { enum: ["pending", "done", "skipped"] }).notNull(),
+    // pending → queued (snapshot taken, PoolJob enqueued) → done (predictions written) | skipped (reason)
+    status: text("status", { enum: ["pending", "queued", "done", "skipped"] }).notNull(),
     reason: text("reason"),
+    t0: integer("t0"), // fetch time of the pools/multi snapshot (protocol P1 §2)
+    snapshotId: integer("snapshot_id"),
   },
   (t) => [primaryKey({ columns: [t.poolAddress, t.offsetH] }), index("decision_points_due_idx").on(t.status, t.dueAt)],
 );
@@ -193,3 +201,21 @@ export const backfillProgress = sqliteTable("backfill_progress", {
   pools: integer("pools").notNull().default(0),
   updatedAt: integer("updated_at").notNull(),
 });
+
+/**
+ * Reserve observations at a label window end (protocol P1 §3): `end` in [e, e + 2 h], `recheck` in
+ * [e + 24 h, e + 26 h] for pools absent at `end`. One row per (pool, e, kind); never written outside its window.
+ */
+export const reserveObservations = sqliteTable(
+  "reserve_observations",
+  {
+    poolAddress: text("pool_address").notNull(),
+    e: integer("e").notNull(),
+    kind: text("kind", { enum: ["end", "recheck"] }).notNull(),
+    observedAt: integer("observed_at").notNull(),
+    present: integer("present", { mode: "boolean" }).notNull(),
+    reserveUsd: real("reserve_usd"),
+    rawKey: text("raw_key"),
+  },
+  (t) => [primaryKey({ columns: [t.poolAddress, t.e, t.kind] })],
+);

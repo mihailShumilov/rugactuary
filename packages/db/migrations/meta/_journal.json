@@ -22,6 +22,13 @@
       "when": 1796242177029,
       "tag": "0002_outcomes_record_fields",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1796243098648,
+      "tag": "0003_forward_collector",
+      "breakpoints": true
     }
   ]
 }
