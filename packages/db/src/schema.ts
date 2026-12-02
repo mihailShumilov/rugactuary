@@ -118,6 +118,7 @@ export const batches = sqliteTable(
     lastValidBlockHeight: integer("last_valid_block_height"), // of the blockhash used for tx_sig
     sentAt: integer("sent_at"),
     error: text("error"),
+    failures: integer("failures").notNull().default(0), // consecutive committer errors on this batch
   },
   (t) => [index("batches_kind_created_idx").on(t.kind, t.createdAt), index("batches_status_idx").on(t.status)],
 );
@@ -125,17 +126,23 @@ export const batches = sqliteTable(
 export const outcomes = sqliteTable(
   "outcomes",
   {
-    predictionId: text("prediction_id").primaryKey(),
+    predictionId: text("prediction_id").primaryKey(), // `${batch_id}:${pool_address}:${h}`
     labelVersion: text("label_version").notNull(),
-    died: integer("died", { mode: "boolean" }).notNull(),
+    h: integer("h").notNull(), // head (24|72|168); a resolve batch holds one head
+    status: text("status", { enum: ["dead", "alive", "unresolvable"] }).notNull(),
+    reason: text("reason", { enum: ["ohlcv", "reserve"] }), // unresolvable only
+    died: integer("died", { mode: "boolean" }), // null when unresolvable
     deathTime: integer("death_time"),
-    deathReason: text("death_reason", { enum: ["price", "reserve", "inactive"] }),
-    endPriceRatio: real("end_price_ratio").notNull(),
+    deathReason: text("death_reason", { enum: ["price", "reserve", "delisted", "inactive"] }),
+    endPrice: real("end_price"),
+    endPriceRatio: real("end_price_ratio"),
     endReserveUsd: real("end_reserve_usd"),
+    tailVolumeUsd: real("tail_volume_usd"),
+    reserveObservedAt: integer("reserve_observed_at"),
     resolvedAt: integer("resolved_at").notNull(),
     resolveBatchId: text("resolve_batch_id").notNull(),
   },
-  (t) => [index("outcomes_resolve_batch_idx").on(t.resolveBatchId)],
+  (t) => [index("outcomes_resolve_batch_idx").on(t.resolveBatchId), index("outcomes_h_status_idx").on(t.h, t.status)],
 );
 
 export const trainRows = sqliteTable(

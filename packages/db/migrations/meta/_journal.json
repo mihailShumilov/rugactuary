@@ -15,6 +15,13 @@
       "when": 1796241012966,
       "tag": "0001_committer_state",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796242177029,
+      "tag": "0002_outcomes_record_fields",
+      "breakpoints": true
     }
   ]
 }
