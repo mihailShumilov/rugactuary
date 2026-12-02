@@ -6,6 +6,7 @@ import {
   type FeatureInput,
   featuresCanonicalJson,
   featuresSha256,
+  launchpadOf,
   priceT0,
   realizedVol1h,
   type Trade,
@@ -281,5 +282,16 @@ describe("look-ahead safety (property)", () => {
       }),
       { numRuns: 100 },
     );
+  });
+});
+
+describe("launchpadOf", () => {
+  it("maps GT categories", () => {
+    expect(launchpadOf(["pump-fun"], true)).toBe("pumpfun");
+    expect(launchpadOf(["Pump Fun"], false)).toBe("pumpfun");
+    expect(launchpadOf(["letsbonk-fun"], true)).toBe("letsbonk");
+    expect(launchpadOf(["Bags.fm"], true)).toBe("bags");
+    expect(launchpadOf(["meme"], true)).toBe("other");
+    expect(launchpadOf([], false)).toBeNull();
   });
 });

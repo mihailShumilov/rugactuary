@@ -2,6 +2,7 @@ export const CRON_COLLECT = "*/15 * * * *";
 export const CRON_RESOLVE = "7 * * * *";
 export const CRON_NIGHTLY = "40 3 * * *";
 
+import { collectDeps, collectTick } from "./collector/collect";
 import { runCommitter } from "./committer/committer";
 import { committerConfigured, committerDeps, jsonLog, redact } from "./committer/runtime";
 import { pilotTick } from "./pilot/m0-pilot";
@@ -33,6 +34,18 @@ export async function handleScheduled(controller: ScheduledController, env: Env)
           message: redact(e.message).slice(0, 200),
         }),
       );
+    }
+  }
+  if (job === "collect" && env.MODE === "live" && env.COINGECKO_API_KEY) {
+    try {
+      // Forward collector (ADR 002): discover, snapshot due decision points, enqueue PoolJobs, window-end reserves.
+      const summary = await collectTick(collectDeps(env, jsonLog));
+      jsonLog("info", "collector.tick", summary);
+    } catch (err) {
+      jsonLog("error", "collector.tick_failed", {
+        error: err instanceof Error ? err.name : "unknown",
+        message: err instanceof Error ? redact(err.message).slice(0, 200) : null,
+      });
     }
   }
   if (job === "collect" && env.MODE === "live" && committerConfigured(env)) {

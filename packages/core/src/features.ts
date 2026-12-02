@@ -317,3 +317,16 @@ export function featuresCanonicalJson(v: FeatureVector): string {
 export async function featuresSha256(v: FeatureVector): Promise<string> {
   return sha256Hex(featuresCanonicalJson(v));
 }
+
+/**
+ * Launchpad one-hot source (static at creation): GeckoTerminal token categories from tokenInfo
+ * (`gt_category_ids` / `categories`). Pump.fun, LetsBonk and Bags by category; any other token that has
+ * `launchpad_details` is `other`; no launchpad signal → null (all launchpad one-hots 0).
+ */
+export function launchpadOf(categories: readonly string[], hasLaunchpadDetails: boolean): Launchpad | null {
+  const c = categories.map((s) => s.toLowerCase().replace(/[\s_.]+/g, "-"));
+  if (c.some((s) => s.includes("pump-fun") || s === "pumpfun")) return "pumpfun";
+  if (c.some((s) => s.includes("bonk-fun") || s.includes("letsbonk"))) return "letsbonk";
+  if (c.some((s) => s.includes("bags"))) return "bags";
+  return hasLaunchpadDetails ? "other" : null;
+}
