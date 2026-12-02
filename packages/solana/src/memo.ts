@@ -1,4 +1,6 @@
 /** Memo formats from BUILD_SPEC §9.2. UTF-8, ≤ 500 bytes. */
+import { BatchId } from "@rug-actuary/core";
+
 export const MEMO_MAX_BYTES = 500;
 const PREFIX = "RA1";
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -66,6 +68,7 @@ export function parseMemo(memo: string): ParsedMemo | null {
   if (p[0] !== PREFIX) return null;
   const hex64 = (s: string | undefined) => (s !== undefined && HEX64.test(s) ? s : null);
   const hex12 = (s: string | null) => (s !== null && HEX12.test(s) ? s : null);
+  const batch = (s: string | undefined) => (s !== undefined && BatchId.safeParse(s).success ? s : null);
   switch (p[1]) {
     case "protocol": {
       const a = hex64(p[2]);
@@ -77,8 +80,9 @@ export function parseMemo(memo: string): ParsedMemo | null {
       const n = int(kv(p[4], "n"));
       const m = hex12(kv(p[5], "m"));
       const pr = hex12(kv(p[6], "p"));
-      return p.length === 7 && p[2] && root && n !== null && m && pr
-        ? { kind: "commit", batchId: p[2], root, n, model12: m, protocol12: pr }
+      const id = batch(p[2]);
+      return p.length === 7 && id && root && n !== null && m && pr
+        ? { kind: "commit", batchId: id, root, n, model12: m, protocol12: pr }
         : null;
     }
     case "resolve": {
@@ -86,8 +90,9 @@ export function parseMemo(memo: string): ParsedMemo | null {
       const n = int(kv(p[4], "n"));
       const brier = kv(p[5], "brier");
       const f = hex12(kv(p[6], "for"));
-      return p.length === 7 && p[2] && root && n !== null && brier !== null && f
-        ? { kind: "resolve", batchId: p[2], root, n, brier, for12: f }
+      const id = batch(p[2]);
+      return p.length === 7 && id && root && n !== null && brier !== null && /^(\d+\.\d{4}|NaN)$/.test(brier) && f
+        ? { kind: "resolve", batchId: id, root, n, brier, for12: f }
         : null;
     }
     case "model": {

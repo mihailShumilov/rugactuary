@@ -51,5 +51,8 @@ describe("parseMemo", () => {
     expect(parseMemo(`RA1|commit|c-1|${H}|n=01|m=bbbbbbbbbbbb|p=aaaaaaaaaaaa`)).toBeNull();
     expect(parseMemo(`RA1|commit|c-1|${H}|n=1|m=bbbbbbbbbbbb`)).toBeNull();
     expect(parseMemo(`RA1|protocol|${H}`)).toBeNull();
+    expect(parseMemo(`RA1|commit|../x|${H}|n=1|m=bbbbbbbbbbbb|p=aaaaaaaaaaaa`)).toBeNull();
+    expect(parseMemo(`RA1|commit|c\u001b[31m|${H}|n=1|m=bbbbbbbbbbbb|p=aaaaaaaaaaaa`)).toBeNull();
+    expect(parseMemo(`RA1|resolve|r-1|${H}|n=1|brier=<script>|for=bbbbbbbbbbbb`)).toBeNull();
   });
 });

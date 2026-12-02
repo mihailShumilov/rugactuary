@@ -143,14 +143,23 @@ export type CommitStatus =
 const LANDED: readonly (Commitment | null)[] = ["confirmed", "finalized"];
 
 /**
- * Status of a sent memo. `expired` means it can never land (block height passed
- * `lastValidBlockHeight` and the signature is unknown), so a re-send is safe.
+ * Blocks past `lastValidBlockHeight` before an unknown signature counts as expired. Covers RPC nodes
+ * whose signature index lags their block height (load-balanced providers).
+ */
+export const EXPIRY_MARGIN_BLOCKS = 32n;
+
+/**
+ * Status of a sent memo. `expired` means it can never land, so a re-send is safe. The block height
+ * is read BEFORE the signature status: if the height already shows expiry and the status lookup that
+ * follows still knows nothing, the tx did not land (a landed tx is indexed before the chain advances
+ * past it on the same node). An extra margin of EXPIRY_MARGIN_BLOCKS absorbs node lag.
  */
 export async function getMemoStatus(
   rpc: MemoRpc,
   signature: Signature,
   lastValidBlockHeight: bigint,
 ): Promise<CommitStatus> {
+  const height = await rpc.getBlockHeight({ commitment: "confirmed" }).send();
   const { value } = await rpc.getSignatureStatuses([signature], { searchTransactionHistory: true }).send();
   const st = value[0] ?? null;
   if (st !== null && st.err !== null) return { state: "failed", signature, error: safeJson(st.err) };
@@ -160,8 +169,9 @@ export async function getMemoStatus(
     return { state: "confirmed", signature, slot: st.slot, blockTime: Number(blockTime) };
   }
   if (st !== null) return { state: "pending", signature };
-  const height = await rpc.getBlockHeight({ commitment: "confirmed" }).send();
-  return height > lastValidBlockHeight ? { state: "expired", signature } : { state: "pending", signature };
+  return height > lastValidBlockHeight + EXPIRY_MARGIN_BLOCKS
+    ? { state: "expired", signature }
+    : { state: "pending", signature };
 }
 
 /** Poll until confirmed / failed / expired, or until `timeoutMs` (then `pending`). */

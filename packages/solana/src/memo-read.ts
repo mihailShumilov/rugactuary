@@ -43,17 +43,33 @@ export type MemoTransaction = {
   memos: string[];
 };
 
+/** The tx was not paid by the expected fee payer (checked before any decompilation). */
+export class ForeignTransaction extends Error {
+  override name = "ForeignTransaction";
+  constructor(
+    readonly signature: string,
+    readonly feePayer: string | null,
+  ) {
+    super(`transaction ${signature} is not paid by the expected fee payer`);
+  }
+}
+
 export async function fetchMemoTransaction(
   rpc: Rpc<GetTransactionApi>,
   signature: Signature,
+  opts: { expectedFeePayer?: string } = {},
 ): Promise<MemoTransaction> {
   const tx = await rpc
-    .getTransaction(signature, { encoding: "base64", maxSupportedTransactionVersion: 0, commitment: "confirmed" })
+    .getTransaction(signature, { encoding: "base64", maxSupportedTransactionVersion: 1, commitment: "confirmed" })
     .send();
   if (tx === null) throw new TransactionNotFound(`transaction ${signature} not found`);
   const wire = getBase64Encoder().encode(tx.transaction[0]);
   const decoded = getTransactionDecoder().decode(wire);
   const compiled = getCompiledTransactionMessageDecoder().decode(decoded.messageBytes);
+  // Fee payer is always the first static account, in every message version.
+  const payer = compiled.staticAccounts[0] ?? null;
+  if (opts.expectedFeePayer !== undefined && payer !== opts.expectedFeePayer)
+    throw new ForeignTransaction(signature, payer);
   let message: ReturnType<typeof decompileTransactionMessage>;
   try {
     // Committer memos never use address lookup tables, so no lookup data is needed.

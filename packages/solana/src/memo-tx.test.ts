@@ -17,7 +17,7 @@ import fc from "fast-check";
 import { beforeAll, describe, expect, it } from "vitest";
 import { generateExportableKeypair, secretKeyToBase58 } from "./keypair";
 import { commitMemo, MemoTooLong } from "./memo";
-import { fetchMemoTransaction } from "./memo-read";
+import { ForeignTransaction, fetchMemoTransaction } from "./memo-read";
 import {
   committerSignerFromBase58,
   getMemoStatus,
@@ -54,7 +54,7 @@ function mockRpc(handlers: Record<string, Handler>) {
   const transport = (async ({ payload }: { payload: unknown }) => {
     const { id, method, params } = payload as { id: string; method: string; params: unknown[] };
     calls.push({ method, params });
-    const h = handlers[method];
+    const h = handlers[method] ?? (method === "getBlockHeight" ? () => 0 : undefined);
     if (!h) throw new Error(`unexpected RPC method ${method}`);
     return { jsonrpc: "2.0", id, result: h(params) };
   }) as RpcTransport;
@@ -220,7 +220,15 @@ describe("status / confirmation", () => {
     expect((await getMemoStatus(processed.rpc, sig, 100n)).state).toBe("pending");
     const unknown = (height: number) => mockRpc({ getSignatureStatuses: status(null), getBlockHeight: () => height });
     expect((await getMemoStatus(unknown(100).rpc, sig, 100n)).state).toBe("pending");
-    expect((await getMemoStatus(unknown(101).rpc, sig, 100n)).state).toBe("expired");
+    // Within the lag margin an unknown signature is still pending, not expired.
+    expect((await getMemoStatus(unknown(132).rpc, sig, 100n)).state).toBe("pending");
+    expect((await getMemoStatus(unknown(133).rpc, sig, 100n)).state).toBe("expired");
+  });
+
+  it("reads block height before the signature status (a lagging index cannot fake expiry)", async () => {
+    const { rpc, calls } = mockRpc({ getSignatureStatuses: status(null), getBlockHeight: () => 500 });
+    await getMemoStatus(rpc, sig, 100n);
+    expect(calls.map((c) => c.method)).toEqual(["getBlockHeight", "getSignatureStatuses"]);
   });
 
   it("waitForMemo polls until a terminal state", async () => {
@@ -278,6 +286,13 @@ describe("read back", () => {
     const tx = await fetchMemoTransaction(rpc as never, signed.signature);
     expect(tx).toMatchObject({ slot: 77n, blockTime: 1796293002, feePayer: signer.address, succeeded: true });
     expect(tx.memos).toEqual([MEMO]);
+    await expect(
+      fetchMemoTransaction(rpc as never, signed.signature, {
+        expectedFeePayer: "Other1111111111111111111111111111111111111",
+      }),
+    ).rejects.toThrow(ForeignTransaction);
+    const own = await fetchMemoTransaction(rpc as never, signed.signature, { expectedFeePayer: signer.address });
+    expect(own.feePayer).toBe(signer.address);
   });
 });
 
