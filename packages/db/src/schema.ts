@@ -69,10 +69,17 @@ export const features = sqliteTable(
 export const predictions = sqliteTable(
   "predictions",
   {
-    id: text("id").primaryKey(), // `${batch_id}:${pool_address}`
+    id: text("id").primaryKey(), // `${batch_id}:${pool_address}:${h}` (one row per head, BUILD_SPEC §9.1)
     batchId: text("batch_id").notNull(),
     poolAddress: text("pool_address").notNull(),
     t0: integer("t0").notNull(),
+    offsetH: integer("offset_h").notNull(), // decision point (1|6|24|72)
+    h: integer("h").notNull(), // head (24|72|168)
+    // pending → batched (in a built batch) → committed (memo confirmed) | skipped (e.g. commit_late)
+    status: text("status", { enum: ["pending", "batched", "committed", "skipped"] })
+      .notNull()
+      .default("pending"),
+    skipReason: text("skip_reason"),
     modelHash: text("model_hash").notNull(),
     featureVersion: text("feature_version").notNull(),
     labelVersion: text("label_version").notNull(),
@@ -85,7 +92,11 @@ export const predictions = sqliteTable(
     recordJcs: text("record_jcs").notNull(),
     leafHash: text("leaf_hash").notNull(),
   },
-  (t) => [index("predictions_batch_idx").on(t.batchId), index("predictions_pool_t0_idx").on(t.poolAddress, t.t0)],
+  (t) => [
+    index("predictions_batch_idx").on(t.batchId, t.status),
+    index("predictions_pool_t0_idx").on(t.poolAddress, t.t0),
+    index("predictions_status_idx").on(t.status),
+  ],
 );
 
 export const batches = sqliteTable(
@@ -104,6 +115,9 @@ export const batches = sqliteTable(
     blockTime: integer("block_time"),
     publicUrl: text("public_url"),
     status: text("status", { enum: ["built", "sent", "confirmed", "failed"] }).notNull(),
+    lastValidBlockHeight: integer("last_valid_block_height"), // of the blockhash used for tx_sig
+    sentAt: integer("sent_at"),
+    error: text("error"),
   },
   (t) => [index("batches_kind_created_idx").on(t.kind, t.createdAt), index("batches_status_idx").on(t.status)],
 );
