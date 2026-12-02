@@ -1,0 +1,304 @@
+/**
+ * Idempotent batch committer (BUILD_SPEC §9.3, protocol P1 §2).
+ *
+ * States: built → sent → confirmed (or failed). Membership of a batch is frozen when it is built;
+ * the public JSONL is written to R2 before any Memo transaction is sent. Before any re-send the
+ * previous signature is checked with getSignatureStatuses and is only abandoned once its blockhash
+ * has expired (it can then never land). Records whose commit could not confirm within
+ * s − t0 ≤ 3600 s are marked `skipped: commit_late` and are never committed.
+ */
+import {
+  buildBatch,
+  COMMIT_WINDOW_S,
+  type PredictionRecord,
+  PredictionRecord as PredictionRecordSchema,
+  predictionId,
+  withinCommitWindow,
+} from "@rug-actuary/core";
+import { commitMemo, protocolMemo, type Signature } from "@rug-actuary/solana";
+import {
+  type BatchRow,
+  CommitterConfigError,
+  type CommitterDeps,
+  InvariantViolation,
+  type PredictionRow,
+} from "./ports";
+
+/**
+ * Safety margin for the 3600 s rule. A blockhash is valid for ~150 blocks (~60–90 s), so a tx sent
+ * at `now` either lands well within `now + SEND_MARGIN_S` or expires and is re-checked.
+ */
+export const SEND_MARGIN_S = 300;
+/** t0 may be at most this far in the future of the worker clock (clock skew). */
+export const T0_FUTURE_TOLERANCE_S = 60;
+export const MAX_SENDS_PER_RUN = 2;
+
+export const batchFileKey = (batchId: string) => `public/batches/${batchId}.jsonl`;
+export const manifestKey = (batchId: string) => `public/batches/${batchId}.tx.json`;
+
+export type CommitResult =
+  | { state: "empty"; batchId: string; skipped: number }
+  | {
+      state: "confirmed";
+      batchId: string;
+      txSig: string;
+      slot: number;
+      blockTime: number;
+      n: number;
+      skipped: number;
+    }
+  | { state: "pending"; batchId: string; txSig: string | null; skipped: number }
+  | { state: "failed"; batchId: string; error: string; skipped: number };
+
+/** Latest time at which a batch whose earliest t0 is `minT0` may still be sent. */
+export function sendDeadline(minT0: number): number {
+  return minT0 + COMMIT_WINDOW_S - SEND_MARGIN_S;
+}
+
+function parseRow(row: PredictionRow, batchId: string): PredictionRecord {
+  let json: unknown;
+  try {
+    json = JSON.parse(row.recordJcs);
+  } catch {
+    throw new InvariantViolation(`prediction ${row.id}: record_jcs is not JSON`);
+  }
+  const parsed = PredictionRecordSchema.safeParse(json);
+  if (!parsed.success) throw new InvariantViolation(`prediction ${row.id}: record_jcs fails the schema`);
+  const r = parsed.data;
+  if (r.batch !== batchId || r.t0 !== row.t0 || r.pool !== row.poolAddress || r.offset_h !== row.offsetH)
+    throw new InvariantViolation(`prediction ${row.id}: record does not match its row`);
+  if (predictionId(r.batch, r.pool, r.h) !== row.id) throw new InvariantViolation(`prediction ${row.id}: id mismatch`);
+  return r;
+}
+
+async function buildFromRows(rows: readonly PredictionRow[], batchId: string) {
+  return buildBatch(rows.map((r) => parseRow(r, batchId)));
+}
+
+/** Seal the `pending` predictions of a cycle into a batch and commit it. Safe to call repeatedly. */
+export async function commitPredictionBatch(deps: CommitterDeps, batchId: string): Promise<CommitResult> {
+  const existing = await deps.store.getBatch(batchId);
+  if (existing) {
+    if (existing.kind !== "commit") throw new InvariantViolation(`${batchId} is a ${existing.kind} batch`);
+    return advanceBatch(deps, existing);
+  }
+  const pending = await deps.store.pendingPredictions(batchId);
+  if (pending.length === 0) return { state: "empty", batchId, skipped: 0 };
+
+  const now = deps.now();
+  const late = pending.filter((r) => now > sendDeadline(r.t0));
+  const future = pending.filter((r) => r.t0 > now + T0_FUTURE_TOLERANCE_S);
+  const ok = pending.filter((r) => !late.includes(r) && !future.includes(r));
+  if (late.length) await deps.store.skipPredictions(late, "commit_late");
+  if (future.length) await deps.store.skipPredictions(future, "invalid_t0");
+  const skipped = late.length + future.length;
+  if (skipped) deps.log("warn", "committer.skipped", { batchId, commit_late: late.length, invalid_t0: future.length });
+  if (ok.length === 0) return { state: "empty", batchId, skipped };
+
+  if (!deps.protocolHash) throw new CommitterConfigError("PROTOCOL_HASH is not set");
+  const built = await buildFromRows(ok, batchId);
+  const models = new Set(built.entries.map((e) => e.record.model));
+  if (models.size !== 1) throw new InvariantViolation(`${batchId}: ${models.size} model hashes in one batch`);
+  const modelHash = built.entries[0]?.record.model ?? "";
+  const memo = commitMemo({ batchId, root: built.root, n: built.n, modelHash, protocolSha256: deps.protocolHash });
+
+  // Public file first: nothing is ever sent for bytes that are not public.
+  await deps.files.put(batchFileKey(batchId), built.jsonl, "application/x-ndjson; charset=utf-8");
+  const row: BatchRow = {
+    batchId,
+    kind: "commit",
+    createdAt: now,
+    n: built.n,
+    merkleRoot: built.root,
+    protocolHash: deps.protocolHash,
+    modelHash,
+    memo,
+    txSig: null,
+    slot: null,
+    blockTime: null,
+    publicUrl: deps.publicBaseUrl ? `${deps.publicBaseUrl}/${batchFileKey(batchId)}` : null,
+    status: "built",
+    lastValidBlockHeight: null,
+    sentAt: null,
+    error: null,
+  };
+  await deps.store.insertBuiltBatch(
+    row,
+    ok.map((r) => r.id),
+  );
+  deps.log("info", "committer.built", { batchId, n: built.n, root: built.root });
+  const res = await advanceBatch(deps, row);
+  return { ...res, skipped: res.skipped + skipped };
+}
+
+/** One-off `RA1|protocol|<sha256>|<model_hash>` memo (admin-triggered). Idempotent per protocol hash. */
+export async function commitProtocol(
+  deps: CommitterDeps,
+  a: { protocolSha256: string; modelHash: string },
+): Promise<CommitResult> {
+  const batchId = protocolBatchId(a.protocolSha256);
+  const memo = protocolMemo(a.protocolSha256, a.modelHash);
+  const existing = await deps.store.getBatch(batchId);
+  if (existing) {
+    if (existing.memo !== memo) throw new InvariantViolation(`${batchId} exists with a different memo`);
+    return advanceBatch(deps, existing);
+  }
+  const row: BatchRow = {
+    batchId,
+    kind: "protocol",
+    createdAt: deps.now(),
+    n: 0,
+    merkleRoot: null,
+    protocolHash: a.protocolSha256,
+    modelHash: a.modelHash,
+    memo,
+    txSig: null,
+    slot: null,
+    blockTime: null,
+    publicUrl: null,
+    status: "built",
+    lastValidBlockHeight: null,
+    sentAt: null,
+    error: null,
+  };
+  await deps.store.insertBuiltBatch(row, []);
+  deps.log("info", "committer.built", { batchId, kind: "protocol" });
+  return advanceBatch(deps, row);
+}
+
+export function protocolBatchId(protocolSha256: string): string {
+  return `protocol-${protocolSha256.slice(0, 12)}`;
+}
+
+/** Drive a stored batch forward: check the previous signature, (re)send if safe, confirm. */
+export async function advanceBatch(deps: CommitterDeps, batch: BatchRow): Promise<CommitResult> {
+  const { store, chain, log } = deps;
+  let row = batch;
+  if (row.status === "confirmed") return confirmedResult(row);
+  if (row.status === "failed")
+    return { state: "failed", batchId: row.batchId, error: row.error ?? "failed", skipped: 0 };
+
+  const members = row.kind === "commit" ? await store.batchedPredictions(row.batchId) : [];
+  if (row.status === "sent") {
+    // Never re-send before knowing the previous signature can no longer land.
+    if (!row.txSig || row.lastValidBlockHeight === null)
+      throw new InvariantViolation(`${row.batchId}: sent without signature`);
+    const st = await chain.status(row.txSig as Signature, BigInt(row.lastValidBlockHeight));
+    if (st.state === "confirmed") return finalize(deps, row, members, Number(st.slot), st.blockTime);
+    if (st.state === "pending") return { state: "pending", batchId: row.batchId, txSig: row.txSig, skipped: 0 };
+    log("warn", "committer.resend_needed", { batchId: row.batchId, previous: st.state, txSig: row.txSig });
+  }
+  for (let sends = 0; ; sends++) {
+    if (sends >= MAX_SENDS_PER_RUN) return { state: "pending", batchId: row.batchId, txSig: row.txSig, skipped: 0 };
+
+    // Protocol rule s − t0 ≤ 3600: never send what could confirm too late.
+    if (members.length > 0) {
+      const minT0 = Math.min(...members.map((m) => m.t0));
+      if (deps.now() > sendDeadline(minT0)) {
+        await store.markFailed(row.batchId, "commit_late", "commit_late");
+        log("error", "committer.commit_late", { batchId: row.batchId, n: members.length });
+        return { state: "failed", batchId: row.batchId, error: "commit_late", skipped: members.length };
+      }
+      // Re-assert the public file before every send (idempotent; same bytes, same root).
+      const built = await buildFromRows(members, row.batchId);
+      if (built.root !== row.merkleRoot) throw new InvariantViolation(`${row.batchId}: root changed`);
+      await deps.files.put(batchFileKey(row.batchId), built.jsonl, "application/x-ndjson; charset=utf-8");
+    }
+
+    const prepared = await chain.prepare(row.memo);
+    const sentAt = deps.now();
+    await store.markSent(
+      row.batchId,
+      { status: row.status, txSig: row.txSig },
+      { txSig: prepared.signature, lastValidBlockHeight: Number(prepared.lastValidBlockHeight), sentAt },
+    );
+    row = {
+      ...row,
+      status: "sent",
+      txSig: prepared.signature,
+      lastValidBlockHeight: Number(prepared.lastValidBlockHeight),
+      sentAt,
+    };
+    log("info", "committer.sending", {
+      batchId: row.batchId,
+      txSig: prepared.signature,
+      cuLimit: prepared.computeUnitLimit,
+      microLamports: Number(prepared.microLamports),
+    });
+    try {
+      await chain.send(prepared);
+    } catch (e) {
+      // The tx may still have reached a leader; the status check on the next loop decides.
+      log("warn", "committer.send_error", { batchId: row.batchId, error: e instanceof Error ? e.name : "unknown" });
+    }
+    const st = await chain.wait(prepared.signature, prepared.lastValidBlockHeight);
+    if (st.state === "confirmed") return finalize(deps, row, members, Number(st.slot), st.blockTime);
+    if (st.state === "pending") return { state: "pending", batchId: row.batchId, txSig: row.txSig, skipped: 0 };
+    log("warn", "committer.not_landed", { batchId: row.batchId, state: st.state, txSig: row.txSig });
+  }
+}
+
+async function finalize(
+  deps: CommitterDeps,
+  row: BatchRow,
+  members: readonly PredictionRow[],
+  slot: number,
+  blockTime: number,
+): Promise<CommitResult> {
+  if (!row.txSig) throw new InvariantViolation(`${row.batchId}: confirmed without signature`);
+  await deps.store.markConfirmed(row.batchId, row.txSig, { slot, blockTime });
+  const violations = members.filter((m) => !withinCommitWindow(m.t0, blockTime)).length;
+  if (violations > 0) {
+    // Committed records are never removed (protocol P1 §2); the verifier reports them.
+    deps.log("error", "committer.window_violated", { batchId: row.batchId, violations, blockTime });
+  }
+  const manifest = {
+    batch_id: row.batchId,
+    kind: row.kind,
+    memo: row.memo,
+    merkle_root: row.merkleRoot,
+    n: row.n,
+    tx_sig: row.txSig,
+    slot,
+    block_time: blockTime,
+    committer: deps.chain.address,
+    public_url: row.publicUrl,
+  };
+  await deps.files.put(manifestKey(row.batchId), JSON.stringify(manifest), "application/json");
+  deps.log("info", "committer.confirmed", { batchId: row.batchId, txSig: row.txSig, slot, blockTime });
+  return confirmedResult({ ...row, status: "confirmed", slot, blockTime });
+}
+
+function confirmedResult(row: BatchRow): CommitResult {
+  if (!row.txSig || row.slot === null || row.blockTime === null)
+    throw new InvariantViolation(`${row.batchId}: confirmed row is incomplete`);
+  return {
+    state: "confirmed",
+    batchId: row.batchId,
+    txSig: row.txSig,
+    slot: row.slot,
+    blockTime: row.blockTime,
+    n: row.n,
+    skipped: 0,
+  };
+}
+
+/** Cron entry: first drive in-flight batches, then seal cycles that still have pending predictions. */
+export async function runCommitter(deps: CommitterDeps): Promise<CommitResult[]> {
+  const results: CommitResult[] = [];
+  for (const id of await deps.store.inFlightBatches()) {
+    const row = await deps.store.getBatch(id);
+    if (row) results.push(await advanceBatch(deps, row));
+  }
+  for (const id of await deps.store.cyclesWithPending()) {
+    if (await deps.store.getBatch(id)) {
+      // A batch with this id already exists: late arrivals can never join it.
+      const rows = await deps.store.pendingPredictions(id);
+      if (rows.length) await deps.store.skipPredictions(rows, "batch_sealed");
+      deps.log("warn", "committer.stragglers_skipped", { batchId: id, n: rows.length });
+      continue;
+    }
+    results.push(await commitPredictionBatch(deps, id));
+  }
+  return results;
+}

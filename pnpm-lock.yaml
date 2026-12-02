@@ -53,6 +53,9 @@ importers:
       '@rug-actuary/solana':
         specifier: workspace:*
         version: link:../../packages/solana
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4
       hono:
         specifier: ^4.13.23
         version: 4.13.23

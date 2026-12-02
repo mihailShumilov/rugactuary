@@ -1,4 +1,6 @@
-export { generateExportableKeypair, secretKeyToBase58 } from "./keypair";
+// keypair.ts is Node-only (WebCrypto key export); scripts/committer-keygen.ts imports it directly.
+export type { Address, Signature } from "@solana/kit";
+export { MEMO_PROGRAM_ADDRESS } from "@solana-program/memo";
 export { commitMemo, MEMO_MAX_BYTES, MemoTooLong, modelMemo, protocolMemo, resolveMemo } from "./memo";
 export * from "./memo-read";
 export * from "./memo-sender";

@@ -2,6 +2,8 @@ export const CRON_COLLECT = "*/15 * * * *";
 export const CRON_RESOLVE = "7 * * * *";
 export const CRON_NIGHTLY = "40 3 * * *";
 
+import { runCommitter } from "./committer/committer";
+import { committerConfigured, committerDeps, jsonLog, redact } from "./committer/runtime";
 import { pilotTick } from "./pilot/m0-pilot";
 
 /** Cron dispatch (BUILD_SPEC §6.6). Stubs until M2, except the M0 pilot on the collect tick. */
@@ -22,6 +24,18 @@ export async function handleScheduled(controller: ScheduledController, env: Env)
       console.log(JSON.stringify({ level: "info", event: "pilot.tick", ...res }));
     } catch (err) {
       console.error(JSON.stringify({ level: "error", event: "pilot.tick_failed", message: (err as Error).message }));
+    }
+  }
+  if (job === "collect" && env.MODE === "live" && committerConfigured(env)) {
+    try {
+      // Drives in-flight batches (incl. the protocol memo) and seals cycles with pending predictions.
+      const results = await runCommitter(await committerDeps(env));
+      jsonLog("info", "committer.run", { batches: results.length });
+    } catch (err) {
+      jsonLog("error", "committer.run_failed", {
+        error: err instanceof Error ? err.name : "unknown",
+        message: err instanceof Error ? redact(err.message) : null,
+      });
     }
   }
   return job;

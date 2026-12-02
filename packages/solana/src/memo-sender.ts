@@ -6,6 +6,7 @@
 import {
   type Commitment,
   createKeyPairSignerFromBytes,
+  createSolanaRpc,
   type GetBlockHeightApi,
   type GetBlockTimeApi,
   type GetLatestBlockhashApi,
@@ -39,6 +40,11 @@ export type MemoRpc = Rpc<
 /** JSON for RPC error payloads, which may contain bigint (Kit upcasts numbers). */
 export function safeJson(v: unknown): string {
   return JSON.stringify(v, (_k, x: unknown) => (typeof x === "bigint" ? x.toString() : x));
+}
+
+/** Kit RPC for memo commits (e.g. HELIUS_RPC_URL). The URL carries an API key: never log it. */
+export function createMemoRpc(url: string): MemoRpc {
+  return createSolanaRpc(url);
 }
 
 export class SimulationFailed extends Error {
