@@ -37,7 +37,7 @@ A prediction is in scope when **all** of these hold at `t0`:
 5. Reserve at `t0` ≥ $25,000, observed (`reserve_in_usd`). Reserves are never reconstructed (ADR 001).
 6. The base mint is not on the majors denylist (SOL, USDC, USDT, JUP, BONK, WIF, …), kept in
    `packages/core/src/scope.ts`.
-7. `price_t0` (§3) exists, i.e. at least one trade with `is_anomalous = false` before `t0`.
+7. `price_t0` (§3) exists, i.e. at least one trade with `is_anomalous = false` at or before `t0`.
 
 Out-of-scope tokens get no probability. The reason is shown instead.
 
@@ -57,7 +57,8 @@ committed.
 - `p_death`: the main model's calibrated probability, clipped to [0.001, 0.999];
 - `p_a` and `p_b`: the probabilities of the frozen baseline A and B versions that accompany the model hash
   (null if no frozen version exists for that head);
-- `gt_score_t0`: GT Score fetched fresh at t0 (null if absent).
+- `gt_score_t0`: GT Score fetched fresh by the prediction job, after `t0` and before the commit (null if
+  absent). It is used only for baseline C.
 
 Every committed record is scored; none is removed after commit.
 
@@ -106,9 +107,10 @@ the last close carried forward, with volume 0 (ADR 001 §5).
 3. **OHLCV unavailable.** Otherwise, if no valid OHLCV series is obtained in 3 attempts at about `e + 1 h`,
    `e + 6 h` and `e + 24 h` (HTTP error, or an empty series for a pool that traded before `t0`), the row is
    `unresolvable: ohlcv`. The first valid series is used and stored. No attempt is made before `e + 1 h`.
-4. **Reserve unavailable.** Otherwise, if no successful `pools/multi` response in `[e, e + 2 h]` contains the
-   pool with a numeric `reserve_in_usd` (collector outage, a failed re-check, or a pool omitted at `e` but
-   present at the re-check), the row is `unresolvable: reserve`.
+4. **Reserve unavailable.** Otherwise, if there is no successful `pools/multi` response in `[e, e + 2 h]`
+   (collector outage), or the first successful response in that interval omits the pool or has a non-numeric
+   `reserve_in_usd` (including a pool omitted at `e` but present at the re-check), the row is
+   `unresolvable: reserve`. Only the first successful response in `[e, e + 2 h]` is the observation.
 5. **Reserve.** Otherwise the row is dead (`reserve`) if condition 2 holds, and alive if not.
 
 Unresolvable rows are excluded from point metrics and handled as in §8. A missing price in a quote endpoint is
@@ -144,7 +146,7 @@ All features are computed in `packages/core/src/features.ts`.
   `is_anomalous = false`. Prices are USD.
 - The `pools/multi` snapshot is taken at every decision point of a discovered pool, whether or not the pool is
   in scope at that point.
-- GT Score is fetched fresh at each t0 (not cached) and is used only for baseline C. Other current-state fields
+- GT Score is fetched fresh for each decision point (not cached; see `gt_score_t0` in §2) and is used only for baseline C. Other current-state fields
   (holder counts, top-10 share) never feed a feature.
 - Training and evaluation use the committed feature vectors. Features are never recomputed for a past t0.
 - `log` means log10(1 + x) for volumes and reserves.
@@ -174,17 +176,41 @@ All features are computed in `packages/core/src/features.ts`.
 |              | `new_buyer_rate_6h`                              | addresses whose first buy in this pool since creation falls in (t0 − 6 h, t0], divided by 6                 |
 | Developer    | `dev_sold_frac`                                  | dev-address sell USD / dev-address buy USD in this pool; NaN if no dev buys in this pool or dev unknown     |
 |              | `dev_sell_usd_log`                               | log dev-address sell USD before t0; NaN if the developer address is unknown                                 |
-|              | `dev_sells_n`                                    | count of dev sells before t0                                                                                |
-|              | `dev_first_sell_h`                               | hours from creation to first dev sell (cap 72; −1 if none)                                                  |
+|              | `dev_sells_n`                                    | count of dev sells before t0; NaN if the developer address is unknown                                       |
+|              | `dev_first_sell_h`                               | hours from creation to first dev sell (cap 72; −1 if none); NaN if the developer address is unknown        |
 | Price path   | `ret_since_open`                                 | price_t0 / price of the first non-anomalous trade − 1                                                       |
 |              | `max_drawdown`                                   | max over trades ≤ t0 of (1 − price / running max price)                                                     |
-|              | `vol_realized_1h`                                | stdev of log returns between consecutive 1-minute last prices over (t0 − 1 h, t0], minutes without trades carried forward; NaN if < 5 trades |
+|              | `vol_realized_1h`                                | stdev of log returns between consecutive 1-minute last prices over (t0 − 1 h, t0], minutes without trades carried forward; NaN if < 5 non-anomalous priced trades in the hour or < 2 returns |
 |              | `minutes_since_last_trade`                       | at t0                                                                                                       |
 
 - All features are numeric; categorical inputs are one-hot.
 - Missing values are explicit `NaN` (LightGBM missing handling).
 - Feature vectors are serialized as RFC 8785 canonical JSON, floats rounded to 6 dp, and hashed into each
-  prediction record.
+  prediction record. The vector is an object `{feature_name: value}`; NaN is written as `null`. The model is
+  evaluated on the same rounded values.
+
+**Computational details (part of F1):**
+
+- **Trade price.** The USD price of a trade is the price of its base-mint leg: `price_to_in_usd` when the
+  `to` token is the base mint, otherwise `price_from_in_usd`. A trade without that price is left out of price
+  features but still counts as a trade. A null `volume_in_usd` counts as 0. Trades with the same timestamp are
+  ordered by (block timestamp, block number, trade id); a trade id seen twice keeps the most recently fetched
+  copy.
+- **Windows.** "Last 1 h / 6 h" is `(t0 − X, t0]`. "First 1 h" is `[created, min(created + 1 h, t0)]`. "Since
+  creation" is every fetched trade at or before `t0`; trades are fetched from `created − 60 s`.
+- **Liquidity events** are those with timestamp strictly before `t0`. If the event pages are capped before
+  all events before `t0` are read, `lp_events_n` and `lp_removed_usd_frac` are NaN.
+- **Developer.** Dev trades include anomalous ones. `dev_sold_frac` is NaN when dev buy USD is 0.
+- **`vol_realized_1h`.** Minute k covers `(t0 − 3600 + 60k, t0 − 3600 + 60(k + 1)]`, k = 0…59. An empty
+  minute carries the previous price, seeded from the last price at or before `t0 − 1 h`. Natural log returns;
+  sample standard deviation (n − 1).
+- **Time of t0.** `hour_utc_sin/cos` = sin/cos(2π·h/24) with h the fractional UTC hour of `t0`; `is_weekend`
+  = Saturday or Sunday UTC.
+- **`reserve_growth`** is exactly 1 at the 1 h decision point. The `lp_removed_usd_frac` denominator includes
+  the `t0` snapshot.
+- **Launchpad** comes from tokenInfo categories (`pump-fun`, `letsbonk`, `bags`), read at the pool's first
+  prediction job and stored once; `other` if launchpad details exist without a known category; all zeros if
+  there is no signal.
 
 ## 5. Models and baselines
 
@@ -210,7 +236,9 @@ head.
   base-token USD price at capture (megafilter `base_token_price_usd`); a pool absent from `pools/multi` in
   `[e, e + 2 h]` counts as delisted without the `e + 24 h` re-check; one OHLCV attempt at labelling time, at or
   after `e + 1 h`; pools are captured at ages in the windows 0.75–1.5, 5–7.5, 22–27 and 68–78 h (so some rows
-  are younger than 1 h); the majors denylist is not applied; rows are unique per (pool, offset bucket),
+  are younger than 1 h); the majors denylist is not applied; activity is screened by megafilter
+  `tx_count_min = 20` over 6 h (GeckoTerminal's counter, which excludes anomalous trades), not by `trades/range`,
+  so the pilot population is narrower than the forward population; rows are unique per (pool, offset bucket),
   keeping the first wave. Pilot rows are not committed forecasts and never enter the track record. Script:
   `tools/probe/scripts/m0-pilot.ts`; data: `docs/decisions/data/m0-pilot-*.json`.
 - **72 h head:** rates from pools listed by megafilter whose decision point satisfies `t0 + 72 h ≤` estimation
@@ -293,7 +321,9 @@ Two results are reported separately, never pooled:
    and per model hash (every hash ever committed, including retired ones, with its first and last commit
    time), and also per head pooled over all hashes. There are no exclusions except rows marked `unresolvable`
    (§3). For every (head, model hash) cell the report shows:
-   - the number of in-scope decision points that were due, committed, and skipped (with reasons);
+   - the number of in-scope decision points that were due, committed, and skipped (with reasons); points
+     skipped before the scope check (for example late, not found, budget, job error) are reported as "scope
+     unknown" with their reason;
    - the number of `unresolvable` and `delisted` rows;
    - the Brier score with `unresolvable` rows set to y = 1 and to y = 0 (bounds).
 
