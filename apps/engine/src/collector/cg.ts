@@ -94,7 +94,7 @@ export const LiquidityPage = z.object({
     z.object({
       attributes: z.object({
         block_timestamp: Ts,
-        kind: z.enum(["add", "remove"]),
+        kind: z.string(), // unknown kinds are kept as "other" (counted in lp_events_n), never a failure
         volume_in_usd: NumOrNull,
       }),
     }),
@@ -103,7 +103,7 @@ export const LiquidityPage = z.object({
 });
 export const toLiquidityEvent = (e: z.infer<typeof LiquidityPage>["data"][number]): LiquidityEvent => ({
   ts: e.attributes.block_timestamp,
-  kind: e.attributes.kind,
+  kind: e.attributes.kind === "add" || e.attributes.kind === "remove" ? e.attributes.kind : "other",
   volumeUsd: e.attributes.volume_in_usd,
 });
 

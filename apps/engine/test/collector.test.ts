@@ -35,6 +35,7 @@ function fakeFetch(route: Route, calls: string[]) {
     calls.push(url.pathname + url.search);
     const body = route(url);
     if (body === 404) return new Response("not found", { status: 404 });
+    if (body === 400) return new Response("bad request", { status: 400 });
     return new Response(JSON.stringify(body), { status: 200 });
   }) as typeof fetch;
 }
@@ -71,6 +72,7 @@ function multiItem(address: string, reserve: string | null, tx6: number) {
   };
 }
 
+const MODEL_HASH_FIXTURE = "a".repeat(64);
 function collectDepsFor(route: Route, calls: string[], sent: unknown[], predict = true): CollectDeps {
   return {
     db: env.DB,
@@ -82,7 +84,7 @@ function collectDepsFor(route: Route, calls: string[], sent: unknown[], predict 
     cg: makeClient({ apiKey: "test-key", gate: okGate, fetchImpl: fakeFetch(route, calls) }),
     now: realNow,
     log,
-    predict,
+    modelHash: predict ? MODEL_HASH_FIXTURE : null,
   };
 }
 
@@ -115,9 +117,14 @@ async function insertPoint(pool: string, off: number, due: number) {
     .run();
 }
 const point = (pool: string, off: number) =>
-  env.DB.prepare("SELECT * FROM decision_points WHERE pool_address = ? AND offset_h = ?")
-    .bind(pool, off)
-    .first<{ status: string; reason: string | null; t0: number | null; snapshot_id: number | null }>();
+  env.DB.prepare("SELECT * FROM decision_points WHERE pool_address = ? AND offset_h = ?").bind(pool, off).first<{
+    status: string;
+    reason: string | null;
+    t0: number | null;
+    snapshot_id: number | null;
+    model_hash: string | null;
+    job_errors: number;
+  }>();
 
 describe("discovery", () => {
   it("inserts pools and four decision points once, marks rwa_stock quotes, stops at a known pool", async () => {
@@ -181,21 +188,24 @@ describe("due decision points", () => {
     expect(s.late).toBe(1);
   });
 
-  it("snapshots due points and prefilters before any trades call", async () => {
+  it("snapshots due points; skips only exact scope items before any trades call (no activity pre-screen)", async () => {
     const now = realNow();
     const created = now - 3600 - 120;
-    const [low, quiet, good, gone, other, major] = [
+    const [low, quiet, good, gone, other, major, broken] = [
       addr("F", 1),
       addr("F", 2),
       addr("F", 3),
       addr("F", 4),
       addr("F", 5),
       addr("F", 6),
+      addr("F", 7),
     ];
-    for (const p of [low, quiet, good, gone]) await insertPool(p, created);
+    for (const p of [low, quiet, good, gone, broken]) await insertPool(p, created);
     await insertPool(other, created, "OTHER");
     await insertPool(major, created, "SOL", SOL);
-    for (const p of [low, quiet, good, gone, other, major]) await insertPoint(p, 1, created + 3600);
+    for (const p of [low, quiet, good, gone, other, major, broken]) await insertPoint(p, 1, created + 3600);
+    const brokenItem = multiItem(broken, "30000", 50) as { attributes: Record<string, unknown> };
+    brokenItem.attributes.transactions = "not an object"; // fails the item schema but the pool IS present
     const route: Route = (u) => {
       expect(u.pathname).toContain("/pools/multi/");
       return {
@@ -205,6 +215,7 @@ describe("due decision points", () => {
           multiItem(good, "30000", 10),
           multiItem(other, "90000", 100),
           multiItem(major, "90000", 100),
+          brokenItem,
         ],
       };
     };
@@ -212,15 +223,17 @@ describe("due decision points", () => {
     const sent: unknown[] = [];
     const s = emptySummary();
     await processDuePoints(collectDepsFor(route, calls, sent), s);
-    expect(calls).toHaveLength(1); // one pools/multi call for all six
+    expect(calls).toHaveLength(1); // one pools/multi call for all seven
     expect((await point(low, 1))?.reason).toBe("scope:reserve");
-    expect((await point(quiet, 1))?.reason).toBe("prefilter:activity");
+    expect(await point(quiet, 1)).toMatchObject({ status: "queued", model_hash: MODEL_HASH_FIXTURE }); // h6 = 9: still a job
+    expect((await point(broken, 1))?.reason).toBe("snapshot_invalid"); // never "not_found"
     expect((await point(gone, 1))?.reason).toBe("not_found");
     expect((await point(other, 1))?.reason).toBe("scope:quote");
     expect((await point(major, 1))?.reason).toBe("scope:major");
     const q = await point(good, 1);
     expect(q).toMatchObject({ status: "queued", reason: null });
-    expect(sent).toEqual([{ pool: good, offset_h: 1, t0: q?.t0, snapshot_id: q?.snapshot_id, mode: "forward" }]);
+    expect(sent).toContainEqual({ pool: good, offset_h: 1, t0: q?.t0, snapshot_id: q?.snapshot_id, mode: "forward" });
+    expect(sent).toHaveLength(2);
     const snap = await env.DB.prepare("SELECT * FROM snapshots WHERE id = ?")
       .bind(q?.snapshot_id ?? -1)
       .first<{ ts: number; reserve_usd: number; offset_h: number; tx_h6: number; price_usd: number }>();
@@ -228,7 +241,8 @@ describe("due decision points", () => {
     // the snapshot is taken for out-of-scope points too (protocol §4)
     const lowSnap = await point(low, 1);
     expect(lowSnap?.snapshot_id).not.toBeNull();
-    expect(s).toMatchObject({ snapshotted: 5, notFound: 1, enqueued: 1, prefiltered: 4 });
+    expect((await point(low, 1))?.model_hash).toBe(MODEL_HASH_FIXTURE);
+    expect(s).toMatchObject({ snapshotted: 5, notFound: 1, enqueued: 2, prefiltered: 4 });
   });
 
   it("without MODEL_HASH snapshots but enqueues nothing", async () => {
@@ -259,7 +273,12 @@ async function putModel(): Promise<string> {
     feature_version: "F1",
     label_version: "L1",
     features: [],
-    rates: { "24": 0.3, "72": 0.45, "168": 0.45, "24|pumpswap|1": 0.25 },
+    rates: {
+      "24": { p: 0.3, n: 100 },
+      "72": { p: 0.45, n: 100 },
+      "168": { p: 0.45, n: 100 },
+      "24|pumpswap|1": { p: 0.25, n: 40 },
+    },
     lgd: { by_cohort: { "pumpswap|SOL": 0.9 }, default: 0.85 },
     survivor_loss: { by_cohort: {}, default: 0.1 },
   };
@@ -314,7 +333,14 @@ async function seedQueued(pool: string, t0: number, created: number, reserve = 4
   return { pool, offset_h: 1, t0, snapshot_id: id, mode: "forward" };
 }
 
-function jobRoute(t0: number, nTrades: number): Route {
+type JobRouteOpts = { start?: number; spacing?: number; failTrades?: (from: number) => boolean };
+function jobRoute(t0: number, nTrades: number, o: JobRouteOpts = {}): Route {
+  const start = o.start ?? t0 - 3000;
+  const spacing = o.spacing ?? 60;
+  const all = Array.from({ length: nTrades }, (_, i) =>
+    tradeItem(i, start + i * spacing, i % 3 === 0 ? "sell" : "buy", (0.0001 * (1 + i / 100)).toString(), i === 0),
+  );
+  all.push(tradeItem(999, t0 + 60, "buy", "1")); // after t0: must never be used
   return (u) => {
     if (u.pathname.endsWith("/info"))
       return {
@@ -331,19 +357,17 @@ function jobRoute(t0: number, nTrades: number): Route {
         },
       };
     if (u.pathname.endsWith("/trades/range")) {
-      expect(Number(u.searchParams.get("to"))).toBe(t0); // never beyond t0
+      const from = Number(u.searchParams.get("from"));
+      const to = Number(u.searchParams.get("to"));
+      expect(to).toBeLessThanOrEqual(t0); // never beyond t0
       expect(u.searchParams.get("include_anomalous")).toBe("true");
-      const trades = Array.from({ length: nTrades }, (_, i) =>
-        tradeItem(
-          i,
-          t0 - 3 * 3600 + i * 60,
-          i % 3 === 0 ? "sell" : "buy",
-          (0.0001 * (1 + i / 100)).toString(),
-          i === 0,
-        ),
-      );
-      trades.push(tradeItem(999, t0 + 60, "buy", "1")); // after t0: must be ignored
-      return { data: trades.reverse(), meta: { next_cursor: null } };
+      if (o.failTrades?.(from)) return 400;
+      // This fake is loose at the upper edge (one minute past `to`); the client must filter.
+      const page = all.filter((t) => {
+        const ts = Date.parse(t.attributes.block_timestamp) / 1000;
+        return ts >= from && ts <= to + 60;
+      });
+      return { data: page.reverse(), meta: { next_cursor: null } };
     }
     if (u.pathname.endsWith("/liquidity_events"))
       return {
@@ -352,6 +376,11 @@ function jobRoute(t0: number, nTrades: number): Route {
             id: "le1",
             type: "liquidity_event",
             attributes: { block_timestamp: iso(t0 - 7000), kind: "remove", volume_in_usd: "4000" },
+          },
+          {
+            id: "le2",
+            type: "liquidity_event",
+            attributes: { block_timestamp: iso(t0 - 6000), kind: "migrate", volume_in_usd: "1" },
           },
         ],
         meta: { next_cursor: null },
@@ -386,7 +415,7 @@ describe("pool job consumer", () => {
     const pool = addr("J", 1);
     const job = await seedQueued(pool, t0, t0 - 3600 - 120);
     const calls: string[] = [];
-    const out = await processPoolJob(jobDepsFor(jobRoute(t0, 30), calls, t0 + 60, hash), job, 1);
+    const out = await processPoolJob(jobDepsFor(jobRoute(t0, 30), calls, t0 + 60, hash), job);
     expect(logs.filter((l) => l.event === "pool_job.error")).toEqual([]);
     expect(out).toEqual({ kind: "ack", status: "done" });
 
@@ -425,19 +454,27 @@ describe("pool job consumer", () => {
       .first<{ json: string }>();
     const f = JSON.parse(feat?.json ?? "{}");
     expect(f.trades_last_6h).toBe(30); // the trade after t0 is ignored
-    expect(f.launchpad_pumpfun).toBe(1);
+    expect(f.gt_category_pumpfun).toBe(1);
+    expect(f.launchpad_details_present).toBe(1);
     expect(f.lp_removed_usd_frac).toBe(0.1);
+    expect(f.lp_events_n).toBe(2); // unknown kind "migrate" counted, not a failure
     const segs = await env.RAW.list({ prefix: `trades/${pool}/` });
     expect(segs.objects).toHaveLength(1);
     const lp = await env.DB.prepare(
-      "SELECT last_trades_ts, launchpad, developer_address FROM pools WHERE pool_address = ?",
+      "SELECT last_trades_ts, gt_category_pumpfun, launchpad_details_present, developer_address FROM pools WHERE pool_address = ?",
     )
       .bind(pool)
       .first();
-    expect(lp).toEqual({ last_trades_ts: t0, launchpad: "pumpfun", developer_address: DEV });
+    expect(lp).toEqual({
+      last_trades_ts: t0,
+      gt_category_pumpfun: 1,
+      launchpad_details_present: 1,
+      developer_address: DEV,
+    });
+    expect((await point(pool, 1))?.model_hash).toBe(hash);
 
     calls.length = 0;
-    expect(await processPoolJob(jobDepsFor(jobRoute(t0, 30), calls, t0 + 90, hash), job, 2)).toEqual({
+    expect(await processPoolJob(jobDepsFor(jobRoute(t0, 30), calls, t0 + 90, hash), job)).toEqual({
       kind: "ack",
       status: "noop",
     });
@@ -449,8 +486,11 @@ describe("pool job consumer", () => {
     const t0 = realNow() - 30;
     const pool = addr("J", 2);
     const job = await seedQueued(pool, t0, t0 - 3600 - 120);
-    const out = await processPoolJob(jobDepsFor(jobRoute(t0, 19), [], t0 + 60, hash), job, 1);
+    const calls: string[] = [];
+    const out = await processPoolJob(jobDepsFor(jobRoute(t0, 19), calls, t0 + 60, hash), job);
     expect(out).toEqual({ kind: "ack", status: "skipped", reason: "scope:activity" });
+    // exact item 4 from trades/range, decided before tokenInfo / liquidity events are bought
+    expect(calls.every((c) => c.includes("/trades/range"))).toBe(true);
     expect(await point(pool, 1)).toMatchObject({ status: "skipped", reason: "scope:activity" });
     const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM predictions WHERE pool_address = ?")
       .bind(pool)
@@ -464,7 +504,7 @@ describe("pool job consumer", () => {
     const pool = addr("J", 3);
     const job = await seedQueued(pool, t0, t0 - 3600 - 120);
     const calls: string[] = [];
-    const out = await processPoolJob(jobDepsFor(jobRoute(t0, 30), calls, t0 + 3000, hash), job, 1);
+    const out = await processPoolJob(jobDepsFor(jobRoute(t0, 30), calls, t0 + 3000, hash), job);
     expect(out).toMatchObject({ status: "skipped", reason: "commit_late" });
     expect(calls).toHaveLength(0);
   });
@@ -474,15 +514,74 @@ describe("pool job consumer", () => {
     const t0 = realNow() - 30;
     const waitGate: Gate = { acquire: async () => ({ ok: false, retryAfterMs: 1500 }), record: async () => {} };
     const job = await seedQueued(addr("J", 4), t0, t0 - 3600 - 120);
-    expect(await processPoolJob(jobDepsFor(jobRoute(t0, 30), [], t0 + 60, hash, waitGate), job, 1)).toEqual({
+    expect(await processPoolJob(jobDepsFor(jobRoute(t0, 30), [], t0 + 60, hash, waitGate), job)).toEqual({
       kind: "retry",
       delaySeconds: 30,
     });
-    expect((await point(addr("J", 4), 1))?.status).toBe("queued");
+    expect(await point(addr("J", 4), 1)).toMatchObject({ status: "queued", job_errors: 0 }); // not an error
     const capGate: Gate = { acquire: async () => ({ ok: false, budgetExceeded: "daily" }), record: async () => {} };
-    expect(await processPoolJob(jobDepsFor(jobRoute(t0, 30), [], t0 + 60, hash, capGate), job, 2)).toMatchObject({
+    expect(await processPoolJob(jobDepsFor(jobRoute(t0, 30), [], t0 + 60, hash, capGate), job)).toMatchObject({
       status: "skipped",
       reason: "budget",
+    });
+  });
+
+  it("fetches trades in ascending chunks and resumes from the last stored chunk after an error", async () => {
+    const hash = await putModel();
+    const t0 = realNow() - 30;
+    const created = t0 - 30 * 3600;
+    const pool = addr("K", 1);
+    const job = await seedQueued(pool, t0, created);
+    const chunk2From = created - 60 + 24 * 3600;
+    let failed = false;
+    const opts = {
+      start: created + 30,
+      spacing: 15 * 60,
+      failTrades: (from: number) => {
+        if (from !== chunk2From || failed) return false;
+        failed = true;
+        return true;
+      },
+    };
+    const calls: string[] = [];
+    expect(await processPoolJob(jobDepsFor(jobRoute(t0, 120, opts), calls, t0 + 60, hash), job)).toEqual({
+      kind: "retry",
+      delaySeconds: 60,
+    });
+    expect(calls.filter((c) => c.includes("/trades/range"))).toHaveLength(2);
+    const mid = await env.DB.prepare("SELECT last_trades_ts FROM pools WHERE pool_address = ?")
+      .bind(pool)
+      .first<{ last_trades_ts: number }>();
+    expect(mid?.last_trades_ts).toBe(chunk2From); // first chunk persisted
+    expect((await point(pool, 1))?.job_errors).toBe(1);
+
+    calls.length = 0;
+    expect(await processPoolJob(jobDepsFor(jobRoute(t0, 120, opts), calls, t0 + 120, hash), job)).toEqual({
+      kind: "ack",
+      status: "done",
+    });
+    const ranges = calls.filter((c) => c.includes("/trades/range"));
+    expect(ranges).toHaveLength(1); // resumed at chunk2From − 600, not from creation
+    expect(ranges[0]).toContain(`from=${chunk2From - 600}`);
+    const f = JSON.parse(
+      (await env.DB.prepare("SELECT json FROM features WHERE pool_address = ?").bind(pool).first<{ json: string }>())
+        ?.json ?? "{}",
+    );
+    expect(f.vol_first_1h_log).toBeGreaterThan(0); // early trades came from the stored first chunk
+    expect(f.trades_last_6h).toBe(24); // trades i = 96…119 fall in (t0 − 6 h, t0]
+  });
+
+  it("skips with job_error after three counted errors", async () => {
+    const hash = await putModel();
+    const t0 = realNow() - 30;
+    const pool = addr("K", 2);
+    const job = await seedQueued(pool, t0, t0 - 3720);
+    const route = jobRoute(t0, 30, { failTrades: () => true });
+    expect(await processPoolJob(jobDepsFor(route, [], t0 + 60, hash), job)).toMatchObject({ kind: "retry" });
+    expect(await processPoolJob(jobDepsFor(route, [], t0 + 60, hash), job)).toMatchObject({ kind: "retry" });
+    expect(await processPoolJob(jobDepsFor(route, [], t0 + 60, hash), job)).toMatchObject({
+      status: "skipped",
+      reason: "job_error",
     });
   });
 
@@ -492,7 +591,7 @@ describe("pool job consumer", () => {
     const bad = "f".repeat(64);
     await env.PUBLIC.put(modelKey(bad), JSON.stringify({ kind: "rates" }));
     const job = await seedQueued(addr("J", 5), t0, t0 - 3600 - 120);
-    expect(await processPoolJob(jobDepsFor(jobRoute(t0, 30), [], t0 + 60, bad), job, 1)).toMatchObject({
+    expect(await processPoolJob(jobDepsFor(jobRoute(t0, 30), [], t0 + 60, bad), job)).toMatchObject({
       status: "skipped",
       reason: "model_invalid",
     });
@@ -535,11 +634,18 @@ describe("reserve observations at window end", () => {
     await committed(absent, "c-obs-1", s, 24);
     await committed(future, "c-obs-2", now - 86_400 + 3700, 24); // e in the future
     await committed(past, "c-obs-3", now - 86_400 - 7300 - 3600, 24); // window closed
-    const route: Route = () => ({ data: [multiItem(inWin, "12345.5", 1)] });
+    const invalid = addr("O", 6);
+    await committed(invalid, "c-obs-1", s, 24);
+    const bad = multiItem(invalid, "999", 1) as { attributes: Record<string, unknown> };
+    bad.attributes.transactions = 7; // unparseable item: still present
+    const route: Route = () => ({ data: [multiItem(inWin, "12345.5", 1), bad] });
     const calls: string[] = [];
     const d = collectDepsFor(route, calls, []);
     const summary = await collectTick({ ...d, cg: d.cg });
-    expect(summary.observed).toBe(2);
+    expect(summary.observed).toBe(3);
+    expect((await obs(invalid)).results).toEqual([
+      expect.objectContaining({ kind: "end", present: 1, reserve_usd: null }),
+    ]);
     const e = Math.floor((s + 86_400) / 3600) * 3600;
     expect((await obs(inWin)).results).toEqual([
       expect.objectContaining({ kind: "end", e, present: 1, reserve_usd: 12345.5 }),

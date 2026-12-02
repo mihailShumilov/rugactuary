@@ -28,8 +28,6 @@ export const DISCOVERY_MAX_PAGES = 10;
 export const MEGAFILTER_PAGE_SIZE = 20;
 /** Protocol P1 §2: a point with t0 − due_at > 30 min is `skipped: late`. */
 export const LATE_AFTER_S = 1800;
-/** Conservative activity pre-screen on pools/multi h6 buys + sells (exact item 4 uses trades/range). */
-export const PREFILTER_MIN_TX_H6 = 10;
 export const POOLS_MULTI_MAX = 50;
 export const DUE_LIMIT = 2000;
 /** Committer send margin (committer.ts SEND_MARGIN_S): a queued job older than this can no longer commit. */
@@ -44,8 +42,8 @@ export type CollectDeps = {
   cg: CoinGeckoClient;
   now: () => number;
   log: Log;
-  /** False when MODEL_HASH is unset: snapshot only, no PoolJobs (no predictions can be written). */
-  predict: boolean;
+  /** MODEL_HASH (recorded on every processed point). Null: snapshot only, no PoolJobs. */
+  modelHash: string | null;
 };
 
 export type CollectSummary = {
@@ -190,32 +188,47 @@ type DueRow = {
   quote_kind: QuoteKind;
 };
 
-/** Cheap pre-screen before any per-pool call. Returns the skip reason or null (enqueue). */
+/**
+ * Exact scope items decidable from the snapshot and static pool data, in protocol §2 order (1 dex, 2 quote,
+ * 5 reserve, 6 majors). No activity pre-screen: item 4 is counted from trades/range in the job (ADR 002).
+ * Returns the skip reason or null (enqueue).
+ */
 export function prefilter(
   p: { dex_id: string; base_mint: string; quote_kind: QuoteKind },
-  snap: { reserve: number | null; txH6: number | null },
+  snap: { reserve: number | null },
 ): string | null {
   if (!isScopeDex(p.dex_id)) return "scope:dex";
   if (p.quote_kind === "OTHER") return "scope:quote";
   if (snap.reserve === null || !(snap.reserve >= MIN_RESERVE_USD)) return "scope:reserve"; // item 5 is exact here
   if (isMajor(p.base_mint)) return "scope:major";
-  if (snap.txH6 === null || snap.txH6 < PREFILTER_MIN_TX_H6) return "prefilter:activity";
   return null;
 }
 
+/** Addresses present in a pools/multi body, read from the raw items (attributes.address, else id). */
+export function rawAddresses(data: readonly unknown[]): Set<string> {
+  const out = new Set<string>();
+  for (const raw of data) {
+    if (typeof raw !== "object" || raw === null) continue;
+    const r = raw as { id?: unknown; attributes?: { address?: unknown } };
+    if (typeof r.attributes?.address === "string") out.add(r.attributes.address);
+    else if (typeof r.id === "string") out.add(r.id.replace(/^solana_/, ""));
+  }
+  return out;
+}
+
 const skipPoint = (
-  db: D1Database,
+  d: CollectDeps,
   pool: string,
   off: number,
   reason: string,
   t0: number | null,
   snapId: number | null,
 ) =>
-  db
+  d.db
     .prepare(
-      "UPDATE decision_points SET status = 'skipped', reason = ?, t0 = ?, snapshot_id = ? WHERE pool_address = ? AND offset_h = ? AND status = 'pending'",
+      "UPDATE decision_points SET status = 'skipped', reason = ?, t0 = ?, snapshot_id = ?, model_hash = ? WHERE pool_address = ? AND offset_h = ? AND status = 'pending'",
     )
-    .bind(reason, t0, snapId, pool, off);
+    .bind(reason, t0, snapId, d.modelHash, pool, off);
 
 export async function processDuePoints(d: CollectDeps, s: CollectSummary): Promise<void> {
   const now = d.now();
@@ -235,7 +248,7 @@ export async function processDuePoints(d: CollectDeps, s: CollectSummary): Promi
   if (late.length) {
     await runBatch(
       d.db,
-      late.map((r) => skipPoint(d.db, r.pool_address, r.offset_h, "late", null, null)),
+      late.map((r) => skipPoint(d, r.pool_address, r.offset_h, "late", null, null)),
     );
     s.late += late.length;
   }
@@ -253,6 +266,7 @@ export async function processDuePoints(d: CollectDeps, s: CollectSummary): Promi
     }
     const t0 = res.meta.fetchedAt;
     const body = parseBody(ListBody, "poolsMulti", res);
+    const present = rawAddresses(body.data);
     const items = new Map<string, PoolsMultiItem>();
     for (const raw of body.data) {
       const p = PoolsMultiItem.safeParse(raw);
@@ -263,8 +277,13 @@ export async function processDuePoints(d: CollectDeps, s: CollectSummary): Promi
     for (const r of rows) {
       const item = items.get(r.pool_address);
       if (!item) {
-        await skipPoint(d.db, r.pool_address, r.offset_h, "not_found", t0, null).run();
-        s.notFound++;
+        // Absent only if the raw body does not list it; a parse problem is never "not found".
+        const invalid = present.has(r.pool_address);
+        if (invalid)
+          d.log("error", "collector.snapshot_item_invalid", { pool: r.pool_address, rawKey: res.meta.rawKey });
+        await skipPoint(d, r.pool_address, r.offset_h, invalid ? "snapshot_invalid" : "not_found", t0, null).run();
+        if (invalid) s.prefiltered++;
+        else s.notFound++;
         continue;
       }
       const a = item.attributes;
@@ -297,18 +316,18 @@ export async function processDuePoints(d: CollectDeps, s: CollectSummary): Promi
       const reason =
         t0 - r.due_at > LATE_AFTER_S
           ? "late"
-          : (prefilter(r, { reserve: a.reserve_in_usd, txH6 }) ?? (d.predict ? null : "no_model"));
+          : (prefilter(r, { reserve: a.reserve_in_usd }) ?? (d.modelHash ? null : "no_model"));
       if (reason !== null || snapId === null) {
-        await skipPoint(d.db, r.pool_address, r.offset_h, reason ?? "snapshot_error", t0, snapId).run();
+        await skipPoint(d, r.pool_address, r.offset_h, reason ?? "snapshot_error", t0, snapId).run();
         if (reason === "late") s.late++;
         else s.prefiltered++;
         continue;
       }
       await d.db
         .prepare(
-          "UPDATE decision_points SET status = 'queued', t0 = ?, snapshot_id = ? WHERE pool_address = ? AND offset_h = ? AND status = 'pending'",
+          "UPDATE decision_points SET status = 'queued', t0 = ?, snapshot_id = ?, model_hash = ? WHERE pool_address = ? AND offset_h = ? AND status = 'pending'",
         )
-        .bind(t0, snapId, r.pool_address, r.offset_h)
+        .bind(t0, snapId, d.modelHash, r.pool_address, r.offset_h)
         .run();
       jobs.push(
         PoolJob.parse({ pool: r.pool_address, offset_h: r.offset_h, t0, snapshot_id: snapId, mode: "forward" }),
@@ -372,16 +391,21 @@ async function observe(d: CollectDeps, rows: { pool: string; e: number }[], kind
     }
     const at = res.meta.fetchedAt;
     const body = parseBody(ListBody, "poolsMulti", res);
+    // Presence comes from the raw body; an item that fails to parse is present with reserve null (logged).
+    const present = rawAddresses(body.data);
     const reserves = new Map<string, number | null>();
     for (const raw of body.data) {
       const p = PoolsMultiItem.safeParse(raw);
       if (p.success) reserves.set(p.data.attributes.address, p.data.attributes.reserve_in_usd);
     }
+    for (const a of present)
+      if (!reserves.has(a)) d.log("error", "collector.observation_item_invalid", { pool: a, rawKey: res.meta.rawKey });
     const stmts: D1PreparedStatement[] = [];
     for (const r of rows.filter((x) => part.includes(x.pool))) {
       // Never record outside the protocol window (the fetch itself may have taken time).
       if (at < r.e + from || at > r.e + to) continue;
-      const present = reserves.has(r.pool);
+      const isPresent = present.has(r.pool);
+      // INSERT OR IGNORE: the first successful response in the window is the observation; never overwritten.
       stmts.push(
         d.db
           .prepare(
@@ -393,8 +417,8 @@ async function observe(d: CollectDeps, rows: { pool: string; e: number }[], kind
             r.e,
             kind,
             at,
-            present ? 1 : 0,
-            present ? (reserves.get(r.pool) ?? null) : null,
+            isPresent ? 1 : 0,
+            isPresent ? (reserves.get(r.pool) ?? null) : null,
             res.meta.rawKey,
           ),
       );
@@ -466,6 +490,6 @@ export function collectDeps(env: Env, log: Log, opts: CollectEnvOptions = {}): C
     }),
     now: opts.now ?? (() => Math.floor(Date.now() / 1000)),
     log: opts.log ?? log,
-    predict: Boolean(env.MODEL_HASH),
+    modelHash: env.MODEL_HASH ?? null,
   };
 }

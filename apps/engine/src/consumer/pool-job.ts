@@ -22,8 +22,6 @@ import {
   type HeadH,
   type HeadInput,
   LABEL_VERSION,
-  type Launchpad,
-  launchpadOf,
   leafHash,
   type Model,
   type PredictionRecord,
@@ -31,7 +29,9 @@ import {
   predictionId,
   priceT0,
   type QuoteKind,
+  type TokenSignals,
   toHex,
+  tokenSignalsOf,
   tradesLast6h,
 } from "@rug-actuary/core";
 import { z } from "zod";
@@ -39,9 +39,8 @@ import { makeClient, parseBody, TokenInfo } from "../collector/cg";
 import {
   CREATION_LEAD_S,
   fetchLiquidityEvents,
-  fetchTradesRange,
+  fetchTradesIncremental,
   loadStoredTrades,
-  storeTrades,
   TRADES_OVERLAP_S,
   TradesCapExceeded,
 } from "../collector/trades";
@@ -66,7 +65,10 @@ export const LATEST_CYCLE_AFTER_T0_S = COMMIT_WINDOW_S - 300 - 300;
 export const CYCLE_GUARD_S = 120;
 export const RATE_RETRY_S = 30;
 export const ERROR_RETRY_S = 60;
+/** PoolJob errors (D1 counter; gate-wait retries excluded) before `skipped: job_error`. */
 export const MAX_ERROR_ATTEMPTS = 3;
+/** The consumer may wait this long on the gate inside paging; beyond it, msg.retry (never a long sleep). */
+export const GATE_WAIT_MS = 10_000;
 
 export type JobDeps = {
   db: D1Database;
@@ -108,38 +110,40 @@ type PoolRow = {
   base_mint: string;
   quote_kind: QuoteKind;
   created_at: number;
-  launchpad: string | null;
   developer_address: string | null;
   last_trades_ts: number | null;
+  gt_category_pumpfun: number | null;
+  launchpad_details_present: number | null;
 };
 
-const LaunchpadZ = z.enum(["pumpfun", "letsbonk", "bags", "other"]).nullable();
-
-function skip(db: D1Database, job: PoolJob, reason: string): D1PreparedStatement {
-  return db
+function skip(d: JobDeps, job: PoolJob, reason: string): D1PreparedStatement {
+  return d.db
     .prepare(
-      "UPDATE decision_points SET status = 'skipped', reason = ? WHERE pool_address = ? AND offset_h = ? AND status = 'queued' AND t0 = ?",
+      "UPDATE decision_points SET status = 'skipped', reason = ?, model_hash = ? WHERE pool_address = ? AND offset_h = ? AND status = 'queued' AND t0 = ?",
     )
-    .bind(reason, job.pool, job.offset_h, job.t0);
+    .bind(reason, d.modelHash, job.pool, job.offset_h, job.t0);
 }
 
 async function skipNow(d: JobDeps, job: PoolJob, reason: string): Promise<JobOutcome> {
-  await skip(d.db, job, reason).run();
+  await skip(d, job, reason).run();
   d.log("info", "pool_job.skipped", { pool: job.pool, offset_h: job.offset_h, reason });
   return { kind: "ack", status: "skipped", reason };
 }
 
+/** tokenInfo, or null when the token is unknown (404): gt_score/dev/signals unavailable. */
 async function tokenInfo(d: JobDeps, mint: string): Promise<TokenInfo | null> {
   try {
     const res = await d.cg.request("tokenInfo", { mint }, { category: "collector" });
     return parseBody(TokenInfo, "tokenInfo", res);
   } catch (e) {
-    if (e instanceof CoinGeckoHttpError && e.status === 404) return null; // token unknown: gt_score/dev absent
+    if (e instanceof CoinGeckoHttpError && e.status === 404) return null;
     throw e;
   }
 }
 
-export async function processPoolJob(d: JobDeps, job: PoolJob, attempts: number): Promise<JobOutcome> {
+const bit = (x: number | null): 0 | 1 | null => (x === null ? null : x === 1 ? 1 : 0);
+
+export async function processPoolJob(d: JobDeps, job: PoolJob): Promise<JobOutcome> {
   const point = await d.db
     .prepare("SELECT status, t0, snapshot_id FROM decision_points WHERE pool_address = ? AND offset_h = ?")
     .bind(job.pool, job.offset_h)
@@ -150,18 +154,26 @@ export async function processPoolJob(d: JobDeps, job: PoolJob, attempts: number)
     return await run(d, job);
   } catch (e) {
     if (e instanceof BudgetExceeded) {
+      // A gate wait is not an error: it does not count towards MAX_ERROR_ATTEMPTS.
       if (e.scope === "rate_wait") return { kind: "retry", delaySeconds: RATE_RETRY_S };
       return skipNow(d, job, "budget");
     }
     if (e instanceof TradesCapExceeded) return skipNow(d, job, "budget:trades_cap");
+    const row = await d.db
+      .prepare(
+        "UPDATE decision_points SET job_errors = job_errors + 1 WHERE pool_address = ? AND offset_h = ? RETURNING job_errors",
+      )
+      .bind(job.pool, job.offset_h)
+      .first<{ job_errors: number }>();
+    const errors = row?.job_errors ?? MAX_ERROR_ATTEMPTS;
     d.log("error", "pool_job.error", {
       pool: job.pool,
       offset_h: job.offset_h,
-      attempts,
+      errors,
       error: e instanceof Error ? e.name : "unknown",
       message: e instanceof Error ? redact(e.message).slice(0, 200) : null,
     });
-    if (attempts >= MAX_ERROR_ATTEMPTS) return skipNow(d, job, "job_error");
+    if (errors >= MAX_ERROR_ATTEMPTS) return skipNow(d, job, "job_error");
     return { kind: "retry", delaySeconds: ERROR_RETRY_S };
   }
 }
@@ -186,7 +198,8 @@ async function run(d: JobDeps, job: PoolJob): Promise<JobOutcome> {
 
   const pool = await d.db
     .prepare(
-      "SELECT dex_id, base_mint, quote_kind, created_at, launchpad, developer_address, last_trades_ts FROM pools WHERE pool_address = ?",
+      `SELECT dex_id, base_mint, quote_kind, created_at, developer_address, last_trades_ts, gt_category_pumpfun,
+         launchpad_details_present FROM pools WHERE pool_address = ?`,
     )
     .bind(job.pool)
     .first<PoolRow>();
@@ -195,92 +208,81 @@ async function run(d: JobDeps, job: PoolJob): Promise<JobOutcome> {
     .bind(job.snapshot_id, job.pool, t0)
     .first<{ reserve_usd: number | null }>();
   if (!pool || !snap) return skipNow(d, job, "missing_state");
-  const snaps = (
-    await d.db
-      .prepare(
-        "SELECT ts, offset_h AS offsetH, reserve_usd AS reserveUsd FROM snapshots WHERE pool_address = ? AND offset_h IS NOT NULL AND ts <= ?",
-      )
-      .bind(job.pool, t0)
-      .all<DecisionSnapshot>()
-  ).results;
 
-  // GT Score fresh at every decision point (baseline C only); launchpad/developer are stored once per pool.
-  const info = await tokenInfo(d, pool.base_mint);
-  const attrs = info?.data.attributes;
-  const gtScore = attrs?.gt_score ?? null;
-  const launchpad: Launchpad | null =
-    pool.launchpad !== null
-      ? LaunchpadZ.parse(pool.launchpad)
-      : attrs
-        ? launchpadOf(
-            [...(attrs.gt_category_ids ?? []), ...(attrs.categories ?? [])],
-            attrs.launchpad_details !== null && attrs.launchpad_details !== undefined,
-          )
-        : null;
-  const developer = pool.developer_address ?? attrs?.developer_address ?? null;
-
-  // Trades: incremental, never beyond t0.
-  const stored = await loadStoredTrades(d.raw, job.pool);
-  const from =
+  // 1. Trades first (ascending chunks, resumable, never beyond t0), then the exact scope check: a point out of
+  //    scope by activity or price spends no tokenInfo / liquidity credits.
+  const start =
     pool.last_trades_ts !== null ? pool.last_trades_ts - TRADES_OVERLAP_S : pool.created_at - CREATION_LEAD_S;
-  if (from < t0) {
-    const fresh = await fetchTradesRange(d.cg, job.pool, from, t0);
-    await storeTrades(d.raw, job.pool, from, t0, fresh);
-    stored.push(...fresh);
-    await d.db
-      .prepare("UPDATE pools SET last_trades_ts = MAX(COALESCE(last_trades_ts, 0), ?) WHERE pool_address = ?")
-      .bind(t0, job.pool)
-      .run();
-  }
-  const events = await fetchLiquidityEvents(d.cg, job.pool);
-
-  const vector = computeFeatures({
-    t0,
-    offsetH: job.offset_h,
-    createdAt: pool.created_at,
-    dex: pool.dex_id,
-    quote: pool.quote_kind,
-    launchpad,
-    baseMint: pool.base_mint,
-    developer,
-    reserveT0: snap.reserve_usd,
-    trades: stored,
-    liquidityEvents: events,
-    snapshots: snaps,
-  });
-  const fJson = featuresCanonicalJson(vector);
-  const fSha = await featuresSha256(vector);
-  const price = priceT0(stored, pool.base_mint, t0);
+  if (start < t0) await fetchTradesIncremental(d, job.pool, start, t0);
+  const trades = await loadStoredTrades(d.raw, job.pool); // most recently fetched copy first
+  const price = priceT0(trades, pool.base_mint, t0);
   const scope = checkScope({
     dex: pool.dex_id,
     quote: pool.quote_kind,
     baseMint: pool.base_mint,
     createdAt: pool.created_at,
     t0,
-    trades6h: tradesLast6h(stored, t0),
+    trades6h: tradesLast6h(trades, t0),
     reserveT0: snap.reserve_usd,
     priceT0: price,
   });
-
-  const common: D1PreparedStatement[] = [
-    d.db
-      .prepare("INSERT OR IGNORE INTO features (pool_address, t0, feature_version, json) VALUES (?, ?, ?, ?)")
-      .bind(job.pool, t0, FEATURE_VERSION, fJson),
-    d.db
-      .prepare(
-        `UPDATE pools SET launchpad = COALESCE(launchpad, ?), developer_address = COALESCE(developer_address, ?),
-           in_scope = ?, scope_reason = ? WHERE pool_address = ?`,
-      )
-      .bind(launchpad, developer, scope.inScope ? 1 : 0, scope.reason, job.pool),
-  ];
+  const scopeRow = d.db
+    .prepare("UPDATE pools SET in_scope = ?, scope_reason = ? WHERE pool_address = ?")
+    .bind(scope.inScope ? 1 : 0, scope.reason, job.pool);
   if (!scope.inScope) {
-    await d.db.batch([...common, skip(d.db, job, `scope:${scope.reason}`)]);
+    await d.db.batch([scopeRow, skip(d, job, `scope:${scope.reason}`)]);
     d.log("info", "pool_job.out_of_scope", { pool: job.pool, offset_h: job.offset_h, reason: scope.reason });
     return { kind: "ack", status: "skipped", reason: `scope:${scope.reason}` };
   }
   if (price === null || snap.reserve_usd === null) return skipNow(d, job, "scope:no_price"); // unreachable after scope
   if (pool.dex_id !== "pumpswap" && pool.dex_id !== "meteora-damm-v2") return skipNow(d, job, "scope:dex");
   if (pool.quote_kind === "OTHER") return skipNow(d, job, "scope:quote");
+
+  // 2. tokenInfo fresh for this point (gt_score_t0, baseline C only); developer and the literal launchpad signals
+  //    are read at the pool's first prediction job and stored once.
+  const info = await tokenInfo(d, pool.base_mint);
+  const attrs = info?.data.attributes;
+  const gtScore = attrs?.gt_score ?? null;
+  const storedSignals =
+    pool.gt_category_pumpfun !== null && pool.launchpad_details_present !== null
+      ? {
+          gtCategoryPumpfun: bit(pool.gt_category_pumpfun) ?? 0,
+          launchpadDetailsPresent: bit(pool.launchpad_details_present) ?? 0,
+        }
+      : null;
+  const signals: TokenSignals | null =
+    storedSignals ?? (attrs ? tokenSignalsOf(attrs.gt_category_ids, attrs.launchpad_details) : null);
+  const developer = pool.developer_address ?? attrs?.developer_address ?? null;
+
+  // 3. Liquidity events (filtered to before t0 in features).
+  const liq = await fetchLiquidityEvents(d.cg, job.pool);
+  if (!liq.complete) d.log("warn", "pool_job.liquidity_capped", { pool: job.pool, n: liq.events.length });
+
+  const snaps = (
+    await d.db
+      .prepare(
+        "SELECT ts, offset_h AS offsetH, reserve_usd AS reserveUsd FROM snapshots WHERE pool_address = ? AND offset_h IS NOT NULL AND ts <= ? ORDER BY ts",
+      )
+      .bind(job.pool, t0)
+      .all<DecisionSnapshot>()
+  ).results;
+  const vector = computeFeatures({
+    t0,
+    offsetH: job.offset_h,
+    createdAt: pool.created_at,
+    dex: pool.dex_id,
+    quote: pool.quote_kind,
+    tokenSignals: signals,
+    baseMint: pool.base_mint,
+    developer,
+    reserveT0: snap.reserve_usd,
+    trades,
+    liquidityEvents: liq.events,
+    liquidityComplete: liq.complete,
+    snapshots: snaps,
+  });
+  const fJson = featuresCanonicalJson(vector);
+  const fSha = await featuresSha256(vector);
 
   // The cycle is chosen right before the write (fetching may have taken minutes), then freshness is re-checked.
   const cycle = await nextCycle(d.db, d.now(), d.modelHash);
@@ -294,9 +296,8 @@ async function run(d: JobDeps, job: PoolJob): Promise<JobOutcome> {
       offsetH: job.offset_h,
       features: vector.values,
     });
-    // M0 IS baseline A (protocol P1 §5), so p_a is M0's own p. For a non-rates model the frozen A version is
-    // not wired yet: p_a = null. No frozen baseline B exists yet: p_b = null.
-    heads[h] = { pDeath: r.p, pA: model.kind === "rates" ? r.p : null, pB: null, lgd: r.lgd, elFrac: r.elFrac };
+    // p_a / p_b come from the model's frozen baselines (a rates model IS baseline A: p_a = its p, p_b = null).
+    heads[h] = { pDeath: r.p, pA: r.pA, pB: r.pB, lgd: r.lgd, elFrac: r.elFrac };
   }
   const records: PredictionRecord[] = buildPredictionRecords(
     {
@@ -355,13 +356,23 @@ async function run(d: JobDeps, job: PoolJob): Promise<JobOutcome> {
     );
   }
   await d.db.batch([
-    ...common,
+    scopeRow,
+    d.db
+      .prepare("INSERT OR IGNORE INTO features (pool_address, t0, feature_version, json) VALUES (?, ?, ?, ?)")
+      .bind(job.pool, t0, FEATURE_VERSION, fJson),
+    d.db
+      .prepare(
+        `UPDATE pools SET developer_address = COALESCE(developer_address, ?),
+           gt_category_pumpfun = COALESCE(gt_category_pumpfun, ?),
+           launchpad_details_present = COALESCE(launchpad_details_present, ?) WHERE pool_address = ?`,
+      )
+      .bind(developer, signals?.gtCategoryPumpfun ?? null, signals?.launchpadDetailsPresent ?? null, job.pool),
     ...inserts,
     d.db
       .prepare(
-        "UPDATE decision_points SET status = 'done', reason = NULL WHERE pool_address = ? AND offset_h = ? AND status = 'queued' AND t0 = ?",
+        "UPDATE decision_points SET status = 'done', reason = NULL, model_hash = ? WHERE pool_address = ? AND offset_h = ? AND status = 'queued' AND t0 = ?",
       )
-      .bind(job.pool, job.offset_h, t0),
+      .bind(model.model_hash, job.pool, job.offset_h, t0),
   ]);
   d.log("info", "pool_job.predicted", { pool: job.pool, offset_h: job.offset_h, batch: cycle.id, t0 });
   return { kind: "ack", status: "done" };
@@ -376,12 +387,12 @@ export function jobDeps(env: Env, opts: ConsumerOptions = {}): JobDeps | null {
     db: env.DB,
     raw: env.RAW,
     models: env.PUBLIC,
-    // maxGateWaitMs 0: a gate wait surfaces as BudgetExceeded("rate_wait") → msg.retry, never a sleep.
+    // A gate wait above GATE_WAIT_MS surfaces as BudgetExceeded("rate_wait") → msg.retry.
     cg: makeClient({
       apiKey: env.COINGECKO_API_KEY ?? "",
       gate,
       raw: env.RAW,
-      maxGateWaitMs: 0,
+      maxGateWaitMs: GATE_WAIT_MS,
       ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
     }),
     now: opts.now ?? (() => Math.floor(Date.now() / 1000)),
@@ -408,7 +419,7 @@ export async function handlePoolJobs(
       msg.retry({ delaySeconds: 300 });
       continue;
     }
-    const out = await processPoolJob(deps, parsed.data, msg.attempts);
+    const out = await processPoolJob(deps, parsed.data);
     if (out.kind === "retry") msg.retry({ delaySeconds: out.delaySeconds });
     else msg.ack();
   }
