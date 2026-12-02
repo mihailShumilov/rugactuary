@@ -25,11 +25,14 @@
     "verify": "pnpm --filter @rug-actuary/verifier start",
     "fixtures:record": "tsx fixtures/scripts/record.ts",
     "check:cg-direct": "node scripts/check-cg-direct.mjs",
-    "prepare": "lefthook install || true"
+    "prepare": "lefthook install || true",
+    "probe": "node --env-file=apps/engine/.dev.vars --import tsx tools/probe/src/cli.ts",
+    "probe:run": "node --env-file=apps/engine/.dev.vars --import tsx"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
     "@rug-actuary/coingecko": "workspace:*",
+    "@rug-actuary/probe": "workspace:*",
     "@types/node": "^24.0.0",
     "lefthook": "^2.2.4",
     "tsx": "^4.23.15",

@@ -10,4 +10,15 @@ export const CG_CATEGORIES = ["probe", "backfill", "collector", "resolver", "ui"
 export type CgCategory = (typeof CG_CATEGORIES)[number];
 
 export { cacheKey, canonicalQuery, type QueryValue } from "./cache-key";
-export { AuthError, BudgetExceeded, SchemaMismatch } from "./errors";
+export {
+  type AcquireResult,
+  type ClientOptions,
+  type CoinGeckoClient,
+  createCoinGeckoClient,
+  type Gate,
+  type RawStore,
+  type RequestMeta,
+} from "./client";
+export { ENDPOINT_NAMES, ENDPOINTS, type EndpointName, type EndpointParams } from "./endpoints";
+export { AuthError, BudgetExceeded, CoinGeckoHttpError, SchemaMismatch } from "./errors";
+export { LocalGate } from "./local-gate";

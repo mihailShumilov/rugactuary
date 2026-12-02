@@ -14,6 +14,9 @@ importers:
       '@rug-actuary/coingecko':
         specifier: workspace:*
         version: link:packages/coingecko
+      '@rug-actuary/probe':
+        specifier: workspace:*
+        version: link:tools/probe
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.4
@@ -185,6 +188,12 @@ importers:
       '@rug-actuary/core':
         specifier: workspace:*
         version: link:../core
+
+  tools/probe:
+    dependencies:
+      '@rug-actuary/coingecko':
+        specifier: workspace:*
+        version: link:../../packages/coingecko
 
   tools/verifier:
     dependencies:

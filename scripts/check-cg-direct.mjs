@@ -12,7 +12,17 @@ const allowed = [
   ".env.example",
   ".mcp.json",
 ];
-const skip = new Set(["node_modules", ".git", "dist", ".wrangler", ".turbo", ".venv", "coverage"]);
+const skip = new Set([
+  "node_modules",
+  ".git",
+  "dist",
+  ".wrangler",
+  ".turbo",
+  ".venv",
+  "coverage",
+  ".probe",
+  ".playwright-mcp",
+]);
 const hits = [];
 
 function walk(dir) {
