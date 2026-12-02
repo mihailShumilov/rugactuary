@@ -3,6 +3,7 @@ import {
   committerSignerFromBase58,
   createMemoRpc,
   fetchHeliusPriorityFee,
+  getCommitterBalance,
   getMemoStatus,
   MEMO_PROGRAM_ADDRESS,
   prepareMemoTransaction,
@@ -11,6 +12,7 @@ import {
 } from "@rug-actuary/solana";
 import { D1CommitterStore } from "./d1-store";
 import { type Chain, CommitterConfigError, type CommitterDeps, type Log, type PublicFiles } from "./ports";
+import { redact } from "./redact";
 
 const HEX64 = /^[0-9a-f]{64}$/;
 
@@ -23,9 +25,7 @@ export const jsonLog: Log = (level, event, fields = {}) => {
   else console.log(line);
 };
 
-export function redact(s: string): string {
-  return s.replace(/https?:\/\/\S+/g, "[url]").replace(/api[-_]?key=[^&\s"]+/gi, "api-key=[redacted]");
-}
+export { redact };
 
 export function r2PublicFiles(bucket: R2Bucket): PublicFiles {
   return {
@@ -56,6 +56,7 @@ export async function kitChain(rpcUrl: string, secretKeyB58: string, log: Log): 
     send: (prepared) => sendPreparedMemo(rpc, prepared),
     status: (sig, lvbh) => getMemoStatus(rpc, sig, lvbh),
     wait: (sig, lvbh) => waitForMemo({ rpc, signature: sig, lastValidBlockHeight: lvbh, timeoutMs: 90_000 }),
+    balance: () => getCommitterBalance(rpc, signer.address),
   };
 }
 

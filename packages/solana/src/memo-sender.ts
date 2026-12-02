@@ -4,9 +4,11 @@
  * Flow: blockhash → priority fee → simulate (sigVerify=false) → size CU → sign → send → poll status.
  */
 import {
+  type Address,
   type Commitment,
   createKeyPairSignerFromBytes,
   createSolanaRpc,
+  type GetBalanceApi,
   type GetBlockHeightApi,
   type GetBlockTimeApi,
   type GetLatestBlockhashApi,
@@ -34,8 +36,15 @@ export type MemoRpc = Rpc<
     SendTransactionApi &
     GetSignatureStatusesApi &
     GetBlockTimeApi &
-    GetBlockHeightApi
+    GetBlockHeightApi &
+    GetBalanceApi
 >;
+
+/** Committer balance in lamports at `confirmed`. */
+export async function getCommitterBalance(rpc: MemoRpc, address: Address): Promise<bigint> {
+  const { value } = await rpc.getBalance(address, { commitment: "confirmed" }).send();
+  return value;
+}
 
 /** JSON for RPC error payloads, which may contain bigint (Kit upcasts numbers). */
 export function safeJson(v: unknown): string {

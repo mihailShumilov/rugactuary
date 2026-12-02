@@ -9,7 +9,14 @@ export default defineConfig(async () => {
       cloudflareTest({
         wrangler: { configPath: "./wrangler.jsonc" },
         miniflare: {
-          bindings: { ADMIN_TOKEN: "test-admin-token-0123456789", MODE: "fixtures", TEST_MIGRATIONS: migrations },
+          // Blank the chain secrets so a local .dev.vars can never make a test reach a real RPC.
+          bindings: {
+            ADMIN_TOKEN: "test-admin-token-0123456789-abcdefgh",
+            MODE: "fixtures",
+            TEST_MIGRATIONS: migrations,
+            HELIUS_RPC_URL: "",
+            COMMITTER_SECRET_KEY: "",
+          },
         },
       }),
     ],

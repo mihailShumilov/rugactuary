@@ -22,7 +22,13 @@ import {
   SEND_MARGIN_S,
 } from "../src/committer/committer";
 import { D1CommitterStore } from "../src/committer/d1-store";
-import { type Chain, type CommitterDeps, InvariantViolation, type LogFields } from "../src/committer/ports";
+import {
+  type Chain,
+  type CommitterDeps,
+  ConcurrencyConflict,
+  InvariantViolation,
+  type LogFields,
+} from "../src/committer/ports";
 import { r2PublicFiles } from "../src/committer/runtime";
 
 const NOW = 1_796_300_000;
@@ -78,6 +84,10 @@ class FakeChain implements Chain {
   }
   async wait(signature: Signature): Promise<CommitStatus> {
     return this.result(signature, this.script.wait?.shift());
+  }
+  lamports = 50_000_000n;
+  async balance(): Promise<bigint> {
+    return this.lamports;
   }
 }
 
@@ -270,6 +280,82 @@ describe("committer: prediction batches", () => {
   });
 });
 
+describe("committer: isolation and races", () => {
+  it("one broken in-flight batch does not block others; it is failed after repeated invariant errors", async () => {
+    const bad = "c-broken";
+    await seed(bad, 10, NOW - 50);
+    // A built batch whose stored root does not match its members (InvariantViolation on every run).
+    await env.DB.prepare(
+      "INSERT INTO batches (batch_id, kind, created_at, n, merkle_root, memo, status) VALUES (?, 'commit', ?, 3, ?, 'RA1|x', 'built')",
+    )
+      .bind(bad, NOW, "0".repeat(64))
+      .run();
+    await env.DB.prepare("UPDATE predictions SET status = 'batched' WHERE batch_id = ?").bind(bad).run();
+    const good = "c-good";
+    await seed(good, 11, NOW - 40);
+
+    const logs: { event: string; fields: LogFields }[] = [];
+    const chain = new FakeChain({}, NOW + 2, null);
+    const r1 = await runCommitter(deps(chain, NOW, logs));
+    expect(r1.find((r) => r.batchId === bad)).toMatchObject({ state: "failed", error: "InvariantViolation" });
+    expect(r1.find((r) => r.batchId === good)).toMatchObject({ state: "confirmed", n: 3 });
+    expect(logs.some((l) => l.event === "committer.batch_error" && l.fields.batchId === bad)).toBe(true);
+
+    await runCommitter(deps(chain, NOW + 1));
+    const mid = await env.DB.prepare("SELECT status, failures FROM batches WHERE batch_id = ?").bind(bad).first();
+    expect(mid).toEqual({ status: "built", failures: 2 });
+    await runCommitter(deps(chain, NOW + 2));
+    const after = await env.DB.prepare("SELECT status, failures, error FROM batches WHERE batch_id = ?")
+      .bind(bad)
+      .first<{ status: string; failures: number; error: string }>();
+    expect(after).toMatchObject({ status: "failed", failures: 3 });
+    expect(after?.error).toMatch(/InvariantViolation/);
+    expect((await predStatus(bad)).every((p) => p.skip_reason === "commit_error")).toBe(true);
+    expect(chain.sends).toHaveLength(1); // only the good batch was ever sent
+  });
+
+  it("skips malformed records as invalid_record and commits the rest", async () => {
+    const id = "c-invalid";
+    await seed(id, 12, NOW - 30);
+    await seed(id, 13, NOW - 30);
+    await env.DB.prepare(`UPDATE predictions SET record_jcs = '{"v":2}' WHERE id = ?`)
+      .bind(predictionId(id, pool(13), 72))
+      .run();
+    const res = await commitPredictionBatch(deps(new FakeChain({}, NOW + 1, batchFileKey(id))), id);
+    expect(res).toMatchObject({ state: "confirmed", n: 5, skipped: 1 });
+    const st = (await predStatus(id)).find((p) => p.id === predictionId(id, pool(13), 72));
+    expect(st).toMatchObject({ status: "skipped", skip_reason: "invalid_record" });
+  });
+
+  it("a run that loses the sealing race writes no public file (the winner's bytes stay)", async () => {
+    const id = "c-race";
+    await seed(id, 14, NOW - 20);
+    const chain = new FakeChain({}, NOW + 1, batchFileKey(id));
+    await commitPredictionBatch(deps(chain), id);
+    const winner = await (await env.PUBLIC.get(batchFileKey(id)))?.text();
+
+    // Loser: a stale read saw no batch row, and it has different pending rows for the same cycle.
+    await seed(id, 15, NOW - 10);
+    const d = deps(chain);
+    const real = d.store;
+    const stale: CommitterDeps["store"] = Object.create(real);
+    stale.getBatch = async () => null;
+    await expect(commitPredictionBatch({ ...d, store: stale }, id)).rejects.toThrow(ConcurrencyConflict);
+    expect(await (await env.PUBLIC.get(batchFileKey(id)))?.text()).toBe(winner);
+    expect(chain.sends).toHaveLength(1);
+  });
+
+  it("warns when the committer balance is below 0.01 SOL", async () => {
+    const id = "c-poor";
+    await seed(id, 16, NOW - 20);
+    const logs: { event: string; fields: LogFields }[] = [];
+    const chain = new FakeChain({}, NOW + 1, null);
+    chain.lamports = 9_999_999n;
+    await commitPredictionBatch(deps(chain, NOW, logs), id);
+    expect(logs.find((l) => l.event === "committer.low_balance")?.fields).toMatchObject({ lamports: 9_999_999 });
+  });
+});
+
 describe("committer: protocol memo", () => {
   it("commits RA1|protocol once and refuses a different memo for the same protocol hash", async () => {
     const chain = new FakeChain({}, NOW, null);
@@ -289,7 +375,7 @@ describe("committer: protocol memo", () => {
 });
 
 describe("admin committer routes", () => {
-  const auth = { authorization: "Bearer test-admin-token-0123456789", "content-type": "application/json" };
+  const auth = { authorization: "Bearer test-admin-token-0123456789-abcdefgh", "content-type": "application/json" };
   const body = JSON.stringify({ protocol_sha256: "a".repeat(64), model_hash: "b".repeat(64) });
 
   it("requires the admin bearer token", async () => {
@@ -306,13 +392,35 @@ describe("admin committer routes", () => {
     expect(res.status).toBe(400);
   });
 
-  it("reports not_configured without committer secrets and never sends", async () => {
+  it("refuses a real protocol send unless PROTOCOL_HASH and MODEL_HASH are configured", async () => {
     const res = await exports.default.fetch("http://engine/admin/commit/protocol", {
       method: "POST",
       headers: auth,
       body,
     });
     expect(res.status).toBe(503);
-    expect(await res.json()).toMatchObject({ error: { code: "not_configured" } });
+    const json = await res.json<{ error: { code: string; message: string } }>();
+    expect(json.error.code).toBe("not_configured");
+    expect(json.error.message).toMatch(/PROTOCOL_HASH and MODEL_HASH/);
+  });
+
+  it("rejects bodies over 4 KB", async () => {
+    const res = await exports.default.fetch("http://engine/admin/commit/protocol", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ pad: "x".repeat(5000) }),
+    });
+    expect(res.status).toBe(413);
+  });
+
+  it("reports not_configured for a dry run without committer secrets (nothing is sent)", async () => {
+    const res = await exports.default.fetch("http://engine/admin/commit/protocol", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ protocol_sha256: "a".repeat(64), model_hash: "b".repeat(64), dry_run: true }),
+    });
+    expect(res.status).toBe(503);
+    const json = await res.json<{ error: { code: string; message: string } }>();
+    expect(json.error.code).toBe("not_configured");
   });
 });

@@ -27,14 +27,14 @@ export const EngineEnv = PublicEnv.extend({
   COINGECKO_API_KEY: z.string().min(1).optional(),
   HELIUS_RPC_URL: z.url().optional(),
   COMMITTER_SECRET_KEY: z.string().min(1).optional(),
-  ADMIN_TOKEN: z.string().min(16).optional(),
+  ADMIN_TOKEN: z.string().min(32).optional(),
 });
 export type EngineEnv = z.infer<typeof EngineEnv>;
 
 export const WebEnv = PublicEnv.extend({
   HELIUS_RPC_URL: z.url().optional(),
   JUPITER_API_KEY: z.string().min(1).optional(),
-  ADMIN_TOKEN: z.string().min(16).optional(),
+  ADMIN_TOKEN: z.string().min(32).optional(),
 });
 export type WebEnv = z.infer<typeof WebEnv>;
 

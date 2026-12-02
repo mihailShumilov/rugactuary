@@ -29,6 +29,7 @@ const BatchRowSchema = z.object({
   lastValidBlockHeight: z.number().int().nullable(),
   sentAt: z.number().int().nullable(),
   error: z.string().nullable(),
+  failures: z.number().int().nonnegative(),
 });
 
 const predictionCols = {
@@ -103,7 +104,32 @@ export class D1CommitterStore implements CommitterStore {
         .set({ status: "batched" })
         .where(and(inArray(predictions.id, ids), eq(predictions.status, "pending"))),
     );
-    await this.db.batch([insert, ...updates]);
+    try {
+      await this.db.batch([insert, ...updates]);
+    } catch (e) {
+      // The batch is atomic: on a primary-key clash nothing was written. Distinguish a lost race from other errors.
+      if (await this.batchExists(row.batchId))
+        throw new ConcurrencyConflict(`${row.batchId}: already built by another run`);
+      throw e;
+    }
+  }
+
+  private async batchExists(batchId: string): Promise<boolean> {
+    const rows = await this.db
+      .select({ id: batches.batchId })
+      .from(batches)
+      .where(eq(batches.batchId, batchId))
+      .limit(1);
+    return rows.length > 0;
+  }
+
+  async recordFailure(batchId: string, error: string): Promise<number> {
+    const rows = await this.db
+      .update(batches)
+      .set({ failures: sql`${batches.failures} + 1`, error: error.slice(0, 500) })
+      .where(eq(batches.batchId, batchId))
+      .returning({ failures: batches.failures });
+    return rows[0]?.failures ?? 0;
   }
 
   async markSent(
@@ -129,7 +155,7 @@ export class D1CommitterStore implements CommitterStore {
     const [res] = await this.db.batch([
       this.db
         .update(batches)
-        .set({ status: "confirmed", slot: at.slot, blockTime: at.blockTime, error: null })
+        .set({ status: "confirmed", slot: at.slot, blockTime: at.blockTime, error: null, failures: 0 })
         .where(and(eq(batches.batchId, batchId), eq(batches.txSig, txSig), eq(batches.status, "sent"))),
       this.db
         .update(predictions)

@@ -9,7 +9,7 @@ describe("admin", () => {
 
   it("accepts the admin token", async () => {
     const res = await exports.default.fetch("http://engine/admin/health", {
-      headers: { authorization: "Bearer test-admin-token-0123456789" },
+      headers: { authorization: "Bearer test-admin-token-0123456789-abcdefgh" },
     });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true, mode: "fixtures" });

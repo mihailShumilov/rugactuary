@@ -1,5 +1,6 @@
 import { protocolMemo } from "@rug-actuary/solana";
 import { type Context, Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { commitProtocol, protocolBatchId, runCommitter } from "./committer/committer";
 import { CommitterConfigError, ConcurrencyConflict, InvariantViolation } from "./committer/ports";
@@ -17,8 +18,12 @@ async function safeEqual(a: string, b: string): Promise<boolean> {
 
 export const admin = new Hono<{ Bindings: Env }>();
 
+/** Shorter tokens are treated as unset: admin stays closed. */
+export const ADMIN_TOKEN_MIN_LENGTH = 32;
+
 admin.use("*", async (c, next) => {
-  const expected = c.env.ADMIN_TOKEN;
+  const configured = c.env.ADMIN_TOKEN;
+  const expected = configured && configured.length >= ADMIN_TOKEN_MIN_LENGTH ? configured : undefined;
   const header = c.req.header("authorization") ?? "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : "";
   if (!expected || !token || !(await safeEqual(token, expected))) {
@@ -26,6 +31,14 @@ admin.use("*", async (c, next) => {
   }
   await next();
 });
+
+admin.use(
+  "*",
+  bodyLimit({
+    maxSize: 4 * 1024,
+    onError: (c) => c.json({ error: { code: "payload_too_large", message: "Body exceeds 4 KB" } }, 413),
+  }),
+);
 
 admin.get("/health", (c) => c.json({ ok: true, mode: c.env.MODE }));
 
@@ -54,7 +67,8 @@ function committerError(c: Context<{ Bindings: Env }>, e: unknown) {
 
 /**
  * One-off protocol commitment: `RA1|protocol|<sha256>|<model_hash>` (BUILD_SPEC §9.2).
- * Idempotent per protocol hash; when PROTOCOL_HASH / MODEL_HASH are set the body must match them.
+ * Idempotent per protocol hash. A real send requires PROTOCOL_HASH and MODEL_HASH to be configured
+ * and equal to the body (two independent sources must agree); a dry run only needs them to match if set.
  */
 admin.post("/commit/protocol", async (c) => {
   const body = ProtocolBody.safeParse(await c.req.json().catch(() => null));
@@ -64,6 +78,16 @@ admin.post("/commit/protocol", async (c) => {
     return c.json({ error: { code: "bad_request", message: "protocol_sha256 does not match PROTOCOL_HASH" } }, 400);
   if (c.env.MODEL_HASH && c.env.MODEL_HASH !== model_hash)
     return c.json({ error: { code: "bad_request", message: "model_hash does not match MODEL_HASH" } }, 400);
+  if (!dry_run && (!c.env.PROTOCOL_HASH || !c.env.MODEL_HASH))
+    return c.json(
+      {
+        error: {
+          code: "not_configured",
+          message: "PROTOCOL_HASH and MODEL_HASH must be set (and equal the body) before the protocol memo is sent",
+        },
+      },
+      503,
+    );
   try {
     const deps = await committerDeps(c.env);
     if (dry_run) {

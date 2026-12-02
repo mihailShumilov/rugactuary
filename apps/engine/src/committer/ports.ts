@@ -21,6 +21,8 @@ export type BatchRow = {
   lastValidBlockHeight: number | null;
   sentAt: number | null;
   error: string | null;
+  /** Consecutive committer errors on this batch (reset on confirmation). */
+  failures: number;
 };
 
 export type PredictionRow = {
@@ -33,7 +35,7 @@ export type PredictionRow = {
 };
 
 /** `batch_sealed`: the prediction arrived after its cycle batch was built (the predictor must use the next cycle id). */
-export type SkipReason = "commit_late" | "invalid_t0" | "batch_sealed";
+export type SkipReason = "commit_late" | "invalid_t0" | "batch_sealed" | "invalid_record" | "commit_error";
 
 export interface CommitterStore {
   getBatch(batchId: string): Promise<BatchRow | null>;
@@ -43,7 +45,10 @@ export interface CommitterStore {
   batchedPredictions(batchId: string): Promise<PredictionRow[]>;
   /** Mark predictions skipped and their decision points `skipped` with the reason. */
   skipPredictions(rows: readonly PredictionRow[], reason: SkipReason): Promise<void>;
-  /** Atomically insert the batch (status `built`) and move `includedIds` to `batched`. */
+  /**
+   * Atomically insert the batch (status `built`) and move `includedIds` to `batched`.
+   * Throws ConcurrencyConflict if a batch with this id already exists (another run won).
+   */
   insertBuiltBatch(row: BatchRow, includedIds: readonly string[]): Promise<void>;
   /**
    * built|sent → sent with a new signature, only if the row still has `expect` status and tx_sig
@@ -58,6 +63,8 @@ export interface CommitterStore {
   markConfirmed(batchId: string, txSig: string, at: { slot: number; blockTime: number }): Promise<void>;
   /** → failed; predictions of the batch → skipped(reason) when given. */
   markFailed(batchId: string, error: string, skipReason: SkipReason | null): Promise<void>;
+  /** Increment and return the batch's consecutive failure count; stores the (redacted) error. */
+  recordFailure(batchId: string, error: string): Promise<number>;
   /** Batch ids in `built` or `sent`. */
   inFlightBatches(): Promise<string[]>;
   /** Cycle ids that still have `pending` predictions. */
@@ -77,6 +84,8 @@ export interface Chain {
   send(prepared: PreparedMemo): Promise<Signature>;
   status(signature: Signature, lastValidBlockHeight: bigint): Promise<CommitStatus>;
   wait(signature: Signature, lastValidBlockHeight: bigint): Promise<CommitStatus>;
+  /** Committer balance in lamports (funding alert). */
+  balance(): Promise<bigint>;
 }
 
 export type LogFields = Record<string, string | number | boolean | null | undefined>;
