@@ -1,7 +1,7 @@
 /**
  * Build M0 = frozen baseline A (protocol P1 §5 "Cold start") as model.json + model-card.md. Offline: no API calls.
  *
- *   pnpm probe:run tools/probe/scripts/m0-export.ts [--labels24 <path>] [--rates72 <path>] [--out <dir>]
+ *   pnpm probe:run tools/probe/scripts/m0-export.ts [--labels24 <path>] [--rates72 <path>] [--obs24 <path>] [--out <dir>]
  *
  * Inputs (defaults under docs/decisions/data/):
  * - m0-pilot-labels-24h.json — `m0-pilot.ts label 24` output: labels[] {pool, dex, offset_h, status, reason,
@@ -136,7 +136,9 @@ countExcluded("72h", rows72, excluded);
 for (const [k, n] of Object.entries(r72.excluded ?? {})) if (k.startsWith("pool:")) excluded[`72h:${k}`] = n;
 if (r72.pools_unprocessed) excluded["72h:pool:unprocessed"] = r72.pools_unprocessed;
 
-const dataPaths = [COHORT, LABELS24, RATES72];
+const OBS24 = arg("--obs24", join(DATA, "m0-pilot-obs-24h.json"));
+read(OBS24); // hashed for provenance (24 h pilot end observations behind the delisted labels)
+const dataPaths = [COHORT, OBS24, LABELS24, RATES72];
 const card = {
   cells: { ...a24.card, ...a72.card, ...card168 },
   pilot_last_wave: cohort.waves.at(-1) ?? null,

@@ -94,7 +94,8 @@ earlier 0003 must be reset (`rm -rf .wrangler/state` then `pnpm db:migrate:local
 megafilter page per DEX for every creation hour 73–155 (age ≤ 156 h), the first `--slice` (default 5) pools per
 slice, offsets with age ≥ 72 + o h; trades/range paged newest first and stopped as soon as each row is decided;
 one OHLCV attempt per pool with a scoped row; failed rows are excluded with a counted reason. It prints the credit
-estimate (≈ 2,030 at the defaults: 166 megafilter + ~1,660 trades + ~210 OHLCV, assuming 25 % active pools) and
+estimate (≈ 2,240 at the defaults: 166 megafilter + ~1,870 trades + ~210 OHLCV, assuming 25 % active pools;
+the first, largest-t0 trades fetch is limited to 2 pages) and
 needs `--yes`; `--cap` (default 2500) is enforced by the probe gate. `tools/probe/scripts/m0-export.ts` builds
 `model.json` offline with the model card as its `card` object (cells, sampling, deviations, exclusions, scripts,
 data paths and their sha256), so `model_hash` covers the card; `model-card.md` is rendered from it. 168 h is a

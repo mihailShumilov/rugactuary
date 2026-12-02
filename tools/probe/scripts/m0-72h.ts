@@ -13,13 +13,15 @@
  * ages; unprocessed pools are counted.
  *
  * Scope per row: quote wSOL/USDC by mint (no rwa_stock pass), majors denylist, §2 item 4 (≥ 20 trades, anomalous
- * included, ts ∈ (t0 − 6 h, t0]) and item 7 (a non-anomalous priced trade ≤ t0). price_ref = USD price of the
+ * included, ts ∈ (t0 − 6 h, t0]) and item 7 (a non-anomalous priced trade ≤ t0). price_ref = USD price (rounded to
+ * 6 significant digits; newest by ts, block, id) of the
  * newest such trade (base-mint leg). trades/range pages newest first (per_page 300, from/to unix s inclusive) and
  * stop as soon as every row of the pool is decided: in scope (≥ 20 in the window and price_ref found) or out by
  * activity (a trade at or before t0 − 6 h was reached, or history exhausted, with < 20 in the window). One fetch up
  * to the largest t0 serves all offsets when it exhausts the history (dead pools: 1 page); otherwise each undecided
  * offset gets its own fetch up to its t0. A row still undecided after 10 pages → excluded `trades_cap`; a failed
- * call → excluded `trades_error`. Excluded rows are kept and counted, never dropped.
+ * call → excluded `trades_error`; a credit-cap refusal → excluded `budget`. The first (largest-t0) fetch is limited
+ * to 2 pages; offsets it leaves open get their own fetch (≤ 10 pages). Excluded rows are kept and counted, never dropped.
  *
  * Label (conditions 1 and 3 only; no reserve filter — declared deviations, §5): ONE OHLCV attempt per pool with a
  * scoped row (hour, aggregate 1, usd, token base, include_empty_intervals, before_timestamp = max e, limit 1000);
@@ -51,6 +53,8 @@ const I_H = 24;
 const DUST_USD = 100;
 const MIN_TRADES_6H = 20;
 const MAX_PAGES_PER_FETCH = 10;
+/** Page limit of the first (largest-t0) fetch; offsets it leaves open get their own per-offset fetch. */
+const FIRST_FETCH_PAGES = 2;
 const HOUR_MIN = H + 1;
 const HOUR_MAX = 155; // creation-hour slices [k, k + 1] for k ≤ 155: age ≤ 156 h
 const SEED = 72;
@@ -61,8 +65,9 @@ const hours = HOUR_MAX - HOUR_MIN + 1;
 const megafilterCalls = hours * DEXES.length;
 const pools = megafilterCalls * Math.min(SLICE, 20);
 const ACTIVE_FRAC = 0.25; // assumed share of pools with trades in some window (upper side of the measurement)
-const EXTRA_PAGES_ACTIVE = 4; // per active pool: one more fetch per later offset, ~1 page each
-const tradesCalls = pools * (1 + ACTIVE_FRAC * EXTRA_PAGES_ACTIVE);
+const EXTRA_PAGES_ACTIVE = 4; // per active pool: one per-offset fetch, ~1 page each
+// Every pool: 1 page; active pools: a 2nd page of the capped first fetch + the per-offset fetches.
+const tradesCalls = pools * (1 + ACTIVE_FRAC * (FIRST_FETCH_PAGES - 1 + EXTRA_PAGES_ACTIVE));
 const ohlcvCalls = pools * ACTIVE_FRAC; // only pools with a scoped row; one call ≤ 1000 h each
 const estimate = Math.round(megafilterCalls + tradesCalls + ohlcvCalls);
 console.log(
@@ -74,7 +79,11 @@ console.log(
     trades_calls_est: Math.round(tradesCalls),
     ohlcv_calls_est: Math.round(ohlcvCalls),
     expected_credits: estimate,
-    assumptions: { active_frac: ACTIVE_FRAC, extra_pages_per_active_pool: EXTRA_PAGES_ACTIVE },
+    assumptions: {
+      active_frac: ACTIVE_FRAC,
+      first_fetch_pages: FIRST_FETCH_PAGES,
+      per_offset_pages_per_active_pool: EXTRA_PAGES_ACTIVE,
+    },
     credit_cap: CAP,
   }),
 );
@@ -162,7 +171,9 @@ for (let i = order.length - 1; i > 0; i--) {
   [order[i], order[j]] = [order[j] as Pool, order[i] as Pool];
 }
 
-type Trade = { id: string; ts: number; anomalous: boolean; price: number | null };
+type Trade = { id: string; ts: number; block: number; anomalous: boolean; price: number | null };
+/** Newest first: ts, then block number, then trade id (protocol §4 tie order, reversed). */
+const newestFirst = (a: Trade, b: Trade) => b.ts - a.ts || b.block - a.block || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
 type Decision =
   | { kind: "in"; trades_6h: number; price_ref: number }
   | { kind: "out"; reason: "activity" | "no_price"; trades_6h: number }
@@ -172,8 +183,10 @@ type Decision =
 function decide(trades: readonly Trade[], t0: number, exhausted: boolean, oldest: number): Decision {
   const upTo = trades.filter((t) => t.ts <= t0);
   const n6 = upTo.filter((t) => t.ts > t0 - 6 * 3600).length;
-  const priced = upTo.filter((t) => !t.anomalous && t.price !== null).sort((a, b) => b.ts - a.ts)[0];
-  if (n6 >= MIN_TRADES_6H && priced && priced.price !== null) return { kind: "in", trades_6h: n6, price_ref: priced.price };
+  const priced = upTo.filter((t) => !t.anomalous && t.price !== null).sort(newestFirst)[0];
+  // price_ref rounded to 6 significant digits before the L1 comparison (protocol §2 rounding rule).
+  if (n6 >= MIN_TRADES_6H && priced && priced.price !== null)
+    return { kind: "in", trades_6h: n6, price_ref: Number(priced.price.toPrecision(6)) };
   const windowDone = exhausted || oldest <= t0 - 6 * 3600;
   if (windowDone && n6 < MIN_TRADES_6H) return { kind: "out", reason: "activity", trades_6h: n6 };
   if (exhausted) return { kind: "out", reason: "no_price", trades_6h: n6 };
@@ -181,11 +194,16 @@ function decide(trades: readonly Trade[], t0: number, exhausted: boolean, oldest
 }
 
 /** Pages trades/range [from, to] newest first until `done` says every target row is decided. */
-async function fetchUntil(p: Pool, to: number, done: (ts: Trade[], exhausted: boolean, oldest: number) => boolean) {
+async function fetchUntil(
+  p: Pool,
+  to: number,
+  maxPages: number,
+  done: (ts: Trade[], exhausted: boolean, oldest: number) => boolean,
+) {
   const out = new Map<string, Trade>();
   let cursor: string | undefined;
   let oldest = Number.POSITIVE_INFINITY;
-  for (let page = 0; page < MAX_PAGES_PER_FETCH; page++) {
+  for (let page = 0; page < maxPages; page++) {
     const { data } = await probe.call("poolTradesRange", {
       address: p.pool,
       from: p.created_at - 60,
@@ -209,6 +227,7 @@ async function fetchUntil(p: Pool, to: number, done: (ts: Trade[], exhausted: bo
       out.set(String(t.id), {
         id: String(t.id),
         ts,
+        block: num(a.block_number),
         anomalous: a.is_anomalous === true,
         price: Number.isFinite(pr) && pr > 0 ? pr : null,
       });
@@ -231,31 +250,32 @@ for (const p of order) {
   }));
   if (points.length === 0) continue;
   const decided = new Map<number, Decision>();
-  const failed = new Map<number, "trades_cap" | "trades_error">();
+  const failed = new Map<number, "trades_cap" | "trades_error" | "budget">();
   try {
-    // 1. One fetch up to the largest t0; if it exhausts the history, every offset is decided from it.
+    // 1. One short fetch (≤ FIRST_FETCH_PAGES) up to the largest t0; if it exhausts the history, every offset is
+    //    decided from it. Offsets it leaves open get their own fetch below.
     const maxT0 = Math.max(...points.map((x) => x.t0));
-    const top = points.find((x) => x.t0 === maxT0);
-    const first = await fetchUntil(p, maxT0, (ts, ex, oldest) =>
+    const first = await fetchUntil(p, maxT0, FIRST_FETCH_PAGES, (ts, ex, oldest) =>
       points.every((x) => decide(ts, x.t0, ex, oldest).kind !== "open"),
     );
     for (const x of points) {
       const d = decide(first.trades, x.t0, first.exhausted, first.oldest);
       if (d.kind !== "open") decided.set(x.offset_h, d);
     }
-    if (top && !decided.has(top.offset_h) && first.capped) failed.set(top.offset_h, "trades_cap");
     // 2. Each still-open offset gets its own fetch up to its t0 (cheaper than paging back from the largest t0).
     for (const x of points) {
       if (decided.has(x.offset_h) || failed.has(x.offset_h)) continue;
-      const r = await fetchUntil(p, x.t0, (ts, ex, oldest) => decide(ts, x.t0, ex, oldest).kind !== "open");
+      const r = await fetchUntil(p, x.t0, MAX_PAGES_PER_FETCH, (ts, ex, oldest) => decide(ts, x.t0, ex, oldest).kind !== "open");
       const d = decide(r.trades, x.t0, r.exhausted, r.oldest);
       if (d.kind !== "open") decided.set(x.offset_h, d);
       else failed.set(x.offset_h, "trades_cap");
     }
   } catch (err) {
-    if (isBudget(err)) stoppedByCap = true;
+    const budget = isBudget(err);
+    if (budget) stoppedByCap = true;
     else console.error(`trades ${p.pool}: ${(err as Error).message}`);
-    for (const x of points) if (!decided.has(x.offset_h) && !failed.has(x.offset_h)) failed.set(x.offset_h, "trades_error");
+    for (const x of points)
+      if (!decided.has(x.offset_h) && !failed.has(x.offset_h)) failed.set(x.offset_h, budget ? "budget" : "trades_error");
   }
   const scoped: Array<{ offset_h: number; t0: number; e: number; price_ref: number; trades_6h: number }> = [];
   for (const x of points) {
@@ -349,6 +369,7 @@ writeFileSync(
         seed: SEED,
         min_trades_6h: MIN_TRADES_6H,
         max_pages_per_fetch: MAX_PAGES_PER_FETCH,
+        first_fetch_pages: FIRST_FETCH_PAGES,
       },
       deviations: [
         "no reserve scope filter (reserve at t0 not observable)",
