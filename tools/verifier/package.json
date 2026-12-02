@@ -1,0 +1,19 @@
+{
+  "name": "@rug-actuary/verifier",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "rug-actuary-verify": "./src/cli.ts"
+  },
+  "scripts": {
+    "start": "tsx src/cli.ts",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@rug-actuary/core": "workspace:*",
+    "@rug-actuary/solana": "workspace:*",
+    "commander": "^15.1.0"
+  }
+}

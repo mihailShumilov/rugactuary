@@ -1,0 +1,21 @@
+import { Hono } from "hono";
+import { admin } from "./admin";
+import { handlePoolJobs } from "./consumer/pool-job";
+import { handleScheduled } from "./scheduled";
+
+export { BackfillWorkflow } from "./backfill/backfill-workflow";
+export { CoinGeckoGate } from "./gate/coingecko-gate";
+
+const app = new Hono<{ Bindings: Env }>();
+app.route("/admin", admin);
+app.notFound((c) => c.json({ error: { code: "not_found", message: "Not found" } }, 404));
+
+export default {
+  fetch: app.fetch,
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(handleScheduled(controller, env));
+  },
+  async queue(batch, env) {
+    await handlePoolJobs(batch, env);
+  },
+} satisfies ExportedHandler<Env>;

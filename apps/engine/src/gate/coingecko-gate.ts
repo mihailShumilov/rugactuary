@@ -1,0 +1,85 @@
+import { DurableObject } from "cloudflare:workers";
+import { CG_CATEGORIES, type CgCategory } from "@rug-actuary/coingecko";
+
+export type AcquireResult = { ok: true } | { ok: false; retryAfterMs: number } | { ok: false; budgetExceeded: string };
+
+/**
+ * The single path to CoinGecko (BUILD_SPEC §6.4). One global instance: idFromName("global").
+ * Token bucket at CG_RPM_LIMIT + credit ledger (total, per day, per category) + hard cap.
+ * Returns budget refusals as values: thrown errors do not survive DO RPC with their class.
+ */
+export class CoinGeckoGate extends DurableObject<Env> {
+  private readonly sql: SqlStorage;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS bucket (id INTEGER PRIMARY KEY CHECK (id = 1), tokens REAL NOT NULL, updated_ms INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS ledger (day TEXT NOT NULL, category TEXT NOT NULL, credits INTEGER NOT NULL DEFAULT 0,
+        calls INTEGER NOT NULL DEFAULT 0, errors INTEGER NOT NULL DEFAULT 0, latency_ms INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (day, category));`);
+  }
+
+  async acquire(category: CgCategory, cost = 1, nowMs = Date.now()): Promise<AcquireResult> {
+    if (!CG_CATEGORIES.includes(category)) throw new TypeError(`Unknown category ${category}`);
+    const rpm = Number(this.env.CG_RPM_LIMIT);
+    const hardCap = Number(this.env.CG_CREDIT_HARD_CAP);
+    const dailyCap = Number(this.env.CG_DAILY_SOFT_CAP);
+    const day = new Date(nowMs).toISOString().slice(0, 10);
+
+    if (this.total() + cost > hardCap) return { ok: false, budgetExceeded: "hard_cap" };
+    if (this.dayTotal(day) + cost > dailyCap) return { ok: false, budgetExceeded: "daily" };
+
+    const row = this.sql
+      .exec<{ tokens: number; updated_ms: number }>("SELECT tokens, updated_ms FROM bucket")
+      .toArray()[0];
+    const refillPerMs = rpm / 60_000;
+    const tokens = row ? Math.min(rpm, row.tokens + (nowMs - row.updated_ms) * refillPerMs) : rpm;
+    if (tokens < 1) return { ok: false, retryAfterMs: Math.ceil((1 - tokens) / refillPerMs) };
+
+    this.sql.exec(
+      "INSERT INTO bucket (id, tokens, updated_ms) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET tokens = excluded.tokens, updated_ms = excluded.updated_ms",
+      tokens - 1,
+      nowMs,
+    );
+    this.sql.exec(
+      "INSERT INTO ledger (day, category, credits) VALUES (?, ?, ?) ON CONFLICT(day, category) DO UPDATE SET credits = credits + excluded.credits",
+      day,
+      category,
+      cost,
+    );
+    return { ok: true };
+  }
+
+  async record(category: CgCategory, status: number, latencyMs: number, nowMs = Date.now()): Promise<void> {
+    const day = new Date(nowMs).toISOString().slice(0, 10);
+    this.sql.exec(
+      `INSERT INTO ledger (day, category, calls, errors, latency_ms) VALUES (?, ?, 1, ?, ?)
+       ON CONFLICT(day, category) DO UPDATE SET calls = calls + 1, errors = errors + excluded.errors, latency_ms = latency_ms + excluded.latency_ms`,
+      day,
+      category,
+      status >= 400 ? 1 : 0,
+      Math.round(latencyMs),
+    );
+  }
+
+  async usage(): Promise<{
+    total: number;
+    byDay: Array<{ day: string; category: string; credits: number; calls: number; errors: number }>;
+  }> {
+    const byDay = this.sql
+      .exec<{ day: string; category: string; credits: number; calls: number; errors: number }>(
+        "SELECT day, category, credits, calls, errors FROM ledger ORDER BY day DESC, category",
+      )
+      .toArray();
+    return { total: this.total(), byDay };
+  }
+
+  private total(): number {
+    return this.sql.exec<{ c: number }>("SELECT COALESCE(SUM(credits), 0) AS c FROM ledger").one().c;
+  }
+
+  private dayTotal(day: string): number {
+    return this.sql.exec<{ c: number }>("SELECT COALESCE(SUM(credits), 0) AS c FROM ledger WHERE day = ?", day).one().c;
+  }
+}

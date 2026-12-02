@@ -1,0 +1,35 @@
+/** Number and address formatting rules from BUILD_SPEC §11.2. Pure, locale-fixed. */
+
+const usdInt = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+
+/** `$1,234` below 10k, `$12.3k` / `$1.2M` above. */
+export function formatUsd(value: number): string {
+  if (!Number.isFinite(value)) return "—";
+  const sign = value < 0 ? "−" : "";
+  const abs = Math.abs(value);
+  if (abs >= 1_000_000) return `${sign}$${trim1(abs / 1_000_000)}M`;
+  if (abs >= 10_000) return `${sign}$${trim1(abs / 1_000)}k`;
+  return `${sign}$${usdInt.format(Math.round(abs))}`;
+}
+
+/** Hero probability: integer percent, clamped to [0, 100]. */
+export function formatPctInt(p: number): string {
+  if (!Number.isFinite(p)) return "—";
+  return `${Math.round(Math.min(1, Math.max(0, p)) * 100)}%`;
+}
+
+/** Tables: one decimal. */
+export function formatPct1(p: number): string {
+  if (!Number.isFinite(p)) return "—";
+  return `${(p * 100).toFixed(1)}%`;
+}
+
+/** `Ab12…xY9z` */
+export function shortAddress(address: string, head = 4, tail = 4): string {
+  if (address.length <= head + tail + 1) return address;
+  return `${address.slice(0, head)}…${address.slice(-tail)}`;
+}
+
+function trim1(x: number): string {
+  return (Math.round(x * 10) / 10).toFixed(1).replace(/\.0$/, "");
+}

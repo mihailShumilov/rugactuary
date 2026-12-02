@@ -1,0 +1,36 @@
+import fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { formatPct1, formatPctInt, formatUsd, shortAddress } from "./format";
+
+describe("formatUsd", () => {
+  it.each([
+    [0, "$0"],
+    [73.4, "$73"],
+    [1234, "$1,234"],
+    [9_999, "$9,999"],
+    [12_345, "$12.3k"],
+    [25_000, "$25k"],
+    [1_250_000, "$1.3M"],
+    [-50, "−$50"],
+  ])("%d → %s", (v, out) => expect(formatUsd(v)).toBe(out));
+
+  it("never throws on any double", () => {
+    fc.assert(fc.property(fc.double(), (v) => typeof formatUsd(v) === "string"));
+  });
+});
+
+describe("percent", () => {
+  it("hero is an integer percent clamped to [0,100]", () => {
+    expect(formatPctInt(0.741)).toBe("74%");
+    expect(formatPctInt(1.2)).toBe("100%");
+    expect(formatPctInt(-0.1)).toBe("0%");
+  });
+  it("tables use one decimal", () => expect(formatPct1(0.7412)).toBe("74.1%"));
+});
+
+describe("shortAddress", () => {
+  it("shortens base58 addresses", () => {
+    expect(shortAddress("So11111111111111111111111111111111111111112")).toBe("So11…1112");
+  });
+  it("leaves short strings alone", () => expect(shortAddress("abc")).toBe("abc"));
+});

@@ -1,0 +1,31 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "rug-actuary-web",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-11-30",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/actions.json", "/og/*", "/t/*", "/w/*"]
+  },
+  "d1_databases": [{ "binding": "DB", "database_name": "rugactuary", "database_id": "<fill>" }],
+  "r2_buckets": [
+    { "binding": "RAW", "bucket_name": "rugactuary-raw" },
+    { "binding": "PUBLIC", "bucket_name": "rugactuary-public" }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "CG_GATE", "class_name": "CoinGeckoGate", "script_name": "rug-actuary-engine" }]
+  },
+  "vars": { "MODE": "live" },
+  // `pnpm demo`: CLOUDFLARE_ENV=fixtures. Offline, no D1/R2/DO, no keys.
+  "env": {
+    "fixtures": {
+      "vars": { "MODE": "fixtures" },
+      "d1_databases": [],
+      "r2_buckets": [],
+      "durable_objects": { "bindings": [] }
+    }
+  }
+  // routes / custom_domain: add when the domain is bought
+}

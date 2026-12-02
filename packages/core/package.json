@@ -1,0 +1,17 @@
+{
+  "name": "@rug-actuary/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "fast-check": "^4.11.0"
+  }
+}

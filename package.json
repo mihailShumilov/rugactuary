@@ -1,0 +1,40 @@
+{
+  "name": "rug-actuary",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.18.3",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @rug-actuary/web dev",
+    "dev:engine": "pnpm --filter @rug-actuary/engine dev",
+    "demo": "pnpm --filter @rug-actuary/web demo",
+    "build": "turbo run build",
+    "test": "turbo run test",
+    "test:workers": "turbo run test:workers",
+    "e2e": "pnpm --filter @rug-actuary/web e2e",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "typecheck": "turbo run typecheck",
+    "db:generate": "pnpm --filter @rug-actuary/db generate",
+    "db:migrate:local": "pnpm --filter @rug-actuary/engine db:migrate:local",
+    "db:migrate:remote": "pnpm --filter @rug-actuary/engine db:migrate:remote",
+    "deploy:engine": "pnpm --filter @rug-actuary/engine run deploy",
+    "deploy:web": "pnpm --filter @rug-actuary/web run deploy",
+    "verify": "pnpm --filter @rug-actuary/verifier start",
+    "fixtures:record": "tsx fixtures/scripts/record.ts",
+    "check:cg-direct": "node scripts/check-cg-direct.mjs",
+    "prepare": "lefthook install || true"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "@rug-actuary/coingecko": "workspace:*",
+    "@types/node": "^24.0.0",
+    "lefthook": "^2.2.4",
+    "tsx": "^4.23.15",
+    "turbo": "^2.11.13",
+    "typescript": "~5.9.3",
+    "vitest": "^4.1.0"
+  }
+}

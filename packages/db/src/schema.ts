@@ -1,0 +1,174 @@
+/**
+ * D1 schema (BUILD_SPEC §6.5). Time = unix seconds INTEGER. USD = REAL.
+ * Token/lamport amounts = TEXT decimal strings, never JS numbers.
+ */
+import { index, integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+
+export const pools = sqliteTable(
+  "pools",
+  {
+    poolAddress: text("pool_address").primaryKey(),
+    dexId: text("dex_id").notNull(),
+    baseMint: text("base_mint").notNull(),
+    quoteMint: text("quote_mint").notNull(),
+    quoteKind: text("quote_kind", { enum: ["SOL", "USDC", "RWA_STOCK", "OTHER"] }).notNull(),
+    launchpad: text("launchpad"),
+    developerAddress: text("developer_address"),
+    createdAt: integer("created_at").notNull(),
+    firstSeenAt: integer("first_seen_at").notNull(),
+    source: text("source", { enum: ["forward", "backfill"] }).notNull(),
+    inScope: integer("in_scope", { mode: "boolean" }),
+    scopeReason: text("scope_reason"),
+  },
+  (t) => [index("pools_base_mint_idx").on(t.baseMint), index("pools_created_at_idx").on(t.createdAt)],
+);
+
+export const snapshots = sqliteTable(
+  "snapshots",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    poolAddress: text("pool_address").notNull(),
+    ts: integer("ts").notNull(),
+    priceUsd: real("price_usd"),
+    reserveUsd: real("reserve_usd"),
+    volH1: real("vol_h1"),
+    volH24: real("vol_h24"),
+    txH1: integer("tx_h1"),
+    gtScore: real("gt_score"),
+    holders: integer("holders"),
+    top10Pct: real("top10_pct"),
+    lockedLiqPct: real("locked_liq_pct"),
+    rawKeys: text("raw_keys", { mode: "json" }).$type<string[]>().notNull(),
+  },
+  (t) => [index("snapshots_pool_ts_idx").on(t.poolAddress, t.ts)],
+);
+
+export const decisionPoints = sqliteTable(
+  "decision_points",
+  {
+    poolAddress: text("pool_address").notNull(),
+    offsetH: integer("offset_h").notNull(),
+    dueAt: integer("due_at").notNull(),
+    status: text("status", { enum: ["pending", "done", "skipped"] }).notNull(),
+    reason: text("reason"),
+  },
+  (t) => [primaryKey({ columns: [t.poolAddress, t.offsetH] }), index("decision_points_due_idx").on(t.status, t.dueAt)],
+);
+
+export const features = sqliteTable(
+  "features",
+  {
+    poolAddress: text("pool_address").notNull(),
+    t0: integer("t0").notNull(),
+    featureVersion: text("feature_version").notNull(),
+    json: text("json").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.poolAddress, t.t0, t.featureVersion] })],
+);
+
+export const predictions = sqliteTable(
+  "predictions",
+  {
+    id: text("id").primaryKey(), // `${batch_id}:${pool_address}`
+    batchId: text("batch_id").notNull(),
+    poolAddress: text("pool_address").notNull(),
+    t0: integer("t0").notNull(),
+    modelHash: text("model_hash").notNull(),
+    featureVersion: text("feature_version").notNull(),
+    labelVersion: text("label_version").notNull(),
+    pDeath: real("p_death").notNull(),
+    elFrac: real("el_frac").notNull(),
+    lgd: real("lgd").notNull(),
+    priceT0: real("price_t0").notNull(),
+    reserveT0: real("reserve_t0").notNull(),
+    gtScoreT0: real("gt_score_t0"),
+    recordJcs: text("record_jcs").notNull(),
+    leafHash: text("leaf_hash").notNull(),
+  },
+  (t) => [index("predictions_batch_idx").on(t.batchId), index("predictions_pool_t0_idx").on(t.poolAddress, t.t0)],
+);
+
+export const batches = sqliteTable(
+  "batches",
+  {
+    batchId: text("batch_id").primaryKey(),
+    kind: text("kind", { enum: ["protocol", "commit", "resolve", "model"] }).notNull(),
+    createdAt: integer("created_at").notNull(),
+    n: integer("n").notNull(),
+    merkleRoot: text("merkle_root"),
+    protocolHash: text("protocol_hash"),
+    modelHash: text("model_hash"),
+    memo: text("memo").notNull(),
+    txSig: text("tx_sig"),
+    slot: integer("slot"),
+    blockTime: integer("block_time"),
+    publicUrl: text("public_url"),
+    status: text("status", { enum: ["built", "sent", "confirmed", "failed"] }).notNull(),
+  },
+  (t) => [index("batches_kind_created_idx").on(t.kind, t.createdAt), index("batches_status_idx").on(t.status)],
+);
+
+export const outcomes = sqliteTable(
+  "outcomes",
+  {
+    predictionId: text("prediction_id").primaryKey(),
+    labelVersion: text("label_version").notNull(),
+    died: integer("died", { mode: "boolean" }).notNull(),
+    deathTime: integer("death_time"),
+    deathReason: text("death_reason", { enum: ["price", "reserve", "inactive"] }),
+    endPriceRatio: real("end_price_ratio").notNull(),
+    endReserveUsd: real("end_reserve_usd"),
+    resolvedAt: integer("resolved_at").notNull(),
+    resolveBatchId: text("resolve_batch_id").notNull(),
+  },
+  (t) => [index("outcomes_resolve_batch_idx").on(t.resolveBatchId)],
+);
+
+export const trainRows = sqliteTable(
+  "train_rows",
+  {
+    poolAddress: text("pool_address").notNull(),
+    t0: integer("t0").notNull(),
+    featureVersion: text("feature_version").notNull(),
+    labelVersion: text("label_version").notNull(),
+    featuresJson: text("features_json").notNull(),
+    died: integer("died", { mode: "boolean" }).notNull(),
+    deathTime: integer("death_time"),
+    lossFrac: real("loss_frac").notNull(),
+    source: text("source", { enum: ["forward", "backfill"] }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.poolAddress, t.t0, t.featureVersion, t.labelVersion] })],
+);
+
+export const cohortStats = sqliteTable(
+  "cohort_stats",
+  {
+    cohortKey: text("cohort_key").notNull(),
+    computedAt: integer("computed_at").notNull(),
+    json: text("json").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.cohortKey, t.computedAt] })],
+);
+
+export const metricsSnapshots = sqliteTable("metrics_snapshots", {
+  computedAt: integer("computed_at").primaryKey(),
+  json: text("json").notNull(),
+});
+
+export const apiUsage = sqliteTable(
+  "api_usage",
+  {
+    day: text("day").notNull(),
+    category: text("category").notNull(),
+    calls: integer("calls").notNull().default(0),
+    errors: integer("errors").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.category] })],
+);
+
+export const backfillProgress = sqliteTable("backfill_progress", {
+  sliceKey: text("slice_key").primaryKey(),
+  status: text("status", { enum: ["pending", "running", "done", "failed"] }).notNull(),
+  pools: integer("pools").notNull().default(0),
+  updatedAt: integer("updated_at").notNull(),
+});

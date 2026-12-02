@@ -1,0 +1,48 @@
+[project]
+name = "rugml"
+version = "0.1.0"
+description = "Rug Actuary offline training, calibration, evaluation and export"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "boto3>=1.44.17",
+    "lightgbm>=4.7.0",
+    "numpy>=2.5.5",
+    "polars>=2.2.0",
+    "pyarrow>=26.0.1",
+    "scikit-learn>=1.9.1",
+]
+
+[project.scripts]
+rugml = "rugml.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.11.21,<0.12.0"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+files = ["src"]
+
+[[tool.mypy.overrides]]
+module = ["lightgbm.*", "sklearn.*", "boto3.*", "pyarrow.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[dependency-groups]
+dev = [
+    "marimo>=0.26.0",
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]

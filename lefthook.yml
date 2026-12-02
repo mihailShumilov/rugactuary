@@ -1,0 +1,16 @@
+pre-commit:
+  parallel: true
+  commands:
+    gitleaks:
+      run: gitleaks git --staged --redact --no-banner
+    biome:
+      glob: "*.{js,ts,tsx,json,jsonc,css}"
+      run: npx biome check --staged --no-errors-on-unmatched --files-ignore-unknown=true
+    typecheck:
+      glob: "*.{ts,tsx}"
+      run: pnpm typecheck
+
+commit-msg:
+  commands:
+    conventional:
+      run: node scripts/check-commit-msg.mjs {1}

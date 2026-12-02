@@ -1,0 +1,31 @@
+import { getTableConfig } from "drizzle-orm/sqlite-core";
+import { describe, expect, it } from "vitest";
+import * as s from "./schema";
+
+describe("schema", () => {
+  it("declares every table from BUILD_SPEC §6.5", () => {
+    const names = Object.values(s)
+      .map((t) => getTableConfig(t).name)
+      .sort();
+    expect(names).toEqual([
+      "api_usage",
+      "backfill_progress",
+      "batches",
+      "cohort_stats",
+      "decision_points",
+      "features",
+      "metrics_snapshots",
+      "outcomes",
+      "pools",
+      "predictions",
+      "snapshots",
+      "train_rows",
+    ]);
+  });
+
+  it("uses snake_case columns and integer unix-second times", () => {
+    const cols = getTableConfig(s.predictions).columns;
+    expect(cols.map((c) => c.name)).toContain("p_death");
+    expect(cols.find((c) => c.name === "t0")?.columnType).toBe("SQLiteInteger");
+  });
+});

@@ -1,0 +1,45 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "rug-actuary-engine",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-30",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "limits": { "cpu_ms": 120000 },
+  "triggers": {
+    "crons": [
+      "*/15 * * * *", // collect + decision points + predict + commit
+      "7 * * * *", // resolve matured predictions, outcome batches
+      "40 3 * * *" // cohort stats, metrics snapshot, dataset export
+    ]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "rugactuary",
+      "database_id": "<fill>",
+      "migrations_dir": "../../packages/db/migrations"
+    }
+  ],
+  "r2_buckets": [
+    { "binding": "RAW", "bucket_name": "rugactuary-raw" },
+    { "binding": "PUBLIC", "bucket_name": "rugactuary-public" }
+  ],
+  "queues": {
+    "producers": [{ "binding": "POOL_JOBS", "queue": "pool-jobs" }],
+    "consumers": [
+      {
+        "queue": "pool-jobs",
+        "max_batch_size": 10,
+        "max_batch_timeout": 5,
+        "max_concurrency": 4,
+        "max_retries": 5,
+        "dead_letter_queue": "pool-jobs-dlq"
+      }
+    ]
+  },
+  "durable_objects": { "bindings": [{ "name": "CG_GATE", "class_name": "CoinGeckoGate" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CoinGeckoGate"] }],
+  "workflows": [{ "name": "backfill", "binding": "BACKFILL", "class_name": "BackfillWorkflow" }],
+  "vars": { "MODE": "live", "CG_RPM_LIMIT": "450", "CG_CREDIT_HARD_CAP": "400000", "CG_DAILY_SOFT_CAP": "30000" }
+}
