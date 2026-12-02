@@ -744,12 +744,14 @@ RA1|model|<model_hash>|<prev_model_hash_12>
 - Transaction: v0 message; compute budget (limit ~20k CU, price from Helius `getPriorityFeeEstimate` "Medium"); one Memo instruction (`@solana-program/memo`).
   - The CU limit is max(20k, 1.2 × simulated units), capped at 60k; the price is clamped to [1k, 500k] micro-lamports/CU (floor if the estimate fails). Every tx is simulated before signing.
 - Send through Helius, confirm `confirmed`, then store `tx_sig`, `slot`, `block_time`.
-- Idempotency: `batches.status` (`built → sent → confirmed | failed`) guards re-sends. Before re-sending a `sent` batch, check `getSignatureStatuses`; re-send only once the blockhash has expired (`batches.last_valid_block_height`).
+- Idempotency: `batches.status` (`built → sent → confirmed | failed`) guards re-sends. Before re-sending a `sent` batch, check `getSignatureStatuses`; re-send only once the blockhash has expired: block height is read first, then the status; an unknown signature counts as expired only when that height is > `batches.last_valid_block_height` + 32 (lagging-node margin).
 - Batch membership is frozen at `built`. Predictions move `pending → batched → committed | skipped`.
 - Protocol P1 §2 (`s − t0 ≤ 3600`): records with `now > t0 + 3600 − 300 s` are `skipped: commit_late` before the root is built; a built batch that can no longer be (re-)sent by that deadline is `failed` and its records are `skipped: commit_late`. A record that arrives after its cycle's batch was built is `skipped: batch_sealed` (the predictor should use the next cycle id).
 - Batch files are written to R2 `PUBLIC` **before** the Memo is sent. URL: `${PUBLIC_BASE_URL}/public/batches/<id>.jsonl`. After confirmation a manifest `public/batches/<id>.tx.json` (tx_sig, slot, block_time, memo, committer) is written; the verifier uses it only to locate the signature.
-- Admin: `POST /admin/commit/protocol {protocol_sha256, model_hash, dry_run?}` sends `RA1|protocol|…` once (idempotent per protocol hash); `POST /admin/commit/run` runs one committer pass. The collect cron runs the committer when `MODE=live` and the committer secrets are set.
-- Funding alert: `/status` turns red below 0.01 SOL.
+- Admin: `POST /admin/commit/protocol {protocol_sha256, model_hash, dry_run?}` sends `RA1|protocol|…` once (idempotent per protocol hash); `POST /admin/commit/run` runs one committer pass. The collect cron runs the committer when `MODE=live` and the committer secrets are set. A real protocol send needs `PROTOCOL_HASH` and `MODEL_HASH` configured and equal to the body (503 otherwise). Admin requires `ADMIN_TOKEN` ≥ 32 chars; bodies are limited to 4 KB.
+- Ordering under concurrency: the `built` row is inserted first (primary key = lock); only the winner writes the JSONL, and it is re-written from the frozen members before every send and after confirmation.
+- Isolation: each batch in a committer run is wrapped; an error is logged (redacted) and the run continues. `batches.failures` counts consecutive errors; a never-sent batch with 3 consecutive invariant violations is `failed` and its records are `skipped: commit_error`. Malformed prediction rows are `skipped: invalid_record`.
+- Funding alert: `/status` turns red below 0.01 SOL; the committer logs `committer.low_balance` before each send below that.
 - Cost: ~100 commits/day × ~10k lamports ≈ 0.001 SOL/day.
 
 ### 9.4 Verifier (`tools/verifier`)
@@ -759,7 +761,7 @@ pnpm verify proof <batch_id> <pool> <h>
 pnpm verify outcomes <resolve_batch_id>   # recompute outcomes root + Brier
 pnpm verify all --since 2026-12-03 --committer <address>
 ```
-Global options: `--rpc <url>` (default public mainnet), `--base-url <PUBLIC_BASE_URL>`, `--committer <address>` (checks the fee payer); `--sig` overrides the manifest; `outcomes --deep` also verifies every referenced commit batch. Exit code 0 = verified, 1 = a check failed, 2 = error.
+Global options: `--rpc <url>` (default public mainnet), `--base-url <PUBLIC_BASE_URL>`, `--committer <address>` (checks the fee payer); `--sig` overrides the manifest; `outcomes --deep` also verifies every referenced commit batch; `--protocol-sig` checks each commit's `p=` against an on-chain protocol memo (`all` does this with the protocol memos it finds). `all` verifies only transactions paid by `--committer`; memo txs paid by anyone else are counted as ignored, unreadable ones are listed, neither fails the run. Without `--committer` the fee-payer check is reported as skipped. Downloads are capped at 50 MB. Exit code 0 = verified, 1 = a check failed, 2 = error.
 Output is human-readable and also JSON (`--json`). The README shows a one-liner and sample output.
 
 ---
