@@ -17,7 +17,7 @@
     {
       "binding": "DB",
       "database_name": "rugactuary",
-      "database_id": "<fill>",
+      "database_id": "873588b2-e16a-4a60-bae1-b5ebfc6ba68b",
       "migrations_dir": "../../packages/db/migrations"
     }
   ],

@@ -9,7 +9,9 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*", "/actions.json", "/og/*", "/t/*", "/w/*"]
   },
-  "d1_databases": [{ "binding": "DB", "database_name": "rugactuary", "database_id": "<fill>" }],
+  "d1_databases": [
+    { "binding": "DB", "database_name": "rugactuary", "database_id": "873588b2-e16a-4a60-bae1-b5ebfc6ba68b" }
+  ],
   "r2_buckets": [
     { "binding": "RAW", "bucket_name": "rugactuary-raw" },
     { "binding": "PUBLIC", "bucket_name": "rugactuary-public" }
