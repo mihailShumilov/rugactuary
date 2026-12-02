@@ -6,7 +6,9 @@
 
 import {
   type Address,
+  createSolanaRpc,
   decompileTransactionMessage,
+  type GetSignaturesForAddressApi,
   type GetTransactionApi,
   getBase64Encoder,
   getCompiledTransactionMessageDecoder,
@@ -16,6 +18,13 @@ import {
   type Signature,
 } from "@solana/kit";
 import { getMemosFromInstructions } from "@solana-program/memo";
+
+export type ReadRpc = Rpc<GetTransactionApi & GetSignaturesForAddressApi>;
+
+/** Read-only RPC for the verifier (any public RPC URL). */
+export function createReadRpc(url: string): ReadRpc {
+  return createSolanaRpc(url);
+}
 
 export class TransactionNotFound extends Error {
   override name = "TransactionNotFound";

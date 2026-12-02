@@ -229,6 +229,13 @@ importers:
       commander:
         specifier: ^15.1.0
         version: 15.1.0
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@solana/kit':
+        specifier: ^8.6.0
+        version: 8.6.0(typescript@5.9.3)
 
 packages:
 

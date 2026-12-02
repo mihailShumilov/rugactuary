@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { commitMemo, MEMO_MAX_BYTES, MemoTooLong, protocolMemo, resolveMemo } from "./memo";
+import { commitMemo, MEMO_MAX_BYTES, MemoTooLong, modelMemo, parseMemo, protocolMemo, resolveMemo } from "./memo";
 
 const H = "a".repeat(64);
 const G = "b".repeat(64);
@@ -22,5 +22,34 @@ describe("memo formats", () => {
     expect(() => commitMemo({ batchId: "x".repeat(500), root: H, n: 1, modelHash: G, protocolSha256: H })).toThrow(
       MemoTooLong,
     );
+  });
+});
+
+describe("parseMemo", () => {
+  it("round-trips every RA1 format", () => {
+    expect(parseMemo(protocolMemo(H, G))).toEqual({ kind: "protocol", protocolSha256: H, modelHash: G });
+    expect(
+      parseMemo(commitMemo({ batchId: "c-2026-12-03T10:15Z", root: H, n: 42, modelHash: G, protocolSha256: H })),
+    ).toEqual({
+      kind: "commit",
+      batchId: "c-2026-12-03T10:15Z",
+      root: H,
+      n: 42,
+      model12: G.slice(0, 12),
+      protocol12: H.slice(0, 12),
+    });
+    expect(parseMemo(resolveMemo({ batchId: "r-1", root: H, n: 3, brier: Number.NaN, forHash: G }))).toMatchObject({
+      kind: "resolve",
+      brier: "NaN",
+      for12: G.slice(0, 12),
+    });
+    expect(parseMemo(modelMemo(H, G))).toEqual({ kind: "model", modelHash: H, prev12: G.slice(0, 12) });
+  });
+
+  it("returns null for foreign or malformed memos", () => {
+    expect(parseMemo("hello")).toBeNull();
+    expect(parseMemo(`RA1|commit|c-1|${H}|n=01|m=bbbbbbbbbbbb|p=aaaaaaaaaaaa`)).toBeNull();
+    expect(parseMemo(`RA1|commit|c-1|${H}|n=1|m=bbbbbbbbbbbb`)).toBeNull();
+    expect(parseMemo(`RA1|protocol|${H}`)).toBeNull();
   });
 });

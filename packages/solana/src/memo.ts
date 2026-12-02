@@ -48,3 +48,54 @@ export function resolveMemo(a: { batchId: string; root: string; n: number; brier
 export function modelMemo(modelHash: string, prevModelHash: string): string {
   return seal(["model", hex("model", modelHash), hex("prev", prevModelHash).slice(0, 12)]);
 }
+
+export type ParsedMemo =
+  | { kind: "protocol"; protocolSha256: string; modelHash: string }
+  | { kind: "commit"; batchId: string; root: string; n: number; model12: string; protocol12: string }
+  | { kind: "resolve"; batchId: string; root: string; n: number; brier: string; for12: string }
+  | { kind: "model"; modelHash: string; prev12: string };
+
+const HEX12 = /^[0-9a-f]{12}$/;
+const kv = (part: string | undefined, key: string): string | null =>
+  part?.startsWith(`${key}=`) ? part.slice(key.length + 1) : null;
+const int = (s: string | null): number | null => (s !== null && /^(0|[1-9]\d*)$/.test(s) ? Number(s) : null);
+
+/** Parse an RA1 memo (BUILD_SPEC §9.2). Returns null for anything that is not a well-formed RA1 memo. */
+export function parseMemo(memo: string): ParsedMemo | null {
+  const p = memo.split("|");
+  if (p[0] !== PREFIX) return null;
+  const hex64 = (s: string | undefined) => (s !== undefined && HEX64.test(s) ? s : null);
+  const hex12 = (s: string | null) => (s !== null && HEX12.test(s) ? s : null);
+  switch (p[1]) {
+    case "protocol": {
+      const a = hex64(p[2]);
+      const b = hex64(p[3]);
+      return p.length === 4 && a && b ? { kind: "protocol", protocolSha256: a, modelHash: b } : null;
+    }
+    case "commit": {
+      const root = hex64(p[3]);
+      const n = int(kv(p[4], "n"));
+      const m = hex12(kv(p[5], "m"));
+      const pr = hex12(kv(p[6], "p"));
+      return p.length === 7 && p[2] && root && n !== null && m && pr
+        ? { kind: "commit", batchId: p[2], root, n, model12: m, protocol12: pr }
+        : null;
+    }
+    case "resolve": {
+      const root = hex64(p[3]);
+      const n = int(kv(p[4], "n"));
+      const brier = kv(p[5], "brier");
+      const f = hex12(kv(p[6], "for"));
+      return p.length === 7 && p[2] && root && n !== null && brier !== null && f
+        ? { kind: "resolve", batchId: p[2], root, n, brier, for12: f }
+        : null;
+    }
+    case "model": {
+      const m = hex64(p[2]);
+      const prev = hex12(p[3] ?? null);
+      return p.length === 4 && m && prev ? { kind: "model", modelHash: m, prev12: prev } : null;
+    }
+    default:
+      return null;
+  }
+}
