@@ -6,10 +6,10 @@ import {
   type FeatureInput,
   featuresCanonicalJson,
   featuresSha256,
-  launchpadOf,
   priceT0,
   realizedVol1h,
   type Trade,
+  tokenSignalsOf,
   tradeBasePriceUsd,
   tradesLast6h,
 } from "./features";
@@ -64,7 +64,7 @@ const base: FeatureInput = {
   createdAt: C,
   dex: "pumpswap",
   quote: "SOL",
-  launchpad: "pumpfun",
+  tokenSignals: { gtCategoryPumpfun: 1, launchpadDetailsPresent: 1 },
   baseMint: B,
   developer: DEV,
   reserveT0: 50_000,
@@ -75,6 +75,7 @@ const base: FeatureInput = {
     { ts: t0, kind: "remove", volumeUsd: 9999 }, // not before t0
     { ts: t0 + 10, kind: "remove", volumeUsd: 9999 },
   ],
+  liquidityComplete: true,
   snapshots: [
     { ts: C + H + 30, offsetH: 1, reserveUsd: 40_000 },
     { ts: t0, offsetH: 6, reserveUsd: 50_000 },
@@ -97,7 +98,9 @@ describe("F1 features (hand-computed fixture)", () => {
     expect([f.offset_bucket_1, f.offset_bucket_6, f.offset_bucket_24, f.offset_bucket_72]).toEqual([0, 1, 0, 0]);
     expect([f.dex_pumpswap, f.dex_damm_v2]).toEqual([1, 0]);
     expect([f.quote_sol, f.quote_usdc, f.quote_stock]).toEqual([1, 0, 0]);
-    expect([f.launchpad_pumpfun, f.launchpad_letsbonk, f.launchpad_bags, f.launchpad_other]).toEqual([1, 0, 0, 0]);
+    expect([f.gt_category_pumpfun, f.launchpad_details_present]).toEqual([1, 1]);
+    const none = computeFeatures({ ...base, tokenSignals: null }).byName;
+    expect(Number.isNaN(none.gt_category_pumpfun) && Number.isNaN(none.launchpad_details_present)).toBe(true);
     // t0 = 06:00 UTC on a Thursday
     expect(f.hour_utc_sin).toBe(r6(Math.sin((2 * Math.PI * 6) / 24)));
     expect(f.hour_utc_cos).toBe(r6(Math.cos((2 * Math.PI * 6) / 24)));
@@ -187,6 +190,26 @@ describe("F1 features (hand-computed fixture)", () => {
     expect(JSON.parse(json).vol_realized_1h).toBeNull();
     expect(Object.keys(JSON.parse(json))).toHaveLength(F1_FEATURES.length);
     expect(await featuresSha256(v)).toBe(await sha256Hex(json));
+  });
+});
+
+describe("liquidity paging cap and duplicates", () => {
+  it("lp features are NaN when event paging was capped; unknown kinds are counted", () => {
+    const capped = computeFeatures({ ...base, liquidityComplete: false }).byName;
+    expect(Number.isNaN(capped.lp_events_n)).toBe(true);
+    expect(Number.isNaN(capped.lp_removed_usd_frac)).toBe(true);
+    const other = computeFeatures({
+      ...base,
+      liquidityEvents: [...base.liquidityEvents, { ts: C + 5, kind: "other", volumeUsd: 1e6 }],
+    }).byName;
+    expect(other.lp_events_n).toBe(3);
+    expect(other.lp_removed_usd_frac).toBe(0.1);
+  });
+
+  it("the first copy of a duplicated trade id wins (most recently fetched first)", () => {
+    const old = trade({ ts: t0 - 10, kind: "buy", who: "Z", usd: 1, price: 5 });
+    const fresh = { ...old, priceToUsd: 7 };
+    expect(priceT0([fresh, old], B, t0)).toBe(7);
   });
 });
 
@@ -285,13 +308,13 @@ describe("look-ahead safety (property)", () => {
   });
 });
 
-describe("launchpadOf", () => {
-  it("maps GT categories", () => {
-    expect(launchpadOf(["pump-fun"], true)).toBe("pumpfun");
-    expect(launchpadOf(["Pump Fun"], false)).toBe("pumpfun");
-    expect(launchpadOf(["letsbonk-fun"], true)).toBe("letsbonk");
-    expect(launchpadOf(["Bags.fm"], true)).toBe("bags");
-    expect(launchpadOf(["meme"], true)).toBe("other");
-    expect(launchpadOf([], false)).toBeNull();
+describe("tokenSignalsOf", () => {
+  it("reads the literal tokenInfo fields", () => {
+    expect(tokenSignalsOf(["pump-fun", "meme"], { completed: true })).toEqual({
+      gtCategoryPumpfun: 1,
+      launchpadDetailsPresent: 1,
+    });
+    expect(tokenSignalsOf(["Pump Fun"], null)).toEqual({ gtCategoryPumpfun: 0, launchpadDetailsPresent: 0 });
+    expect(tokenSignalsOf(undefined, undefined)).toEqual({ gtCategoryPumpfun: 0, launchpadDetailsPresent: 0 });
   });
 });

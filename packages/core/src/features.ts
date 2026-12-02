@@ -23,10 +23,8 @@ export const F1_FEATURES = [
   "quote_sol",
   "quote_usdc",
   "quote_stock",
-  "launchpad_pumpfun",
-  "launchpad_letsbonk",
-  "launchpad_bags",
-  "launchpad_other",
+  "gt_category_pumpfun",
+  "launchpad_details_present",
   "hour_utc_sin",
   "hour_utc_cos",
   "is_weekend",
@@ -57,7 +55,11 @@ export const F1_FEATURES = [
 ] as const;
 export type F1Feature = (typeof F1_FEATURES)[number];
 
-export type Launchpad = "pumpfun" | "letsbonk" | "bags" | "other";
+/**
+ * Literal tokenInfo signals (protocol §4 "Launchpad signals"), read at the pool's first prediction job and stored
+ * once. null = tokenInfo unavailable → both features NaN.
+ */
+export type TokenSignals = { gtCategoryPumpfun: 0 | 1; launchpadDetailsPresent: 0 | 1 };
 
 /** One trade from `trades/range` (all fields as returned, numbers parsed). */
 export type Trade = {
@@ -76,7 +78,8 @@ export type Trade = {
   anomalous: boolean;
 };
 
-export type LiquidityEvent = { ts: number; kind: "add" | "remove"; volumeUsd: number | null };
+/** `other` = a kind the API may add later: counted in lp_events_n, never in removed USD. */
+export type LiquidityEvent = { ts: number; kind: "add" | "remove" | "other"; volumeUsd: number | null };
 
 /** A `pools/multi` snapshot taken at a decision point. */
 export type DecisionSnapshot = { ts: number; offsetH: number; reserveUsd: number | null };
@@ -87,13 +90,15 @@ export type FeatureInput = {
   createdAt: number;
   dex: string;
   quote: QuoteKind;
-  launchpad: Launchpad | null;
+  tokenSignals: TokenSignals | null;
   baseMint: string;
   developer: string | null;
   /** reserve_in_usd of the snapshot that defines t0. */
   reserveT0: number | null;
   trades: readonly Trade[];
   liquidityEvents: readonly LiquidityEvent[];
+  /** False when event paging was capped before every event before t0 was read: lp features are NaN. */
+  liquidityComplete: boolean;
   snapshots: readonly DecisionSnapshot[];
 };
 
@@ -120,7 +125,10 @@ export function tradeBasePriceUsd(t: Trade, baseMint: string): number | null {
 const byTime = (a: Trade, b: Trade) =>
   a.ts - b.ts || a.blockNumber - b.blockNumber || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
-/** Trades with block_timestamp ≤ t0, deduplicated by id, in deterministic chronological order. */
+/**
+ * Trades with block_timestamp ≤ t0, deduplicated by id, in deterministic chronological order. Callers pass the
+ * most recently fetched copies first: the first occurrence of an id wins (protocol §4 computational details).
+ */
 export function tradesUpTo(trades: readonly Trade[], t0: number): Trade[] {
   const seen = new Set<string>();
   const out: Trade[] = [];
@@ -245,7 +253,7 @@ function computeRaw(x: FeatureInput): Record<F1Feature, number> {
 
   const hour = (((t0 % 86_400) + 86_400) % 86_400) / H;
   const weekday = new Date(t0 * 1000).getUTCDay();
-  const lp = x.launchpad;
+  const sig = x.tokenSignals;
   const oneHot = (b: boolean) => (b ? 1 : 0);
 
   return {
@@ -259,17 +267,15 @@ function computeRaw(x: FeatureInput): Record<F1Feature, number> {
     quote_sol: oneHot(x.quote === "SOL"),
     quote_usdc: oneHot(x.quote === "USDC"),
     quote_stock: oneHot(x.quote === "RWA_STOCK"),
-    launchpad_pumpfun: oneHot(lp === "pumpfun"),
-    launchpad_letsbonk: oneHot(lp === "letsbonk"),
-    launchpad_bags: oneHot(lp === "bags"),
-    launchpad_other: oneHot(lp === "other"),
+    gt_category_pumpfun: sig ? sig.gtCategoryPumpfun : Number.NaN,
+    launchpad_details_present: sig ? sig.launchpadDetailsPresent : Number.NaN,
     hour_utc_sin: Math.sin((2 * Math.PI * hour) / 24),
     hour_utc_cos: Math.cos((2 * Math.PI * hour) / 24),
     is_weekend: oneHot(weekday === 0 || weekday === 6),
     reserve_t0_log: log1p10(reserveT0),
     reserve_growth: reserveGrowth,
-    lp_removed_usd_frac: div(removedUsd, maxReserve),
-    lp_events_n: events.length,
+    lp_removed_usd_frac: x.liquidityComplete ? div(removedUsd, maxReserve) : Number.NaN,
+    lp_events_n: x.liquidityComplete ? events.length : Number.NaN,
     vol_first_1h_log: log1p10(sum(first1h.map(vol))),
     vol_last_1h_log: log1p10(sum(last1h.map(vol))),
     vol_last_6h_log: log1p10(sum(last6h.map(vol))),
@@ -318,15 +324,13 @@ export async function featuresSha256(v: FeatureVector): Promise<string> {
   return sha256Hex(featuresCanonicalJson(v));
 }
 
-/**
- * Launchpad one-hot source (static at creation): GeckoTerminal token categories from tokenInfo
- * (`gt_category_ids` / `categories`). Pump.fun, LetsBonk and Bags by category; any other token that has
- * `launchpad_details` is `other`; no launchpad signal → null (all launchpad one-hots 0).
- */
-export function launchpadOf(categories: readonly string[], hasLaunchpadDetails: boolean): Launchpad | null {
-  const c = categories.map((s) => s.toLowerCase().replace(/[\s_.]+/g, "-"));
-  if (c.some((s) => s.includes("pump-fun") || s === "pumpfun")) return "pumpfun";
-  if (c.some((s) => s.includes("bonk-fun") || s.includes("letsbonk"))) return "letsbonk";
-  if (c.some((s) => s.includes("bags"))) return "bags";
-  return hasLaunchpadDetails ? "other" : null;
+/** tokenInfo → literal signals: `gt_category_ids` contains "pump-fun"; `launchpad_details` is non-null. */
+export function tokenSignalsOf(
+  gtCategoryIds: readonly string[] | null | undefined,
+  launchpadDetails: unknown,
+): TokenSignals {
+  return {
+    gtCategoryPumpfun: (gtCategoryIds ?? []).includes("pump-fun") ? 1 : 0,
+    launchpadDetailsPresent: launchpadDetails !== null && launchpadDetails !== undefined ? 1 : 0,
+  };
 }

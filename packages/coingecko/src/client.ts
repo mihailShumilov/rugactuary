@@ -101,7 +101,8 @@ export function createCoinGeckoClient(opts: ClientOptions) {
       if (res.ok) {
         const body = await res.text();
         const fetchedAt = Math.floor(Date.now() / 1000);
-        const rawKey = `raw/${name}/${new Date(fetchedAt * 1000).toISOString().slice(0, 10).replaceAll("-", "/")}/${key}.json`;
+        // fetchedAt in the key: repeated identical requests (e.g. window-end observations) never overwrite each other.
+        const rawKey = `raw/${name}/${new Date(fetchedAt * 1000).toISOString().slice(0, 10).replaceAll("-", "/")}/${key}-${fetchedAt}.json`;
         await opts.rawStore?.put(rawKey, body, { url, fetchedAt, status: res.status });
         return {
           data: JSON.parse(body) as unknown,
