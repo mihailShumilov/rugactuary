@@ -158,7 +158,8 @@ All features are computed in `packages/core/src/features.ts`.
 |              | `offset_bucket_{1,6,24,72}`                      | one-hot decision point                                                                                      |
 |              | `dex_pumpswap`, `dex_damm_v2`                    | one-hot                                                                                                     |
 |              | `quote_sol`, `quote_usdc`, `quote_stock`         | one-hot                                                                                                     |
-|              | `launchpad_{pumpfun,letsbonk,bags,other}`        | one-hot, static at creation                                                                                 |
+|              | `gt_category_pumpfun`                            | 1 if tokenInfo `gt_category_ids` contains `pump-fun`, else 0; NaN if tokenInfo is unavailable              |
+|              | `launchpad_details_present`                      | 1 if tokenInfo `launchpad_details` is non-null, else 0; NaN if tokenInfo is unavailable                    |
 |              | `hour_utc_sin`, `hour_utc_cos`, `is_weekend`     | time of t0                                                                                                  |
 | Liquidity    | `reserve_t0_log`                                 | log reserve USD at t0                                                                                       |
 |              | `reserve_growth`                                 | reserve_t0 / reserve in the 1 h decision-point snapshot; NaN if that snapshot is missing (1 at the 1 h point) |
@@ -208,9 +209,9 @@ All features are computed in `packages/core/src/features.ts`.
   = Saturday or Sunday UTC.
 - **`reserve_growth`** is exactly 1 at the 1 h decision point. The `lp_removed_usd_frac` denominator includes
   the `t0` snapshot.
-- **Launchpad** comes from tokenInfo categories (`pump-fun`, `letsbonk`, `bags`), read at the pool's first
-  prediction job and stored once; `other` if launchpad details exist without a known category; all zeros if
-  there is no signal.
+- **Launchpad signals** are read from tokenInfo at the pool's first prediction job and stored once. They are
+  literal API fields, not launchpad identities: tokenInfo exposes no letsbonk or bags category, and some bags
+  tokens carry `pump-fun` (measured 2 Dec 2026).
 
 ## 5. Models and baselines
 
