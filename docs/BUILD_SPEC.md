@@ -373,9 +373,9 @@ Base: `https://pro-api.coingecko.com/api/v3`. Network id: `solana`. All are avai
 | `pool` | `GET /onchain/networks/solana/pools/{addr}?include=base_token,quote_token,dex&include_volume_breakdown=true` | single pool detail | 60 s |
 | `tokenInfo` | `GET /onchain/networks/solana/tokens/{mint}/info` | `developer_address`, `developer_holding_percentage`, `launchpad_details`, `gt_score`, `gt_score_details`, mint/freeze authority, holder distribution | 10 min |
 | `tokenTopPools` | `GET /onchain/networks/solana/tokens/{mint}/pools` | map a mint → its top pool (UI entry by mint) | 5 min |
-| `poolTradesRange` | `GET /onchain/networks/solana/pools/{addr}/trades/range?from&to&include_anomalous=true&per_page&cursor` | point-in-time features (≤30-day window, cursor pages, 300/page) | immutable once `to` < now−5 min |
+| `poolTradesRange` | `GET /onchain/networks/solana/pools/{addr}/trades/range?from&to&include_anomalous=true&per_page=300&cursor` | point-in-time features. `from`/`to` MUST be unix seconds (or `YYYY-MM-DD`); ISO timestamps with a time part return HTTP 400. Window ≤ 30 d (31 d → 400). Newest first; `meta.next_cursor`. Expect 10–30+ pages per 72 h on pump-style pools; fetch incrementally between decision points (ADR 001) | immutable once `to` < now−5 min |
 | `poolTrades` | `GET /onchain/networks/solana/pools/{addr}/trades?trading_period=1d` | live recent trades for on-demand reports | 30 s |
-| `poolOhlcv` | `GET /onchain/networks/solana/pools/{addr}/ohlcv/{minute\|hour}?aggregate&before_timestamp&limit=1000&currency=usd&include_empty_intervals=true` | price paths, labels, death time; with `currency=token` it derives the quote-leg price | immutable for closed candles |
+| `poolOhlcv` | `GET /onchain/networks/solana/pools/{addr}/ohlcv/{minute\|hour}?aggregate&before_timestamp&limit=1000&currency=usd&include_empty_intervals=true` | price paths, labels, death time; with `currency=token` it derives the quote-leg price `include_empty_intervals=true` fills gaps only between the first and last traded hour; there are no candles after the last trade, so the resolver forward-fills the last close to window end (ADR 001) | immutable for closed candles |
 | `liquidityEvents` | `GET /onchain/networks/solana/pools/{addr}/liquidity_events?kind&cursor&per_page` | LP add/remove (PumpSwap & Meteora DAMM v2 only, from May 2026) | 5 min |
 | `topHolders` | `GET /onchain/networks/solana/tokens/{mint}/top_holders?include_pnl_details=true` | forward snapshots only (holder cost basis, concentration) | 10 min |
 | `holdersChart` | `GET /onchain/networks/solana/tokens/{mint}/holders_chart?days=7` | forward snapshots + UI context | 10 min |
@@ -383,7 +383,7 @@ Base: `https://pro-api.coingecko.com/api/v3`. Network id: `solana`. All are avai
 | `walletTrades` | `GET /onchain/networks/solana/wallets/{address}/trades` | wallet view ("your entry vs now") — optional | 5 min |
 | `simplePriceSol` | `GET /simple/price?ids=solana&vs_currencies=usd` | USD↔SOL for sizing → lamports | 30 s |
 | `onchainTokenPrice` | `GET /onchain/simple/networks/solana/token_price/{≤100 mints}?include_inactive_source=true` | batch current prices (resolver) | 60 s |
-| `dexesList` | `GET /onchain/networks/solana/dexes` | day-1: exact DEX ids (`pumpswap`? `pump-swap`? `meteora-damm-v2`?) **[VERIFY]** | 1 day |
+| `dexesList` | `GET /onchain/networks/solana/dexes` | exact DEX ids, verified in ADR 001: `pumpswap`, `meteora-damm-v2` | 1 day |
 
 Not used in v1 (keep out of scope unless time remains): derivatives, treasuries, RWA endpoints, `/insights`, WebSocket.
 
@@ -397,8 +397,8 @@ Not used in v1 (keep out of scope unless time remains): derivatives, treasuries,
 | Use | Budget | Notes |
 |---|---|---|
 | Day-1 probes | 2k | §6.7 |
-| Backfill (~5k pools × ~8 calls) | 45k | `poolsMulti` batches 50; trades/range 1–3 pages; OHLCV 1–2; tokenInfo 1; liquidityEvents 1 |
-| Forward collector (13 days) | 40k | ~3k/day |
+| Backfill | 0 | not used in v1 (ADR 001, Plan B): survivor-only after ~7 d and ~25–40 credits/pool |
+| Forward collector (13 days) | 85k | ~6.5k/day; trades/range is 10–30 pages per pool per 72 h (ADR 001) |
 | Resolver | 10k | batch price checks + OHLCV at maturity |
 | On-demand UI (dev + demo + public) | 70k | cached 5 min; per-IP limits |
 | **Judging reserve (16–22 Dec)** | **120k** | must not be touched before 15 Dec |
@@ -494,7 +494,7 @@ backfill_progress(slice_key TEXT PK, status TEXT, pools INTEGER, updated_at INTE
 3. **Queue consumer** for a forward job:
    - a. `poolsMulti`, batched by 50 in a pre-step: price, reserve, volumes, locked liquidity → `snapshots`.
    - b. `tokenInfo` (first time per mint; cached): launchpad, developer, `gt_score` → `pools`, `snapshots`.
-   - c. `poolTradesRange(created_at, t0)` paged → feature computation (§7.3) → `features`.
+   - c. `poolTradesRange(last_fetched_ts, t0)` paged (unix seconds); store trades in R2/D1 and reuse them for later decision points of the same pool → feature computation (§7.3) → `features`.
    - d. `liquidityEvents` (supported DEXes only) → features.
    - e. **Scope check** (§7.1). Out of scope → `decision_points.status='skipped'` with reason.
    - f. **Predict** with the active model (`MODEL_HASH`) → row in `predictions` with `batch_id = current cycle id` (e.g. `c-2026-12-03T10:15Z`).
@@ -507,14 +507,15 @@ backfill_progress(slice_key TEXT PK, status TEXT, pools INTEGER, updated_at INTE
 
 #### B) Resolver (cron hourly)
 - Select predictions whose `block_time + 7d ≤ now` and that have no outcome yet.
-- For each: `poolOhlcv` hour candles over `[block_time, block_time+7d]` with `include_empty_intervals=true`, plus reserve reconstruction (§7.4) or the observed reserve (`poolsMulti`) at maturity. Compute the label (§7.2).
+- For each: `poolOhlcv` hour candles over `[block_time, block_time+7d]` with `include_empty_intervals=true`, plus the observed reserve (`poolsMulti`) at maturity (check on 10 Dec whether `poolsMulti` still returns pools that megafilter has dropped; if not, label by OHLCV + trades only). Compute the label (§7.2).
 - Write `outcomes`. Seal the hour's outcomes into a **resolve batch** (Merkle root of outcome records). Commit a Memo that includes the batch Brier score.
 - Recompute `metrics_snapshots` (§7.7).
 
 #### C) Backfill (Workflow `BackfillWorkflow`, triggered by `POST /admin/backfill`)
+**Status: suspended (ADR 001). Megafilter drops drained pools after ~7 d, so backfilled windows are survivor-only; cost per pool is ~25–40 credits.**
 - **Input:** date range (e.g. pools created 1 Sep → 20 Nov 2026), DEX list, slice size (6 h).
 - **Steps (each a durable `step.do` with retries):**
-  1. For each time slice: `megafilterPools` with `pool_created_hour_min/max` (relative to now) and sort by creation. Paginate until empty. **[VERIFY: are dead pools / zero-reserve pools returned? Is there a page cap?]**
+  1. For each time slice: `megafilterPools` with `pool_created_hour_min/max` (relative to now) and sort by creation. Paginate until empty. Verified (ADR 001): no page cap (an empty page marks the end); dead pools are listed only while < ~7 d old.
   2. Insert pools (`source='backfill'`) and enqueue `PoolJob { mode:'backfill' }`.
   3. **Consumer (backfill mode):**
      - `tokenInfo`;
@@ -550,7 +551,7 @@ The **data-scout** agent runs this with the real key and writes `docs/decisions/
 7. `liquidityEvents` coverage on PumpSwap pools (expected empty or minor for burned-LP pools).
 8. Credits per backfilled pool (measured).
 
-**Plan B** (if dead pools can't be enumerated historically):
+**Plan B** — **ACTIVE since ADR 001 (2 Dec 2026)**:
 - train on forward data only, using shorter horizons that resolve in time: **24 h** and **72 h** heads plus the 7-day head as it matures;
 - relabel the product "P(death within 72h / 7d)";
 - the committed-forecast track record becomes the centrepiece.
@@ -562,18 +563,18 @@ The **data-scout** agent runs this with the real key and writes `docs/decisions/
 
 ### 7.1 Population (scope v1)
 A prediction is in scope when **all** of these hold at t0:
-- network `solana`; DEX ∈ {PumpSwap, Meteora DAMM v2} (exact ids from M1);
+- network `solana`; DEX ∈ {PumpSwap `pumpswap`, Meteora DAMM v2 `meteora-damm-v2`} (ADR 001);
 - base token is the long-tail token; quote token ∈ {wSOL, USDC, tokenized stock (megafilter preset `rwa_stock`)};
 - pool age at t0 ∈ [1 h, 7 d];
 - activity: ≥ 20 trades in the 6 h before t0 (tunable after M1);
-- reserve at t0 ≥ $10,000 (observed for forward, reconstructed for backfill; tunable after M1);
+- reserve at t0 ≥ $25,000 (observed `reserve_in_usd`; ADR 001);
 - not a major (exclude base mints on a denylist: SOL, USDC, USDT, JUP, BONK, WIF, etc. — keep the list in `core/scope.ts`).
 
 Out-of-scope tokens get an honest UI state: "Outside model scope: {reason}". No number is shown for them.
 
 ### 7.2 Label protocol v1 (`label_version = "L1"`) — pre-registered
 Window: `[s, s + 7d]`, where `s = block_time of the commit` for forward predictions and `s = t0` for backfill rows.
-`price_s` = last trade price at or before `s`; `reserve_s` = reserve at `s`.
+`price_s` = last trade price at or before `s`; `reserve_s` = observed reserve at `s`.
 
 **Soft death = any of:**
 1. **Price collapse:** the close of the last hour candle in the window ≤ 0.10 × `price_s`.
@@ -606,7 +607,7 @@ All computed in **`packages/core/src/features.ts`**, the single source of truth 
 | | `launchpad_*` | one-hot top launchpads (pump.fun, letsbonk, bags, other) — static at creation |
 | | `hour_utc_sin/cos`, `is_weekend` | time of t0 |
 | Liquidity | `reserve_t0_log` | log10 reserve USD at t0 |
-| | `reserve_growth` | reserve_t0 / reserve at creation |
+| | `reserve_growth` | reserve_t0 / first observed reserve (forward: the 1 h snapshot) |
 | | `lp_removed_usd_frac` | sum of `remove` liquidity events before t0 / peak reserve |
 | | `lp_events_n` | count of liquidity events before t0 |
 | Flow | `vol_first_1h_log`, `vol_last_1h_log`, `vol_last_6h_log` | USD volume |
@@ -631,15 +632,7 @@ Rules:
 - Feature vectors are serialized as canonical JSON (JCS, §9.1) and hashed into prediction records.
 
 ### 7.4 Reserve reconstruction (backfill)
-CoinGecko has no reserve time series. For constant-product pools:
-- `k = x·y` from the first known state:
-  - the initial deposit from the first `add` liquidity event, if available;
-  - otherwise the observed state at graduation for PumpSwap (fixed graduation amounts **[VERIFY]**).
-- At any time, from the quote-per-base price `p`: `y = sqrt(k·p)` (quote reserve), `x = sqrt(k/p)`.
-- Adjust `k` piecewise at each liquidity event (add/remove amounts from `liquidityEvents`).
-- `reserve_usd(t) ≈ 2 · y(t) · quote_usd(t)`.
-- Fees accrue to k slowly; ignore them in v1 and measure the error in M1 against observed reserves.
-- DAMM v2 pools with concentrated ranges: if M1 shows error > 25%, use only the price & inactivity conditions for those pools and flag `reserve_reconstructed=false`.
+Not used in v1. ADR 001 measured a median abs error of 83% for a trade-flow reconstruction on 25 live PumpSwap pools, and PumpSwap has no initial `add` liquidity event, so the constant-product method has no starting `k`. Reserves are observed forward only; `reserve_reconstructed` is always false.
 
 ### 7.5 Training (`ml/`, Python, offline)
 - **Data:** `datasets/F1/L1/*.jsonl.gz` from R2. Download with `wrangler r2 object get` or the S3 API with R2 credentials kept in local `.env` only.
@@ -1177,7 +1170,7 @@ description: How Rug Actuary talks to the CoinGecko Pro API — the only client,
 - Every call: Zod params → cache → CoinGeckoGate.acquire → fetch (x-cg-pro-api-key) → gate.record → raw gzip to R2 `raw/…` → Zod parse → `{ data, meta }`.
 - Never retry 400/401/403/404. 429/5xx: backoff 0.5/1/2/4 s, honour Retry-After. In queue consumers use msg.retry({delaySeconds}) instead of sleeping.
 - Budgets (credits): hard cap 400k; judging reserve 120k untouchable before 15 Dec; daily soft cap 30k. Check `/status` before large jobs; estimate cost first and write it in the PR description.
-- Endpoint contracts and TTLs: BUILD_SPEC §6.2. Network id `solana`. DEX ids from ADR 001. `trades/range`: from/to required, window ≤ 30 days, cursor paging, 300/page. OHLCV: ≤1000 candles, ≤6-month span, `include_empty_intervals=true` for labels. `liquidity_events`: Solana PumpSwap + Meteora DAMM v2 only, from May 2026. Megafilter: 20/page, sort `pool_created_at_desc`, `pool_created_hour_min/max`, `quote_token_preset=rwa_stock`.
+- Endpoint contracts and TTLs: BUILD_SPEC §6.2. Network id `solana`. DEX ids from ADR 001. `trades/range`: from/to required (unix seconds), window ≤ 30 days, cursor paging, 300/page. OHLCV: ≤1000 candles, ≤6-month span, `include_empty_intervals=true` for labels. `liquidity_events`: Solana PumpSwap + Meteora DAMM v2 only, from May 2026. Megafilter: 20/page, sort `pool_created_at_desc`, `pool_created_hour_min/max`, `quote_token_preset=rwa_stock`.
 - When unsure about a field or behaviour: ask the data-scout agent or query coingecko-docs MCP; record findings in an ADR.
 - Modes: `fixtures` reads `fixtures/` only; `replay` reads R2 only; `live` calls the API.
 - Attribution in UI: "Data provided by CoinGecko" (logo → https://www.coingecko.com/en/api); onchain: "On-chain data provided by GeckoTerminal". Our numbers: "Rug Actuary estimate".

@@ -1,4 +1,4 @@
 {
   "extends": "../../packages/config/tsconfig/lib.json",
-  "include": ["src", "scripts"]
+  "include": ["src"]
 }

@@ -17,7 +17,8 @@
       "!!ml",
       "!!.agents",
       "!!**/migrations/meta",
-      "!!docs"
+      "!!docs",
+      "!!tools/probe/scripts"
     ]
   },
   "formatter": {
