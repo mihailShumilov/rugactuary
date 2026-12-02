@@ -506,9 +506,9 @@ backfill_progress(slice_key TEXT PK, status TEXT, pools INTEGER, updated_at INTE
    - **The label window starts at the commit's `block_time`, not at t0** (§7.2). That removes any doubt about forecasts written after the fact.
 
 #### B) Resolver (cron hourly)
-- Reserve at window end: the collector takes a `poolsMulti` observation at `e = floor_to_hour(block_time + H)` for every committed record (valid only within `[e, e+2h]`, plus a re-check at `e + 24h` for pools missing from the response; protocol P1 §3). The hourly resolver uses OHLCV only.
+- Reserve at window end: the collector takes a `poolsMulti` observation at `e = floor_to_hour(block_time + H)` for every committed record (valid only within `[e, e+2h]`, plus a re-check in `[e+24h, e+26h]` for pools missing from the response; protocol P1 §3). The hourly resolver uses OHLCV only.
 - Select predictions (per head H ∈ {24h, 72h, 7d}) whose `e ≤ now` and that have no outcome yet.
-- For each: `poolOhlcv` hour candles over `[block_time, block_time+7d]` with `include_empty_intervals=true`, plus the observed reserve (`poolsMulti`) at maturity (check on 10 Dec whether `poolsMulti` still returns pools that megafilter has dropped; if not, label by OHLCV + trades only). Compute the label (§7.2).
+- For each: `poolOhlcv` (`timeframe=hour, aggregate=1, currency=usd, token=base, include_empty_intervals=true, before_timestamp=e`), first attempt at ≥ e+1h, retries at e+6h and e+24h; forward-fill the last close to e−1h with volume 0; plus the `poolsMulti` observations at e and e+24h. Compute the label exactly as protocol P1 §3; nothing in this rule changes after data is inspected.
 - Write `outcomes`. Seal the hour's outcomes into a **resolve batch** (Merkle root of outcome records). Commit a Memo that includes the batch Brier score.
 - Recompute `metrics_snapshots` (§7.7).
 
@@ -574,18 +574,7 @@ A prediction is in scope when **all** of these hold at t0:
 Out-of-scope tokens get an honest UI state: "Outside model scope: {reason}". No number is shown for them.
 
 ### 7.2 Label protocol v1 (`label_version = "L1"`) — pre-registered
-Window: `[s, s + 7d]`, where `s = block_time of the commit` for forward predictions and `s = t0` for backfill rows.
-`price_s` = last trade price at or before `s`; `reserve_s` = observed reserve at `s`.
-
-**Soft death = any of:**
-1. **Price collapse:** the close of the last hour candle in the window ≤ 0.10 × `price_s`.
-2. **Liquidity collapse:** reserve at window end ≤ max($2,000; 0.15 × `reserve_s`).
-3. **Inactivity:** zero trades in the final 48 h of the window.
-
-- `death_time` = the earliest time from which condition 1 or 2 holds continuously to window end, or the start of the 48 h inactivity stretch.
-- `death_reason` = which condition fired first.
-- `loss_frac` = `1 − end_price_ratio`, clipped to [0, 1]. Used for LGD (loss given death) and the expected loss of survivors.
-- Missing price in a quote endpoint is **not** death by itself. Death is decided only by OHLCV candles and reserve.
+L1 is defined only in `docs/protocol.md` §3 (window `[s, e]`, `e = floor_to_hour(s+H)`, per head; price/liquidity/inactivity < $100 over I(H); missing-data order). This section is informative; the protocol wins on any conflict.
 
 `docs/protocol.md` contains:
 - this label;
@@ -637,20 +626,18 @@ Not used in v1. ADR 001 measured a median abs error of 83% for a trade-flow reco
 
 ### 7.5 Training (`ml/`, Python, offline)
 - **Data:** `datasets/F1/L1/*.jsonl.gz` from R2. Download with `wrangler r2 object get` or the S3 API with R2 credentials kept in local `.env` only.
-- **Split:** time-based by `t0`.
-  - Train on rows with `t0 < T_cut − 7d`; validate on `[T_cut, T_end]`. The **7-day purge** prevents label overlap.
-  - Plus a grouped split by `pool_address`, so no pool appears in both sets.
+- **Split:** protocol P1 §6 (folds by `pool_created_at` with T_a < T_cut ≤ T_end; train rows `e ≤ T_a`, calibration rows `e ≤ T_cut`, validation pools created ≥ T_cut).
 - **Models:**
-  1. **Baseline A:** base rate per (DEX × offset_bucket).
+  1. **Baseline A:** base rate per (head × DEX × offset_bucket), fallbacks per P1 §6.
   2. **Baseline B:** logistic regression (standardized features, L2), isotonic-calibrated.
   3. **Main:** LightGBM binary, monotone constraints where sensible (e.g. `dev_sold_frac` ↑ → risk ↑), early stopping on a pool-grouped, time-ordered inner hold-out from the training fold only (never the validation fold; protocol P1 §5), ≤ 400 trees, ≤ 31 leaves, then **isotonic calibration** on a held-out calibration fold.
-- **Forward-only baseline C:** GT Score observed at t0 → isotonic map to probability, fitted on the earliest resolved forward week. Report it once enough rows resolve.
+- **Forward-only baseline C:** GT Score observed at t0 → isotonic map to probability, fitted on records with s in the first 7 days after the first commit. Report it once enough rows resolve.
 - **Outputs:**
   - `model.json` (§7.6);
   - `golden.json` — 200 feature vectors with expected raw and calibrated outputs;
   - `report.json` with metrics, reliability bins and bootstrap CIs;
   - `model-card.md`.
-- **Freeze rule:** the model used for forward commits from 3 Dec is `M0` (logistic baseline B if LightGBM isn't ready). Upgrades go to `M1`, `M2`… Each is a new `MODEL_HASH`, announced in the next commit Memo. The track record is reported **per model hash**.
+- **Freeze rule:** M0 = frozen baseline A (protocol P1 §5). Upgrades go to `M1`, `M2`… Each is a new `MODEL_HASH`, announced in the next commit Memo. The track record is reported **per model hash**.
 
 ### 7.6 Model artifact format and TS inference
 `model.json`:
@@ -679,9 +666,9 @@ Not used in v1. ADR 001 measured a median abs error of 83% for a trade-flow reco
 - **Metrics:** Brier score, log loss, ROC-AUC, **ECE** (10 equal-mass bins), reliability diagram with 95% bootstrap CIs (1,000 resamples, grouped by pool).
 - **Comparisons:** vs Baseline A (base rate), B (logistic), C (GT Score → probability, forward only).
 - **Reported separately:**
-  - backfill out-of-sample validation;
+  - out-of-sample validation on resolved forward rows;
   - forward committed batches (the real track record), per model hash.
-- **Honesty rule:** if the main model does not beat baselines, the UI and README say so, and we ship the best-calibrated model. Never hide a worse result.
+- **Honesty rule:** if the main model does not beat baseline A in the confirmatory test (P1 §7), the UI and README say so, and we ship the best-calibrated model. Never hide a worse result.
 
 ### 7.8 Sizing math (`packages/core/src/sizing.ts`)
 Given:
@@ -736,11 +723,11 @@ No TreeSHAP in TS for v1. Instead:
  "lgd":0.940000,"el_frac":0.712000,"price_t0":0.000123,"reserve_t0":31450.12}
 ```
 - One record per head (`h` ∈ {24, 72, 168}); prediction id `${batch}:${pool}:${h}`; `p_death` clipped to [0.001, 0.999] (protocol P1 §2). Outcome records and resolve batches carry `h` too.
-- **Outcome record:** `{ "v":1, "kind":"outcome", "prediction_id", "died", "death_time", "death_reason", "end_price_ratio", "end_reserve_usd" }`.
+- **Outcome record:** `{ "v":1, "kind":"outcome", "prediction_id", "h", "status":"dead|alive|unresolvable", "reason", "died", "death_time", "death_reason", "end_price", "end_price_ratio", "end_reserve_usd", "tail_volume_usd", "reserve_observed_at" }`.
 - **Merkle tree:**
   - leaf = `sha256(0x00 ‖ jcs_bytes)`; node = `sha256(0x01 ‖ left ‖ right)`;
-  - leaves are ordered by `pool` ascending (outcomes by `prediction_id`); an odd count duplicates the last node.
-  - Inclusion proofs are served at `/api/batches/:id/proof/:pool`.
+  - leaves are ordered by prediction id `${batch}:${pool}:${h}` ascending (byte order of UTF-8; outcomes by `prediction_id`); an odd count duplicates the last node.
+  - Inclusion proofs are served at `/api/batches/:id/proof/:pool/:h`.
 
 ### 9.2 Memo formats (UTF-8, ≤ 500 bytes)
 ```
@@ -761,8 +748,8 @@ RA1|model|<model_hash>|<prev_model_hash_12>
 
 ### 9.4 Verifier (`tools/verifier`)
 ```
-pnpm verify batch <batch_id>      # fetch JSONL + tx, recompute root, check memo, check block_time ≤ every record's window start
-pnpm verify proof <batch_id> <pool>
+pnpm verify batch <batch_id>      # fetch JSONL + tx, recompute root, check memo, check `t0 ≤ block_time ≤ t0 + 3600` for every record
+pnpm verify proof <batch_id> <pool> <h>
 pnpm verify outcomes <resolve_batch_id>   # recompute outcomes root + Brier
 pnpm verify all --since 2026-12-03
 ```
@@ -860,7 +847,8 @@ Output is human-readable and also JSON (`--json`). The README shows a one-liner 
   - Hero probability as an integer %. Tables use 1 decimal. Never show more precision than calibration supports.
   - USD: `$1,234`, and `$12.3k` above 10k.
   - Addresses: `Ab12…xY9z` with copy button and Solscan link.
-  - Always show the horizon as an end state: "dead at day 7" / "still dead after 7 days" (label L1 is the state at the window end, not "ever dead within 7 days"; protocol P1 §1).
+  - Always show the horizon as an end state: "dead at hour 72" / "dead at day 7" (label L1 is the state at the window end, not "ever dead within 7 days"; protocol P1 §1).
+  - Every 7-day number carries: "Not yet validated out of sample; the 7-day head is checked only by the committed track record (protocol P1 §1)."
   - Our numbers carry the "Rug Actuary estimate" label. A persistent footer says "Not financial advice."
   - Plain language for newcomers; the technical detail lives in the Data X-ray and `/method`.
 - **Data X-ray:**

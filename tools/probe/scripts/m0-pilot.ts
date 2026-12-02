@@ -8,7 +8,8 @@
  * Declared pilot deviations from P1: price_ref = megafilter base_token_price_usd at capture (CoinGecko's latest
  * price, not "last non-anomalous trade"); quote ∈ {wSOL, USDC} only (no tokenized-stock pools); a pool absent
  * from a successful poolsMulti response at e counts as delisted (no e + 24 h re-check); rows are unique per
- * (pool, offset bucket), keeping the first wave that saw the pool in that bucket.
+ * (pool, offset bucket), keeping the first wave that saw the pool in that bucket; one OHLCV attempt at labelling
+ * time (at or after e + 1 h); ages 0.75–1.5 h include rows younger than 1 h; no majors denylist.
  * Output: docs/decisions/data/m0-pilot-*.json (derived fields only, no raw API bodies).
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -172,8 +173,9 @@ async function label(h: number): Promise<void> {
   const labels: Json[] = [];
   for (const r of rows) {
     const e = floorHour(r.s + h * 3600);
-    if (Date.now() / 1000 < e) continue;
-    let candles: number[][] = [];
+    if (Date.now() / 1000 < e + 3600) continue; // P1 §3: no OHLCV attempt before e + 1 h
+    // One OHLCV attempt (declared pilot deviation). A failed or empty series is not decided yet: delisted wins first.
+    let series: number[][] | null = null;
     try {
       const { data } = await probe.call("poolOhlcv", {
         address: r.pool,
@@ -186,47 +188,37 @@ async function label(h: number): Promise<void> {
         limit: h + 2,
       });
       const attrs = ((data as Json).data as Json | undefined)?.attributes as Json | undefined;
-      candles = ((attrs?.ohlcv_list as number[][] | undefined) ?? []).map((c) => c.map(Number));
-    } catch {
-      labels.push({ pool: r.pool, dex: r.dex, offset_h: r.offset_h, status: "unresolvable", reason: "ohlcv" });
-      continue;
+      const candles = ((attrs?.ohlcv_list as number[][] | undefined) ?? []).map((c) => c.map(Number));
+      // No lower bound: there are no candles after the last trade (ADR 001 §5), so the last returned close,
+      // even from before s, is carried forward to e − 1 h with volume 0.
+      const used = candles.filter((c) => (c[0] ?? 0) + 3600 <= e).sort((x, y) => (x[0] ?? 0) - (y[0] ?? 0));
+      if (used.length > 0) {
+        const byTs = new Map(used.map((c) => [c[0] ?? 0, c]));
+        let last = used[0] as number[];
+        series = [];
+        for (let t = used[0]?.[0] ?? 0; t <= e - 3600; t += 3600) {
+          const c = byTs.get(t);
+          if (c) last = c;
+          series.push(c ?? [t, last[4] ?? 0, last[4] ?? 0, last[4] ?? 0, last[4] ?? 0, 0]);
+        }
+      }
+    } catch (err) {
+      console.error(`ohlcv ${r.pool}: ${(err as Error).message}`);
     }
-    const used = candles.filter((c) => (c[0] ?? 0) + 3600 <= e && (c[0] ?? 0) >= floorHour(r.s)).sort((a, b) => (a[0] ?? 0) - (b[0] ?? 0));
-    if (used.length === 0) {
-      labels.push({ pool: r.pool, dex: r.dex, offset_h: r.offset_h, status: "unresolvable", reason: "ohlcv_empty" });
-      continue;
-    }
-    // carry forward the last close to e - 1 h with volume 0
-    const byTs = new Map(used.map((c) => [c[0] ?? 0, c]));
-    let last = used[0] as number[];
-    const series: number[][] = [];
-    for (let t = used[0]?.[0] ?? 0; t <= e - 3600; t += 3600) {
-      const c = byTs.get(t);
-      if (c) last = c;
-      series.push(c ?? [t, last[4] ?? 0, last[4] ?? 0, last[4] ?? 0, last[4] ?? 0, 0]);
-    }
-    const priceEnd = series.at(-1)?.[4] ?? Number.NaN;
-    const tailVol = series.filter((c) => (c[0] ?? 0) >= e - I * 3600).reduce((s, c) => s + (c[5] ?? 0), 0);
-    const priceDead = priceEnd <= 0.1 * r.price_ref;
-    const inactive = tailVol < DUST_USD;
+    const priceEnd = series?.at(-1)?.[4] ?? Number.NaN;
+    const tailVol = series ? series.filter((c) => (c[0] ?? 0) >= e - I * 3600).reduce((s, c) => s + (c[5] ?? 0), 0) : Number.NaN;
     const o = end[rowId(r)];
+    const reserveOk = o?.present === true && o.reserve_usd !== null && Number.isFinite(o.reserve_usd);
     let status: string;
     let reason: string | null = null;
-    if (priceDead || inactive) {
-      status = "dead";
-      reason = priceDead ? "price" : "inactive";
-    } else if (o && !o.present) {
-      status = "dead";
-      reason = "delisted";
-    } else if (o?.present && o.reserve_usd !== null && o.reserve_usd <= Math.max(2000, 0.15 * r.reserve_ref)) {
-      status = "dead";
-      reason = "reserve";
-    } else if (!o) {
-      status = "unresolvable";
-      reason = "reserve";
-    } else {
-      status = "alive";
-    }
+    // P1 §3 decision order: price/inactivity → delisted → ohlcv unavailable → reserve unavailable → reserve.
+    if (series && priceEnd <= 0.1 * r.price_ref) [status, reason] = ["dead", "price"];
+    else if (series && tailVol < DUST_USD) [status, reason] = ["dead", "inactive"];
+    else if (o && !o.present) [status, reason] = ["dead", "delisted"];
+    else if (!series) [status, reason] = ["unresolvable", "ohlcv"];
+    else if (!reserveOk) [status, reason] = ["unresolvable", "reserve"];
+    else if ((o?.reserve_usd ?? 0) <= Math.max(2000, 0.15 * r.reserve_ref)) [status, reason] = ["dead", "reserve"];
+    else status = "alive";
     labels.push({ pool: r.pool, dex: r.dex, offset_h: r.offset_h, status, reason, end_price_ratio: priceEnd / r.price_ref, tail_volume_usd: tailVol });
   }
 

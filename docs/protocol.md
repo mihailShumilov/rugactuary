@@ -1,10 +1,10 @@
-# Rug Actuary — Evaluation Protocol P1 (DRAFT)
+# Rug Actuary — Evaluation Protocol P1
 
-> **Status: DRAFT — not yet committed.** After this file's sha256 is committed on Solana mainnet as the first
-> Memo (`RA1|protocol|<sha256>|<model_hash>`), it is immutable. Any change creates a new protocol version (P2)
-> with its own commit. Basis: ADR 001 (M1 data probe; Plan B, forward data only) and the model-critic review of
-> 2 Dec 2026, with the human's decisions: primary evaluation head 72 h; `delisted` counts as death in the
-> primary analysis; M0 built from a pilot cohort; inactivity threshold < $100 volume.
+> This file's sha256 is committed on Solana mainnet as the first Memo (`RA1|protocol|<sha256>|<model_hash>`);
+> it is immutable. Any change creates a new protocol version (P2) with its own commit. Basis: ADR 001 (M1 data
+> probe; Plan B, forward data only) and the internal methodology review of 2 Dec 2026, with these decisions:
+> primary evaluation head 72 h; `delisted` counts as death in the primary analysis; M0 built from a pilot cohort;
+> inactivity threshold < $100 volume.
 
 - Protocol version: **P1**
 - Label version: **L1**
@@ -32,10 +32,12 @@ A prediction is in scope when **all** of these hold at `t0`:
 2. The base token is the long-tail token. The quote token ∈ {wSOL, USDC, tokenized stock (megafilter preset
    `rwa_stock`)}.
 3. Pool age at `t0` ∈ [1 h, 7 d].
-4. Activity: ≥ 20 trades in the 6 h before `t0`.
+4. Activity: ≥ 20 trades (anomalous included) with `block_timestamp` in `(t0 − 6 h, t0]`, counted from
+   `trades/range`.
 5. Reserve at `t0` ≥ $25,000, observed (`reserve_in_usd`). Reserves are never reconstructed (ADR 001).
 6. The base mint is not on the majors denylist (SOL, USDC, USDT, JUP, BONK, WIF, …), kept in
    `packages/core/src/scope.ts`.
+7. `price_t0` (§3) exists, i.e. at least one trade with `is_anomalous = false` before `t0`.
 
 Out-of-scope tokens get no probability. The reason is shown instead.
 
@@ -45,12 +47,14 @@ Out-of-scope tokens get no probability. The reason is shown instead.
 **Prediction time.** `t0` is the unix-second timestamp of the `pools/multi` snapshot taken for the decision
 point (not the scheduled due time). Trades are fetched with `to = t0`. The scheduled points are
 `due_at = pool_created_at + {1 h, 6 h, 24 h, 72 h}`. A point with `t0 − due_at > 30 min` is recorded as
-`skipped: late` and never committed.
+`skipped: late` and never committed. The commit transaction must confirm with `s − t0 ≤ 3600` s. A record
+that cannot be committed in time is recorded as `skipped: commit_late`, is counted in §8, and is never
+committed.
 
 **Prediction records.** For every in-scope decision point, one record is committed per head H ∈ {24 h, 72 h,
 7 d}, with field `h`, the same `t0`, `features_sha256`, `price_t0` and `reserve_t0`. Each record also carries:
 
-- `p`: the main model's calibrated probability, clipped to [0.001, 0.999];
+- `p_death`: the main model's calibrated probability, clipped to [0.001, 0.999];
 - `p_a` and `p_b`: the probabilities of the frozen baseline A and B versions that accompany the model hash
   (null if no frozen version exists for that head);
 - `gt_score_t0`: GT Score fetched fresh at t0 (null if absent).
@@ -87,17 +91,21 @@ the last close carried forward, with volume 0 (ADR 001 §5).
 3. **Inactivity:** the summed USD volume of the candles `c ∈ [e − I(H), e − 1 h]` is < $100, where
    I = 12 h for H = 24 h, 24 h for 72 h, and 48 h for 7 d.
 
-**Missing data (decided in this order):**
+**Decision order.** Each row gets exactly one outcome:
 
-1. **OHLCV.** If no valid OHLCV series is obtained after 3 attempts spread over 24 h after `e` (HTTP error,
-   or an empty series for a pool that traded before `t0`), the row is `unresolvable: ohlcv`.
-2. **Conditions 1 or 3 hold.** The row is dead, whatever the reserve.
-3. **Pool missing from `pools/multi`.** Otherwise, if a successful `pools/multi` response at `e` and again at
-   `e + 24 h` does not contain the pool, the row is dead with `death_reason = delisted` (primary analysis).
-   ADR 001 §3 shows that pools dropped from the index are almost entirely those with reserve < $1. A
-   sensitivity analysis with `delisted` counted as alive is always reported next to it.
-4. **No observation at all.** Otherwise, if there is no `reserve_end` observation in `[e, e + 2 h]`
-   (collector outage), the row is `unresolvable: reserve`.
+1. **Price or inactivity.** If a valid OHLCV series is obtained and condition 1 or 3 holds, the row is dead,
+   whatever the reserve.
+2. **Delisted.** Otherwise, if a successful `pools/multi` response in `[e, e + 2 h]` and a second successful
+   response in `[e + 24 h, e + 26 h]` both omit the pool, the row is dead with `death_reason = delisted`
+   (primary analysis). ADR 001 §3 shows that pools dropped from the megafilter index are almost entirely those
+   with reserve < $1. A sensitivity analysis with `delisted` counted as alive is always reported next to it.
+3. **OHLCV unavailable.** Otherwise, if no valid OHLCV series is obtained in 3 attempts at about `e + 1 h`,
+   `e + 6 h` and `e + 24 h` (HTTP error, or an empty series for a pool that traded before `t0`), the row is
+   `unresolvable: ohlcv`. The first valid series is used and stored. No attempt is made before `e + 1 h`.
+4. **Reserve unavailable.** Otherwise, if no successful `pools/multi` response in `[e, e + 2 h]` contains the
+   pool with a numeric `reserve_in_usd` (collector outage, a failed re-check, or a pool omitted at `e` but
+   present at the re-check), the row is `unresolvable: reserve`.
+5. **Reserve.** Otherwise the row is dead (`reserve`) if condition 2 holds, and alive if not.
 
 Unresolvable rows are excluded from point metrics and handled as in §8. A missing price in a quote endpoint is
 never death by itself.
@@ -108,7 +116,7 @@ never death by itself.
   - price: the earliest candle end `c + 1 h` in `(s, e]` from which every later used close is
     ≤ 0.10 × `price_ref`;
   - reserve and delisted: `e`;
-  - inactive: the start of the trailing run of zero-volume candles before `e`, but not earlier than `s`.
+  - inactive: `e − I(H)`, but not earlier than `s`.
 - `death_reason`: the condition with the earliest `death_time`; ties are broken in the order price, reserve,
   delisted, inactive.
 - `end_price_ratio` = `price_end / price_ref`; `loss_frac` = `1 − end_price_ratio`, clipped to [0, 1].
@@ -190,17 +198,24 @@ the model is scored on exactly those records too.
 **Cold start (M0).** M0 is baseline A, frozen and hashed before the protocol commit, with one rate table per
 head.
 
-- **24 h head:** rates estimated on a pilot cohort: pools captured in waves from 2 Dec 2026 19:16 UTC to
-  3 Dec 2026 14:00 UTC at ages of about 1 h, 6 h, 24 h and 72 h, with `reserve_in_usd`, price and 6 h trade
-  counts observed at capture. The §2 scope (quotes wSOL/USDC only) and the L1 label for H = 24 h apply, with
-  `s` = capture time. Declared pilot deviations: `price_ref` is CoinGecko's latest base-token USD price at
-  capture; a pool absent from `pools/multi` at `e` counts as delisted without the `e + 24 h` re-check. Pilot
-  rows are not committed forecasts and never enter the track record. Script:
+- **24 h head:** rates estimated on the pilot rows whose 24 h label had resolved when M0 was frozen. The pilot
+  captured pools in waves from 2 Dec 2026 19:16 UTC until 3 Dec 2026 14:00 UTC at the latest. M0's model card
+  (covered by its hash) lists the last wave used and the numbers of rows, distinct pools and deaths per cell.
+  Cells with fewer than 30 rows fall back as in §6. The §2 scope (quotes wSOL/USDC only) and the L1 label for
+  H = 24 h apply, with `s` = capture time. Declared pilot deviations: `price_ref` is CoinGecko's latest
+  base-token USD price at capture (megafilter `base_token_price_usd`); a pool absent from `pools/multi` in
+  `[e, e + 2 h]` counts as delisted without the `e + 24 h` re-check; one OHLCV attempt at labelling time, at or
+  after `e + 1 h`; pools are captured at ages in the windows 0.75–1.5, 5–7.5, 22–27 and 68–78 h (so some rows
+  are younger than 1 h); the majors denylist is not applied; rows are unique per (pool, offset bucket),
+  keeping the first wave. Pilot rows are not committed forecasts and never enter the track record. Script:
   `tools/probe/scripts/m0-pilot.ts`; data: `docs/decisions/data/m0-pilot-*.json`.
 - **72 h head:** rates from pools listed by megafilter whose decision point satisfies `t0 + 72 h ≤` estimation
   time, with pool age ≤ 6 d at estimation. Two deviations from P1 are declared: (i) no reserve scope filter,
   because the reserve at t0 is not observable; (ii) the label uses conditions 1 and 3 only. The current
-  reserve, or any field observed after t0, is never used to select or label these rows.
+  reserve, or any field observed after t0, is never used to select or label these rows. For these rows
+  `s = t0 = pool_created_at + offset`. `price_ref` is the price of the last non-anomalous trade at or before `t0`
+  from `trades/range`. The activity rule (§2 item 4) is applied from those trades. `e = floor_to_hour(t0 + 72 h)`.
+  Script and data paths are listed in M0's model card.
 - **7-day head:** M0 publishes the 72 h head's rate as a placeholder. It is not an estimate of the 7-day rate
   and is expected (not guaranteed) to be too low.
 - **Replacements:** when L1-exact 72 h and 7-day rows resolve, M0 may be replaced by a new model hash (§8).
@@ -215,6 +230,9 @@ head.
   - **train:** pools created before T_a, using only rows with window end `e ≤ T_a`;
   - **calibration:** pools created in [T_a, T_cut), using only rows with `e ≤ T_cut`;
   - **validation:** pools created at or after T_cut, all rows with `e ≤ T_end`.
+- T_a, T_cut and T_end are stored in `model.json` (so they are covered by `model_hash`), and the hash is
+  committed in an `RA1|model` memo before its validation fold is scored. Every model hash scored on a validation
+  fold is listed in the report (§8, §9), whether or not it was used for forecasts.
 - Therefore no pool is in more than one fold, and every label window in train or calibration closes before any
   validation pool exists. The calibration fold is about 20% of the pools before T_cut.
 - Hyper-parameters, monotone constraints and feature choices are fixed using the train fold only (inner
@@ -230,7 +248,7 @@ head.
 (§3), one row per record, each row weighted equally. Per-offset-bucket and per-DEX breakdowns are descriptive
 only.
 
-**Metrics** (computed on the committed, clipped probability `p`):
+**Metrics** (computed on the committed, clipped probability `p_death`, written p below):
 
 - Brier score = mean (p − y)² (primary);
 - log loss with p clipped to [1e-6, 1 − 1e-6];
@@ -246,13 +264,17 @@ resamples UTC commit days is also reported.
 
 **Minimum sample.** A metric for a (head, model hash) cell is published as a result only if it has ≥ 200
 resolved rows from ≥ 100 distinct pools with ≥ 20 deaths and ≥ 20 survivals. Below that, n and the event count
-are shown with the label "insufficient sample", and no comparison claim is made.
+are shown with the label "insufficient sample", and no comparison claim is made. The same thresholds apply
+to every pooled cell, including the confirmatory test.
 
-**Confirmatory test (the only one).** Head 72 h, forward committed track record (§8.2), all records committed
-under the main model's hashes (every non-M0 hash), pooled across those hashes:
-ΔBrier = Brier(model) − Brier(baseline A) on the same rows. "Beats baseline A" means the upper bound of the
-paired 95% CI of ΔBrier is < 0. Everything else (other heads, baselines B and C, AUC, ECE, the out-of-sample
-validation) is descriptive and is reported without significance language.
+**Confirmatory test (the only one).** It is run once, at 2026-12-15 00:00 UTC (analysis time). Rows: head 72 h
+records on the forward committed track record (§8.2), committed under any non-M0 model hash, whose outcome is
+resolved at the analysis time, pooled across those hashes. ΔBrier = Brier(model) − Brier(baseline A, the
+committed `p_a`) on the same rows. "Beats baseline A" means the upper bound of the paired 95% CI of ΔBrier is
+< 0. If the pooled rows do not meet the minimum sample (above), the result is "not evaluable" and no claim is
+made either way. Numbers shown before the analysis time are interim and descriptive and never support a "beats
+baseline A" claim. Everything else (other heads, baselines B and C, AUC, ECE, the out-of-sample validation) is
+descriptive and is reported without significance language.
 
 **"Best-calibrated model"** (§9) means the model with the lowest Brier score on the out-of-sample validation
 fold of the 72 h head; ties go to the simpler model (A < B < Main).
@@ -283,7 +305,9 @@ batch's Brier score on-chain (`RA1|resolve|…`).
 - Results are never hidden or re-run on a different window to look better.
 - Any change to scope, label, features or this protocol creates a new version, with an ADR and a new on-chain
   commit. Earlier forecasts stay attributed to the version they were made under.
-- A bug fix in feature or label code after this commit creates F2/L2. Records committed earlier are scored
-  exactly as committed, under L1.
+- A bug fix in feature or label code after this commit creates F2/L2 for new records. Records committed
+  earlier keep their committed features; their outcomes follow the L1 text. If outcomes already committed
+  deviate from the L1 text, corrected outcomes are committed in a new resolve batch that references the old
+  one, and both are reported.
 - Every model hash ever committed is listed in the report with its record counts, including hashes that were
   replaced or performed badly.
