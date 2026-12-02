@@ -35,7 +35,8 @@ three prediction rows (h = 24, 72, 168).
 
 - Trades: `trades/range` from `pools.last_trades_ts − 600 s` (first fetch from `created_at − 60 s`) to t0, in
   **ascending 24 h chunks** (`to ≤ t0`, never beyond), `include_anomalous=true`, 300/page, cursor paging. Each
-  chunk is persisted as one JSONL segment `trades/<pool>/<from>-<to>.jsonl` in R2 RAW and `last_trades_ts`
+  chunk is persisted as one JSONL segment `trades/<pool>/<fetchedAt>-<from>-<to>.jsonl` in R2 RAW (key order
+  = fetch order) and `last_trades_ts`
   advances right after it, so a retried job resumes at the last completed chunk. The coordinator suggested
   ~2 h chunks; 24 h was chosen because every chunk costs ≥ 1 page on every pool (2 h chunks would add ~30
   pages per pool over 72 h), while a failure still loses at most one chunk. On load, a trade id seen in
@@ -89,10 +90,15 @@ has `decision_points.model_hash`, `decision_points.job_errors`, `pools.gt_catego
 `pools.launchpad_details_present` (the four `launchpad` text columns are gone). A local dev D1 that applied the
 earlier 0003 must be reset (`rm -rf .wrangler/state` then `pnpm db:migrate:local`).
 
-**M0 build tools (not run).** `tools/probe/scripts/m0-72h.ts` estimates the 72 h head per protocol §5 (prints the
-expected credits and needs `--yes`; hard cap `--cap`, default 2500; pool cap `--pools`, default 300).
-`tools/probe/scripts/m0-export.ts` builds `model.json` + `model-card.md` from the 24 h pilot labels and the 72 h
-output (168 h = placeholder copy of 72 h) offline.
+**M0 build tools (not run).** `tools/probe/scripts/m0-72h.ts` estimates the 72 h head per protocol §5: one
+megafilter page per DEX for every creation hour 73–155 (age ≤ 156 h), the first `--slice` (default 5) pools per
+slice, offsets with age ≥ 72 + o h; trades/range paged newest first and stopped as soon as each row is decided;
+one OHLCV attempt per pool with a scoped row; failed rows are excluded with a counted reason. It prints the credit
+estimate (≈ 2,030 at the defaults: 166 megafilter + ~1,660 trades + ~210 OHLCV, assuming 25 % active pools) and
+needs `--yes`; `--cap` (default 2500) is enforced by the probe gate. `tools/probe/scripts/m0-export.ts` builds
+`model.json` offline with the model card as its `card` object (cells, sampling, deviations, exclusions, scripts,
+data paths and their sha256), so `model_hash` covers the card; `model-card.md` is rendered from it. 168 h is a
+placeholder copy of 72 h; head cells with n < 30 are used as is and flagged.
 
 ## Credit estimate (collector category)
 
@@ -146,9 +152,11 @@ before use.
 9. `reserve_growth`: exactly 1 at the 1 h point; otherwise `reserve_t0 / reserve` of the stored offset-1 snapshot
    (NaN if missing or ≤ 0). `lp_removed_usd_frac` denominator = max reserve over offset snapshots `≤ t0`,
    including the t0 snapshot.
-10. Launchpad signals (protocol af8f87d): `gt_category_pumpfun` = 1 iff tokenInfo `gt_category_ids` contains
-    `"pump-fun"`; `launchpad_details_present` = 1 iff `launchpad_details` is non-null; both NaN when tokenInfo is
-    unavailable (404). Read at the pool's first prediction job and stored once on `pools`. tokenInfo is called
+10. Launchpad signals (protocol af8f87d, 7d6fef7): `gt_category_pumpfun` = 1 iff tokenInfo `gt_category_ids`
+    contains `"pump-fun"`; `launchpad_details_present` = 1 iff `launchpad_details` is non-null; both NaN when
+    tokenInfo is unavailable (404). Read at the first prediction job of the pool at which tokenInfo is available
+    and stored on `pools` (NaN, not stored, until then). The tokenInfo schema is tolerant: category arrays keep
+    only their strings and `launchpad_details` may be any value. tokenInfo is called
     with the `mint` path parameter.
 11. Late points get no snapshot (no API call, per §2); §4 "snapshot at every decision point" is applied to points
     that are not late.
