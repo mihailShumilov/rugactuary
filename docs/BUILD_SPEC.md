@@ -713,7 +713,7 @@ No TreeSHAP in TS for v1. Instead:
 ## 9. On-chain commitments (`packages/solana`, `apps/engine/src/committer`)
 
 ### 9.1 Canonical records and hashing
-- **Canonical JSON:** RFC 8785 JCS (implement in `core/jcs.ts` or use a vetted small lib), UTF-8. Floats are rounded to 6 decimals **before** serialization.
+- **Canonical JSON:** RFC 8785 JCS (implement in `core/jcs.ts` or use a vetted small lib), UTF-8. Floats are rounded to 6 decimals **before** serialization, except USD token prices (`price_t0`, `end_price`), which are rounded to 6 significant digits (long-tail prices are often < 1e-6 USD; 6 decimals would make `price_ref` 0). Implemented in `core/records.ts`.
 - **Prediction record (leaf payload):**
 ```json
 {"v":1,"kind":"prediction","batch":"c-2026-12-03T10:15Z","pool":"<addr>","mint":"<mint>",
@@ -736,13 +736,19 @@ RA1|commit|<batch_id>|<merkle_root>|n=<count>|m=<model_hash_12>|p=<protocol_sha2
 RA1|resolve|<resolve_batch_id>|<outcomes_root>|n=<count>|brier=<x.xxxx>|for=<commit_batch_ids_hash_12>
 RA1|model|<model_hash>|<prev_model_hash_12>
 ```
+- `for=`: first 12 hex chars of sha256 of the JCS array of the distinct commit batch ids referenced by the outcomes, sorted in UTF-8 byte order (`core/batch.ts` `commitBatchesHash`).
+- `brier=`: mean (p_death − y)² over the batch's `dead`/`alive` outcomes (unresolvable excluded), 4 decimals; `NaN` if none is resolved.
 
 ### 9.3 Committer
 - Keypair from `COMMITTER_SECRET_KEY` via Kit (`createKeyPairSignerFromBytes`).
 - Transaction: v0 message; compute budget (limit ~20k CU, price from Helius `getPriorityFeeEstimate` "Medium"); one Memo instruction (`@solana-program/memo`).
+  - The CU limit is max(20k, 1.2 × simulated units), capped at 60k; the price is clamped to [1k, 500k] micro-lamports/CU (floor if the estimate fails). Every tx is simulated before signing.
 - Send through Helius, confirm `confirmed`, then store `tx_sig`, `slot`, `block_time`.
-- Idempotency: `batches.status` guards re-sends. Before re-sending a `sent` batch, check `getSignatureStatuses`.
-- Batch files are written to R2 `PUBLIC` **before** the Memo is sent. URL: `${PUBLIC_BASE_URL}/public/batches/<id>.jsonl`.
+- Idempotency: `batches.status` (`built → sent → confirmed | failed`) guards re-sends. Before re-sending a `sent` batch, check `getSignatureStatuses`; re-send only once the blockhash has expired (`batches.last_valid_block_height`).
+- Batch membership is frozen at `built`. Predictions move `pending → batched → committed | skipped`.
+- Protocol P1 §2 (`s − t0 ≤ 3600`): records with `now > t0 + 3600 − 300 s` are `skipped: commit_late` before the root is built; a built batch that can no longer be (re-)sent by that deadline is `failed` and its records are `skipped: commit_late`. A record that arrives after its cycle's batch was built is `skipped: batch_sealed` (the predictor should use the next cycle id).
+- Batch files are written to R2 `PUBLIC` **before** the Memo is sent. URL: `${PUBLIC_BASE_URL}/public/batches/<id>.jsonl`. After confirmation a manifest `public/batches/<id>.tx.json` (tx_sig, slot, block_time, memo, committer) is written; the verifier uses it only to locate the signature.
+- Admin: `POST /admin/commit/protocol {protocol_sha256, model_hash, dry_run?}` sends `RA1|protocol|…` once (idempotent per protocol hash); `POST /admin/commit/run` runs one committer pass. The collect cron runs the committer when `MODE=live` and the committer secrets are set.
 - Funding alert: `/status` turns red below 0.01 SOL.
 - Cost: ~100 commits/day × ~10k lamports ≈ 0.001 SOL/day.
 
@@ -751,8 +757,9 @@ RA1|model|<model_hash>|<prev_model_hash_12>
 pnpm verify batch <batch_id>      # fetch JSONL + tx, recompute root, check memo, check `t0 ≤ block_time ≤ t0 + 3600` for every record
 pnpm verify proof <batch_id> <pool> <h>
 pnpm verify outcomes <resolve_batch_id>   # recompute outcomes root + Brier
-pnpm verify all --since 2026-12-03
+pnpm verify all --since 2026-12-03 --committer <address>
 ```
+Global options: `--rpc <url>` (default public mainnet), `--base-url <PUBLIC_BASE_URL>`, `--committer <address>` (checks the fee payer); `--sig` overrides the manifest; `outcomes --deep` also verifies every referenced commit batch. Exit code 0 = verified, 1 = a check failed, 2 = error.
 Output is human-readable and also JSON (`--json`). The README shows a one-liner and sample output.
 
 ---
