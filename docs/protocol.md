@@ -35,7 +35,7 @@ A prediction is in scope when **all** of these hold at `t0`:
 4. Activity: ≥ 20 trades (anomalous included) with `block_timestamp` in `(t0 − 6 h, t0]`, counted from
    `trades/range`.
 5. Reserve at `t0` ≥ $25,000, observed (`reserve_in_usd`). Reserves are never reconstructed (ADR 001).
-6. The base mint is not on the majors denylist (SOL, USDC, USDT, JUP, BONK, WIF, …), kept in
+6. The base mint is not on the majors denylist (tokenized-stock base mints are not excluded) (SOL, USDC, USDT, JUP, BONK, WIF, …), kept in
    `packages/core/src/scope.ts`.
 7. `price_t0` (§3) exists, i.e. at least one trade with `is_anomalous = false` at or before `t0`.
 
@@ -209,7 +209,8 @@ All features are computed in `packages/core/src/features.ts`.
   = Saturday or Sunday UTC.
 - **`reserve_growth`** is exactly 1 at the 1 h decision point. The `lp_removed_usd_frac` denominator includes
   the `t0` snapshot.
-- **Launchpad signals** are read from tokenInfo at the pool's first prediction job and stored once. They are
+- **Launchpad signals** are read from tokenInfo at the first prediction job of the pool at which tokenInfo is
+  available, and stored; they are NaN until then. They are
   literal API fields, not launchpad identities: tokenInfo exposes no letsbonk or bags category, and some bags
   tokens carry `pump-fun` (measured 2 Dec 2026).
 
@@ -243,12 +244,18 @@ head.
   keeping the first wave. Pilot rows are not committed forecasts and never enter the track record. Script:
   `tools/probe/scripts/m0-pilot.ts`; data: `docs/decisions/data/m0-pilot-*.json`.
 - **72 h head:** rates from pools listed by megafilter whose decision point satisfies `t0 + 72 h ≤` estimation
-  time, with pool age ≤ 6 d at estimation. Two deviations from P1 are declared: (i) no reserve scope filter,
+  time, with pool age ≤ 156 h at estimation. Megafilter still lists drained pools at these ages (measured
+  2 Dec 2026: 75–96% of pools aged 4–6 d had zero 24 h volume), so selection is not by survival; most such
+  pools fail the activity rule. Pools are sampled per creation hour (one megafilter page per DEX for every
+  creation hour in the sampled age range, so that offsets 1, 6, 24 and 72 are all represented). Two deviations from P1 are declared: (i) no reserve scope filter,
   because the reserve at t0 is not observable; (ii) the label uses conditions 1 and 3 only. The current
   reserve, or any field observed after t0, is never used to select or label these rows. For these rows
   `s = t0 = pool_created_at + offset`. `price_ref` is the price of the last non-anomalous trade at or before `t0`
   from `trades/range`. The activity rule (§2 item 4) is applied from those trades. `e = floor_to_hour(t0 + 72 h)`.
-  Script and data paths are listed in M0's model card.
+  Further declared deviations: one OHLCV attempt at estimation time; quotes wSOL/USDC only (no rwa_stock
+  pass); rows whose trades could not be fetched are excluded and counted in the model card. Script and data
+  paths, data file hashes and the sampling scheme are listed in M0's model card, which is part of `model.json`
+  and therefore covered by `model_hash`.
 - **7-day head:** M0 publishes the 72 h head's rate as a placeholder. It is not an estimate of the 7-day rate
   and is expected (not guaranteed) to be too low.
 - **Replacements:** when L1-exact 72 h and 7-day rows resolve, M0 may be replaced by a new model hash (§8).
@@ -271,7 +278,8 @@ head.
 - Hyper-parameters, monotone constraints and feature choices are fixed using the train fold only (inner
   pool-grouped time split). Isotonic calibration (for B and Main) is fitted on the calibration fold only.
 - Baseline A rates are frequencies on the train fold per (head × DEX × offset bucket). A cell with fewer than
-  30 rows falls back to (head × DEX), then to (head).
+  30 rows falls back to (head × DEX), then to (head). A head cell with fewer than 30 rows is used as is and
+  flagged in the model card.
 - If a head has fewer than 100 validation pools under these rules (expected for the 7-day head before 15 Dec),
   its out-of-sample validation is reported as "not yet evaluable". It is never replaced by a different split.
 
