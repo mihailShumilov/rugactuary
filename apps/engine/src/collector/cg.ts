@@ -107,14 +107,22 @@ export const toLiquidityEvent = (e: z.infer<typeof LiquidityPage>["data"][number
   volumeUsd: e.attributes.volume_in_usd,
 });
 
+/** Array of unknowns filtered to its strings; null / absent → null. */
+const StringList = z
+  .array(z.unknown())
+  .nullable()
+  .optional()
+  .transform((xs) => (xs ? xs.filter((x): x is string => typeof x === "string") : null));
+
 export const TokenInfo = z.object({
   data: z.object({
     attributes: z.object({
       gt_score: NumOrNull,
       developer_address: z.string().nullable().optional(),
-      categories: z.array(z.string()).nullable().optional(),
-      gt_category_ids: z.array(z.string()).nullable().optional(),
-      launchpad_details: z.object({}).loose().nullable().optional(),
+      // Tolerant: only these fields feed features (protocol §4 launchpad signals); odd shapes never fail the job.
+      categories: StringList,
+      gt_category_ids: StringList,
+      launchpad_details: z.unknown(),
     }),
   }),
 });

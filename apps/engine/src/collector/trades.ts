@@ -1,8 +1,8 @@
 /**
  * Incremental trades per pool (BUILD_SPEC §6.6 A.3c, ADR 001/002). Trades are fetched in ascending time chunks
  * [from, to] (to ≤ t0, never beyond t0); each chunk is stored in R2 RAW as one JSONL segment
- * `trades/<pool>/<from>-<to>.jsonl` and `pools.last_trades_ts` advances per chunk, so a retried job resumes.
- * The union of a pool's segments, read in key order with later segments overriding earlier copies of the same
+ * `trades/<pool>/<fetchedAt>-<from>-<to>.jsonl` and `pools.last_trades_ts` advances per chunk, so a retried job resumes.
+ * The union of a pool's segments, read in key (= fetch time) order with later segments overriding earlier copies of the same
  * trade id, is its trade history (the most recently fetched copy wins, protocol §4).
  */
 import type { CoinGeckoClient } from "@rug-actuary/coingecko";
@@ -69,9 +69,20 @@ export async function loadStoredTrades(raw: R2Bucket, pool: string): Promise<Tra
   return [...byId.values()].reverse();
 }
 
-export async function storeTrades(raw: R2Bucket, pool: string, from: number, to: number, trades: readonly Trade[]) {
+/**
+ * One segment per fetched chunk. The key starts with the fetch time (unix s) so key order is fetch order and the
+ * most recently fetched copy of a trade wins on reload (protocol §4); `from`/`to` keep same-second keys unique.
+ */
+export async function storeTrades(
+  raw: R2Bucket,
+  pool: string,
+  fetchedAt: number,
+  from: number,
+  to: number,
+  trades: readonly Trade[],
+) {
   const body = trades.map((t) => JSON.stringify(t)).join("\n");
-  await raw.put(`${prefix(pool)}${pad(from)}-${pad(to)}.jsonl`, body, {
+  await raw.put(`${prefix(pool)}${pad(fetchedAt)}-${pad(from)}-${pad(to)}.jsonl`, body, {
     httpMetadata: { contentType: "application/x-ndjson" },
   });
 }
@@ -106,7 +117,7 @@ export async function fetchTradesRange(
  * Returns the pages spent. Throws TradesCapExceeded when the job would exceed MAX_TRADE_PAGES.
  */
 export async function fetchTradesIncremental(
-  d: { cg: CoinGeckoClient; raw: R2Bucket; db: D1Database },
+  d: { cg: CoinGeckoClient; raw: R2Bucket; db: D1Database; now: () => number },
   pool: string,
   start: number,
   t0: number,
@@ -116,7 +127,7 @@ export async function fetchTradesIncremental(
     const to = Math.min(from + TRADE_CHUNK_S, t0);
     const r = await fetchTradesRange(d.cg, pool, from, to, MAX_TRADE_PAGES - pages);
     pages += r.pages;
-    await storeTrades(d.raw, pool, from, to, r.trades);
+    await storeTrades(d.raw, pool, d.now(), from, to, r.trades);
     await d.db
       .prepare("UPDATE pools SET last_trades_ts = MAX(COALESCE(last_trades_ts, 0), ?) WHERE pool_address = ?")
       .bind(to, pool)

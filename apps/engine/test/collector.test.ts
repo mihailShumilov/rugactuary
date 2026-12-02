@@ -351,7 +351,7 @@ function jobRoute(t0: number, nTrades: number, o: JobRouteOpts = {}): Route {
             gt_score: 41.25,
             developer_address: DEV,
             categories: ["Pump Fun"],
-            gt_category_ids: ["pump-fun"],
+            gt_category_ids: ["pump-fun", 7, null], // non-strings are dropped, never a failure
             launchpad_details: { graduation_percentage: 100, completed: true },
           },
         },
@@ -460,6 +460,10 @@ describe("pool job consumer", () => {
     expect(f.lp_events_n).toBe(2); // unknown kind "migrate" counted, not a failure
     const segs = await env.RAW.list({ prefix: `trades/${pool}/` });
     expect(segs.objects).toHaveLength(1);
+    // key = <fetchedAt>-<from>-<to>: key order is fetch order (freshest copy wins on reload)
+    expect(segs.objects[0]?.key).toMatch(
+      new RegExp(`^trades/${pool}/${String(t0 + 60).padStart(10, "0")}-\\d{10}-\\d{10}\\.jsonl$`),
+    );
     const lp = await env.DB.prepare(
       "SELECT last_trades_ts, gt_category_pumpfun, launchpad_details_present, developer_address FROM pools WHERE pool_address = ?",
     )
