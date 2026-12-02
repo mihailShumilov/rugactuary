@@ -61,6 +61,10 @@ committed.
 
 Every committed record is scored; none is removed after commit.
 
+**Rounding before hashing.** USD prices (`price_t0`, and `end_price` in outcome records) are rounded to 6
+significant digits; every other float is rounded to 6 decimal places. Label rules (§3) use the committed,
+rounded values.
+
 ## 3. Label L1
 
 **Window.** `[s, e]` with `e = floor_to_hour(s + H)`, H ∈ {24 h, 72 h, 7 d}. `s` is the `block_time` of the
