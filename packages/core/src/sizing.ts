@@ -137,20 +137,26 @@ function branchLoss(loss: number, exit: SlipFn, sizeUsd: number): number {
   return loss + (1 - loss) * exit(sizeUsd * (1 - loss));
 }
 
-/** EL(S) in USD. */
+/**
+ * EL(S) in USD. Entry slippage first shrinks the value held to S·(1−slip_in); the branch loss and exit
+ * slippage apply to that value, so EL(S) ≤ S and Tail(S) ≤ S always (loss compounds, it does not add).
+ */
 export function expectedLoss(x: Core, sizeUsd: number): number {
   if (sizeUsd === 0) return 0;
   const { lsPlus, lgdEff } = effectiveLosses(x.lgd, x.lgdP90, x.survivorLoss);
-  const dead = branchLoss(lgdEff, x.slipOutDead, sizeUsd);
-  const alive = branchLoss(lsPlus, x.slipOut, sizeUsd);
-  return sizeUsd * (x.slipIn(sizeUsd) + x.p * dead + (1 - x.p) * alive);
+  const si = x.slipIn(sizeUsd);
+  const held = sizeUsd * (1 - si);
+  const dead = branchLoss(lgdEff, x.slipOutDead, held);
+  const alive = branchLoss(lsPlus, x.slipOut, held);
+  return sizeUsd * (si + (1 - si) * (x.p * dead + (1 - x.p) * alive));
 }
 
 /** Tail(S) in USD: the "if it dies" loss at LGD_p90_eff, shown next to EL. */
 export function tailLoss(x: Core, sizeUsd: number): number {
   if (sizeUsd === 0) return 0;
   const { p90Eff } = effectiveLosses(x.lgd, x.lgdP90, x.survivorLoss);
-  return sizeUsd * (x.slipIn(sizeUsd) + branchLoss(p90Eff, x.slipOutDead, sizeUsd));
+  const si = x.slipIn(sizeUsd);
+  return sizeUsd * (si + (1 - si) * branchLoss(p90Eff, x.slipOutDead, sizeUsd * (1 - si)));
 }
 
 /** S* = max S ∈ [0, S_cap] with EL(S) ≤ B; 0 if EL(S_min) > B or S_cap < S_min. Rounded down to cents. */

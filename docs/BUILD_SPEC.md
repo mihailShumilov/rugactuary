@@ -720,11 +720,12 @@ Given:
 
 ```
 Ls⁺     = max(Ls, 0)
-EL(S)   = S · [ slip_in(S)
-              + p     · ( LGD + (1−LGD)·slip_out_dead(S·(1−LGD)) )
-              + (1−p) · ( Ls⁺ + (1−Ls⁺)·slip_out(S·(1−Ls⁺)) ) ]
+H(S)    = S · (1 − slip_in(S))                // value held after entry slippage
+EL(S)   = S · [ slip_in(S) + (1 − slip_in(S)) · (
+                p     · ( LGD + (1−LGD)·slip_out_dead(H·(1−LGD)) )
+              + (1−p) · ( Ls⁺ + (1−Ls⁺)·slip_out(H·(1−Ls⁺)) ) ) ]
 S*      = max S such that EL(S) ≤ B          // binary search on [0, S_cap]
-Tail(S) = S · [ slip_in(S) + LGD_p90 + (1−LGD_p90)·slip_out_dead(S·(1−LGD_p90)) ]   // "if it dies", shown next to EL
+Tail(S) = S · [ slip_in(S) + (1 − slip_in(S)) · ( LGD_p90 + (1−LGD_p90)·slip_out_dead(H·(1−LGD_p90)) ) ]   // "if it dies", shown next to EL
 S_cap   = min( 2% of reserve_t0 , $25,000 )  // never suggest moving the pool
 ```
 - EL is an expectation over the two outcomes (ADR 005): entry slippage is always paid; the exit sells what is left of

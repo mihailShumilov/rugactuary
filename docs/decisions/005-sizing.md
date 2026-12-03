@@ -15,12 +15,14 @@ the exit entirely.
 With `Ls⁺ = max(Ls, 0)`:
 
 ```
-EL(S)   = S·[ slip_in(S)
-            + p·(LGD + (1−LGD)·slip_out_dead(S·(1−LGD)))
-            + (1−p)·(Ls⁺ + (1−Ls⁺)·slip_out(S·(1−Ls⁺))) ]
-Tail(S) = S·[ slip_in(S) + LGD_p90 + (1−LGD_p90)·slip_out_dead(S·(1−LGD_p90)) ]
+H(S)    = S·(1 − slip_in(S))
+EL(S)   = S·[ slip_in(S) + (1 − slip_in(S))·( p·(LGD + (1−LGD)·slip_out_dead(H·(1−LGD)))
+                                         + (1−p)·(Ls⁺ + (1−Ls⁺)·slip_out(H·(1−Ls⁺))) ) ]
+Tail(S) = S·[ slip_in(S) + (1 − slip_in(S))·( LGD_p90 + (1−LGD_p90)·slip_out_dead(H·(1−LGD_p90)) ) ]
 ```
 
+- Losses compound (3 Dec revision): entry slippage shrinks the value held to H; price loss and exit slippage apply
+  to H. So EL(S) ≤ S and Tail(S) ≤ S (the earlier additive form let Tail exceed S at LGD_p90 = 1).
 - `slip_in`, `slip_out` are constant-product slippage at `reserve_t0`; `slip_out_dead` at the collapse threshold
   `reserve_t0 × 0.15` (the L1 liquidity-collapse fraction). Reserves are split half/half between the two sides.
 - Pool fee: `pool_fee_percentage`; when null, the declared DEX default (PumpSwap 0.25%, Meteora DAMM v2 1%), with a
