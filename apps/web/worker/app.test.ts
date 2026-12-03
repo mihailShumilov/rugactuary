@@ -82,12 +82,13 @@ describe("GET /api/batches", () => {
     expect(seen).toEqual(expected);
   });
 
-  it("filters by kind and links Solscan", async () => {
+  it("filters by kind; no explorer links for the synthetic signatures of fixtures mode", async () => {
     const page = BatchList.parse(await json(await get("/api/batches?kind=resolve&limit=100")));
     expect(page.batches.length).toBe(t.batches.filter((b) => b.kind === "resolve").length);
     for (const b of page.batches) {
       expect(b.kind).toBe("resolve");
-      expect(b.explorer_url).toBe(`https://solscan.io/tx/${b.tx_sig}`);
+      expect(b.tx_sig).not.toBeNull();
+      expect(b.explorer_url).toBeNull();
       expect(b.public_url).toMatch(/\/public\/batches\/.+\.jsonl$/);
     }
     expect(page.batches.some((b) => b.brier !== null)).toBe(true);
@@ -106,7 +107,7 @@ describe("GET /api/batches/:id", () => {
     if (!b) throw new Error("no commit batch");
     const res = await get(`/api/batches/${b.batch_id}`);
     expect(res.status).toBe(200);
-    expect(res.headers.get("cache-control")).toContain("immutable");
+    expect(res.headers.get("cache-control")).toBe("public, max-age=3600");
     const d = BatchDetail.parse(await res.json());
     expect(d.memo).toBe(b.memo);
     expect(d.merkle_root).toBe(b.merkle_root);
@@ -231,13 +232,23 @@ describe("GET /api/track-record (fixtures)", () => {
     const tr = TrackRecord.parse(await res.json());
     expect(tr.empty).toBe(false);
     expect(tr.mode).toBe("fixtures");
-    expect(tr.analysis).toBe("interim");
+    expect(tr).not.toHaveProperty("analysis");
+    expect(tr.confirmatory.result).toBeNull();
+    expect(tr.confirmatory.verdict).toMatch(/runs once at 2026-12-15/);
+    expect(tr.snapshots.metrics_from).toBe("nightly");
+    expect(tr.snapshots.hourly_at).toBeGreaterThan(tr.snapshots.nightly_at ?? Number.POSITIVE_INFINITY);
+    expect(tr.frozen_at).toBeNull();
+    expect(tr.protocol?.explorer_url).toBeNull();
     expect(tr.protocol?.kind).toBe("protocol");
     expect(tr.heads.map((h) => h.label)).toEqual(["dead at hour 24", "dead at hour 72", "dead at day 7"]);
 
     const [h24, h72, h168] = tr.heads;
     expect(h24?.pooled.sample).toBe("ok");
     expect(h24?.pooled.metrics?.brier.value).toBeGreaterThan(0);
+    expect(h24?.pooled.metrics?.brier.lo).not.toBeNull(); // from the nightly snapshot
+    expect(typeof h24?.pooled.metrics?.ece).toBe("number");
+    // Both fixture models are rates (baseline A) models: no paired baseline-A comparison is published.
+    expect(h24?.pooled.metrics?.baseline_a).toBeNull();
     expect(h24?.by_model.map((c) => c.sample)).toEqual(["ok", "insufficient_sample"]);
     expect(h24?.by_model[1]?.metrics).toBeNull();
     expect(h72?.pooled.sample).toBe("insufficient_sample");
@@ -253,7 +264,8 @@ describe("GET /api/track-record (fixtures)", () => {
     expect(c.due).toBe(c.committed + c.in_flight + c.skipped.reduce((s, x) => s + x.n, 0));
     expect(tr.scope_unknown.map((s) => s.reason).sort()).toEqual(["budget:trades_cap", "late", "snapshot_error"]);
     expect(tr.out_of_scope.map((s) => s.reason).sort()).toEqual(["activity_below_min", "reserve_below_min"]);
-    expect(tr.validation.every((v) => v.status === "not_yet_evaluable")).toBe(true);
+    expect(tr.validation).toHaveLength(6); // 3 heads × 2 hashes
+    expect(tr.validation.every((v) => v.status === "not_applicable")).toBe(true);
     expect(tr.verify.base_url).toBe("http://localhost");
   });
 

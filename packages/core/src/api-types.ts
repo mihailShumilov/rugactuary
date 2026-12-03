@@ -161,6 +161,8 @@ export const MetricsSnapshotCell = z.strictObject({
   /** Pending records the resolver marked `invalid` (permanent failure, logged); never silently dropped. */
   invalid: Count,
   skipped: z.record(z.string(), Count),
+  /** Hashes whose rows enter the paired baseline-A comparison (rates models, i.e. baseline A itself, excluded). */
+  baseline_a_hashes: z.array(Hex64),
   metrics: CellMetricsSchema,
   /** Nightly only: bootstrap CIs grouped by pool (primary) and by UTC commit day (sensitivity). */
   ci_pool: CiMap.optional(),
@@ -184,38 +186,106 @@ export type MetricsSnapshot = z.infer<typeof MetricsSnapshot>;
 /** Point estimate with its 95% pool-bootstrap interval (null bounds when no nightly CI exists). */
 export const Estimate = z.strictObject({ value: Finite, lo: MaybeFinite, hi: MaybeFinite });
 export type Estimate = z.infer<typeof Estimate>;
+const Interval = z.strictObject({ lo: Finite, hi: Finite });
+
+export const ValidationStatus = z.enum([
+  /** Scored once on the out-of-sample fold; numbers from the published report (protocol P1 §6, §8.1). */
+  "reported",
+  /** Scored, but below the protocol §7 minimum sample: n and events only. */
+  "insufficient_sample",
+  /** The split is infeasible (< 100 validation pools, §6). */
+  "not_yet_evaluable",
+  /** A trained hash whose validation report is not published (yet). */
+  "not_scored",
+  /** A `rates` model (baseline A itself): it has no validation fold. */
+  "not_applicable",
+]);
 
 export const ValidationEntry = z.strictObject({
   h: Head,
-  model_hash: Hex64.nullable(),
-  status: z.enum(["not_yet_evaluable", "reported"]),
-  pools: Count,
-  n: Count,
+  model_hash: Hex64,
+  status: ValidationStatus,
+  n: Count.nullable(),
+  pools: Count.nullable(),
+  deaths: Count.nullable(),
   brier: Estimate.nullable(),
+  /** Paired Brier(main) − Brier(baseline A) on the validation rows, with its pool-bootstrap CI. */
+  delta_brier_a: Estimate.nullable(),
+  scored_at: z.string().nullable(),
+  report_url: z.string().nullable(),
   note: z.string().nullable(),
 });
 export type ValidationEntry = z.infer<typeof ValidationEntry>;
 
+const Baseline = z.strictObject({
+  /** Paired rows (resolved, carrying the baseline's committed probability). */
+  n: Count,
+  brier: Finite,
+  delta_brier: Estimate,
+  /** Sensitivity: UTC commit-day bootstrap of ΔBrier (protocol §7). */
+  delta_brier_day_ci: Interval.nullable(),
+});
+
 /** Metrics of a track-record cell as published by the API (only when the protocol §7 minimum sample is met). */
 export const PublishedMetrics = z.strictObject({
+  /** Resolved rows (dead + alive); `unresolvable` rows are counted separately and excluded from the metrics. */
   n: Count,
   pools: Count,
   deaths: Count,
   survivals: Count,
   unresolvable: Count,
   brier: Estimate,
+  /** Sensitivity: UTC commit-day bootstrap of the Brier score (protocol §7). */
+  brier_day_ci: Interval.nullable(),
   log_loss: Estimate,
   auc: Estimate.nullable(),
-  ece: Estimate,
+  /** Point value only: the binned ECE is bootstrap-biased, so its percentile interval is not published (ADR 003). */
+  ece: Finite,
   reliability: z.array(z.strictObject({ n: Count, mean_p: Finite, mean_y: Finite, lo: MaybeFinite, hi: MaybeFinite })),
   /** Brier with every `unresolvable` row set to y = 1 / y = 0 (protocol P1 §8). */
   brier_bounds: z.strictObject({ unresolvable_dead: Finite, unresolvable_alive: Finite }),
   /** Sensitivity: `delisted` counted as alive (protocol §3). */
   brier_delisted_as_alive: MaybeFinite,
-  /** Committed p_a on the paired rows; only when those rows meet the minimum sample (protocol §7). */
-  baseline_a: z.strictObject({ n: Count, brier: Finite, delta_brier: Estimate }).nullable(),
+  /** Committed p_a on the paired rows of non-rates hashes (`hashes`); only when they meet the minimum sample. */
+  baseline_a: Baseline.extend({ hashes: z.array(Hex64) }).nullable(),
+  /** Committed p_b on the paired rows; only when they meet the minimum sample. Baseline C is not computed. */
+  baseline_b: Baseline.nullable(),
 });
 export type PublishedMetrics = z.infer<typeof PublishedMetrics>;
+
+/** The one confirmatory test (protocol P1 §7), stored once and never recomputed (D1 `confirmatory_results`). */
+export const ConfirmatoryResult = z.strictObject({
+  v: z.literal(1),
+  computed_at: UnixSeconds,
+  status: z.enum(["beats_a", "does_not_beat_a", "not_evaluable"]),
+  analysis_at: UnixSeconds,
+  head: z.literal(72),
+  hashes: z.array(Hex64),
+  n: Count,
+  pools: Count,
+  deaths: Count,
+  unresolvable: Count,
+  brier_model: MaybeFinite,
+  brier_a: MaybeFinite,
+  delta_brier: MaybeFinite,
+  ci_pool: CiSchema.nullable(),
+  ci_day: CiSchema.nullable(),
+  ci_used: z.enum(["pool", "day"]).nullable(),
+  resamples: Count,
+  seed: z.number().int(),
+});
+export type ConfirmatoryResult = z.infer<typeof ConfirmatoryResult>;
+
+/** CoinGecko gate usage, written by the engine's collect cron to D1 `gate_usage_snapshots`, read by /api/status. */
+export const GateUsageSnapshot = z.strictObject({
+  v: z.literal(1),
+  computed_at: UnixSeconds,
+  credits_total: Count,
+  by_day: z.array(
+    z.strictObject({ day: z.string(), category: z.string(), credits: Count, calls: Count, errors: Count }),
+  ),
+});
+export type GateUsageSnapshot = z.infer<typeof GateUsageSnapshot>;
 
 // ---------- /api/track-record ----------
 
@@ -276,11 +346,25 @@ export const TrackRecord = z.strictObject({
     committed_records: Count,
     resolved_records: Count,
   }),
-  snapshot_at: UnixSeconds.nullable(),
-  /** Nightly snapshots carry bootstrap CIs; an hourly one (used only before the first nightly) does not. */
-  snapshot_kind: z.enum(["hourly", "nightly"]).nullable(),
-  analysis: z.enum(["interim", "confirmatory"]),
-  confirmatory: z.strictObject({ analysis_at: UnixSeconds, head: z.literal(CONFIRMATORY_HEAD) }),
+  /**
+   * Estimates and intervals come from the latest nightly snapshot (`metrics_from: "nightly"`); only if none exists
+   * yet, from the latest hourly one (no intervals). Pending / overdue / invalid counts use the latest of either.
+   */
+  snapshots: z.strictObject({
+    nightly_at: UnixSeconds.nullable(),
+    hourly_at: UnixSeconds.nullable(),
+    metrics_from: z.enum(["nightly", "hourly"]).nullable(),
+  }),
+  /** Everything on the track record is descriptive; only `confirmatory.result` is the protocol §7 test. */
+  confirmatory: z.strictObject({
+    analysis_at: UnixSeconds,
+    head: z.literal(CONFIRMATORY_HEAD),
+    result: ConfirmatoryResult.nullable(),
+    /** The protocol §9 sentence for the result (or that the test has not run yet). */
+    verdict: z.string(),
+  }),
+  /** Replay mode: collection stopped; the latest data time (null in other modes). */
+  frozen_at: UnixSeconds.nullable(),
   heads: z.array(TrackRecordHead),
   validation: z.array(ValidationEntry),
   /** Decision points skipped before the scope check (protocol P1 §8). */
@@ -315,6 +399,8 @@ export const StatusResponse = z.strictObject({
   gate: z.discriminatedUnion("available", [
     z.strictObject({
       available: z.literal(true),
+      /** When the engine's collect cron last recorded the gate ledger. */
+      as_of: UnixSeconds,
       credits_total: Count,
       by_day: z.array(
         z.strictObject({ day: z.string(), category: z.string(), credits: Count, calls: Count, errors: Count }),

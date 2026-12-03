@@ -11,6 +11,9 @@ import {
   type BatchSummary,
   type BuiltBatch,
   buildBatch,
+  CONFIRMATORY_ANALYSIS_AT,
+  ConfirmatoryResult,
+  GateUsageSnapshot,
   Head,
   loadModel,
   MetricsSnapshot,
@@ -25,6 +28,7 @@ import {
   parseBatchJsonl,
   SolanaAddress,
   StatusResponse,
+  sha256Hex,
   TrackRecord,
 } from "@rug-actuary/core";
 import { parseMemo } from "@rug-actuary/solana";
@@ -33,10 +37,18 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import { d1Source } from "./data/d1-source";
 import { fixtureSource, loadFixtureTables } from "./data/fixture-source";
-import { type BatchRow, batchFileKey, type DataSource, manifestKey } from "./data/source";
+import {
+  type BatchRow,
+  batchFileKey,
+  type DataSource,
+  manifestKey,
+  validationLedgerKey,
+  validationReportKey,
+} from "./data/source";
 import { assembleTrackRecord } from "./track-record";
+import { validationEntries } from "./validation";
 
-export type WebBindings = Pick<Env, "MODE" | "MODEL_HASH" | "DB" | "PUBLIC" | "CG_GATE" | "PUBLIC_BASE_URL"> & {
+export type WebBindings = Pick<Env, "MODE" | "MODEL_HASH" | "DB" | "PUBLIC" | "PUBLIC_BASE_URL"> & {
   /** Absent in MODE=fixtures (no committer: fixture transactions are synthetic). */
   COMMITTER_ADDRESS?: string;
   /** Workers Rate Limiting binding; absent in MODE=fixtures, where /api/* is not limited. */
@@ -62,6 +74,8 @@ export class ApiFailure extends Error {
 const CACHE = {
   immutable: "public, max-age=31536000, immutable",
   trackRecord: "public, max-age=300",
+  /** A confirmed batch's summary is fixed, but cached for an hour only (security review m2). */
+  batch: "public, max-age=3600",
   short: "public, max-age=60",
   none: "no-store",
 } as const;
@@ -104,7 +118,8 @@ function verifyCommand(row: BatchRow, base: string, committerAddr: string | null
   return `pnpm verify all --since ${day} ${tail}`;
 }
 
-function summary(row: BatchRow, base: string): BatchSummary {
+/** `explorer`: false in MODE=fixtures, whose signatures are synthetic and must not link to an explorer. */
+function summary(row: BatchRow, base: string, explorer: boolean): BatchSummary {
   const memo = parseMemo(row.memo);
   const brier = memo?.kind === "resolve" ? Number(memo.brier) : Number.NaN;
   const hasFile = row.kind === "commit" || row.kind === "resolve";
@@ -122,7 +137,7 @@ function summary(row: BatchRow, base: string): BatchSummary {
     block_time: row.block_time,
     brier: Number.isFinite(brier) ? brier : null,
     public_url: hasFile ? (row.public_url ?? `${base}/${batchFileKey(row.batch_id)}`) : null,
-    explorer_url: row.tx_sig ? `https://solscan.io/tx/${row.tx_sig}` : null,
+    explorer_url: explorer && row.tx_sig ? `https://solscan.io/tx/${row.tx_sig}` : null,
   };
 }
 
@@ -169,6 +184,30 @@ async function commitBatchRow(source: DataSource, rawId: string): Promise<BatchR
     throw new ApiFailure(501, "not_implemented", "Proofs by pool and head exist for commit batches only");
   if (row.kind !== "commit") throw new ApiFailure(400, "bad_request", `A ${row.kind} batch has no records`);
   return row;
+}
+
+/**
+ * Edge cache (`caches.default`) for GET responses that are identical for every client (security review m5): the
+ * track record and confirmed public batch files. A miss builds and stores a 200 response by its cache-control. Off in
+ * MODE=fixtures and where the Cache API is absent (unit tests).
+ */
+async function edgeCached(c: C, build: () => Promise<Response>): Promise<Response> {
+  const cache = modeOf(c.env) === "fixtures" || typeof caches === "undefined" ? null : caches.default;
+  if (!cache) return build();
+  const key = new Request(c.req.url, { method: "GET" });
+  const hit = await cache.match(key);
+  if (hit) return new Response(hit.body, hit);
+  const res = await build();
+  if (res.status === 200) {
+    const put = cache.put(key, res.clone());
+    try {
+      c.executionCtx.waitUntil(put);
+    } catch (e) {
+      if (!(e instanceof Error)) throw e;
+      await put; // no execution context (e.g. app.request in tests)
+    }
+  }
+  return res;
 }
 
 export const app = new Hono<AppEnv>();
@@ -252,11 +291,12 @@ app.get("/api/batches", async (c) => {
   const page = rows.slice(0, limit);
   const last = page.at(-1);
   const base = baseUrl(c);
+  const explorer = modeOf(c.env) !== "fixtures";
   return send(
     c,
     BatchList,
     {
-      batches: page.map((r) => summary(r, base)),
+      batches: page.map((r) => summary(r, base, explorer)),
       next_cursor: rows.length > limit && last ? `${last.created_at}.${last.batch_id}` : null,
     },
     CACHE.short,
@@ -268,12 +308,13 @@ app.get("/api/batches/:id", async (c) => {
   const row = await sourceOf(c.env).getBatch(id);
   if (!row) throw new ApiFailure(404, "not_found", "Batch not found");
   const base = baseUrl(c);
+  const explorer = modeOf(c.env) !== "fixtures";
   const body: BatchDetailT = {
-    ...summary(row, base),
+    ...summary(row, base, explorer),
     manifest_url: row.kind === "commit" || row.kind === "resolve" ? `${base}/${manifestKey(row.batch_id)}` : null,
     verify_command: verifyCommand(row, base, committer(c.env)),
   };
-  return send(c, BatchDetail, body, CACHE.immutable);
+  return send(c, BatchDetail, body, CACHE.batch);
 });
 
 app.get("/api/batches/:id/proof/:pool/:h", async (c) => {
@@ -319,51 +360,113 @@ app.get("/api/predictions", async (c) => {
   return send(c, PredictionsResponse, { pool, predictions }, CACHE.short);
 });
 
+function parseStored<T>(schema: z.ZodType<T>, json: string, what: string): T {
+  const r = schema.safeParse(JSON.parse(json));
+  if (!r.success) throw new ApiFailure(500, "schema_mismatch", `Stored ${what} failed its schema`);
+  return r.data;
+}
+
+/** model.json `kind` per hash (null when missing or unreadable). */
+async function modelKinds(source: DataSource, hashes: readonly string[]): Promise<Map<string, string | null>> {
+  const Kind = z.object({ kind: z.string() });
+  const out = new Map<string, string | null>();
+  await Promise.all(
+    hashes.map(async (hash) => {
+      const raw = await source.getModelJson(hash);
+      let kind: string | null = null;
+      if (raw !== null) {
+        try {
+          kind = Kind.parse(JSON.parse(raw)).kind;
+        } catch (e) {
+          if (!(e instanceof SyntaxError || e instanceof z.ZodError)) throw e;
+        }
+      }
+      out.set(hash, kind);
+    }),
+  );
+  return out;
+}
+
 app.get("/api/track-record", async (c) => {
   parse(z.strictObject({}), c.req.query(), "query");
-  const source = sourceOf(c.env);
-  const base = baseUrl(c);
-  const [predictionCounts, outcomeCounts, resolvedPools, decisionPointSkips, snapRow, totals, protocol, commits] =
-    await Promise.all([
+  return edgeCached(c, async () => {
+    const source = sourceOf(c.env);
+    const base = baseUrl(c);
+    const explorer = modeOf(c.env) !== "fixtures";
+    const [
+      predictionCounts,
+      outcomeCounts,
+      resolvedPools,
+      decisionPointSkips,
+      snapRow,
+      nightlyRow,
+      confirmatoryRow,
+      ledgerText,
+      totals,
+      protocol,
+      commits,
+    ] = await Promise.all([
       source.predictionCounts(),
       source.outcomeCounts(),
       source.resolvedPools(),
       source.decisionPointSkips(),
       source.latestSnapshot(),
+      source.latestSnapshot("nightly"),
+      source.confirmatoryResult(CONFIRMATORY_ANALYSIS_AT),
+      source.getPublicText(validationLedgerKey),
       source.batchTotals(),
       source.listBatches({ kind: "protocol", limit: 1, after: null }),
       source.listBatches({ kind: "commit", limit: 1, after: null }),
     ]);
-  let snapshot: MetricsSnapshot | null = null;
-  if (snapRow) {
-    const parsed = MetricsSnapshot.safeParse(JSON.parse(snapRow.json));
-    if (!parsed.success) throw new ApiFailure(500, "schema_mismatch", "Stored metrics snapshot failed its schema");
-    snapshot = parsed.data;
-  }
-  const total = (kind: string) => totals.find((t) => t.kind === kind);
-  const resolvedRecords = outcomeCounts.filter((r) => r.status !== "unresolvable").reduce((s, r) => s + r.n, 0);
-  const body = assembleTrackRecord({
-    mode: modeOf(c.env),
-    now: Math.floor(Date.now() / 1000),
-    predictionCounts,
-    outcomeCounts,
-    resolvedPools,
-    decisionPointSkips,
-    snapshot,
-    protocol: protocol[0] ? summary(protocol[0], base) : null,
-    latestCommit: commits[0] ? summary(commits[0], base) : null,
-    totals: {
-      commit_batches: total("commit")?.batches ?? 0,
-      resolve_batches: total("resolve")?.batches ?? 0,
-      committed_records: total("commit")?.records ?? 0,
-      resolved_records: resolvedRecords,
-    },
-    verify: {
-      base_url: c.env.PUBLIC_BASE_URL ?? (modeOf(c.env) === "fixtures" ? base : null),
-      committer: committer(c.env),
-    },
+    const hashes = [
+      ...new Set(predictionCounts.filter((r) => r.status === "committed").map((r) => r.model_hash)),
+    ].sort();
+    const kinds = await modelKinds(source, hashes);
+    const reports = new Map<string, { text: string; sha256: string }>();
+    await Promise.all(
+      hashes
+        .filter((h) => kinds.get(h) !== "rates")
+        .map(async (h) => {
+          const text = await source.getPublicText(validationReportKey(h));
+          if (text !== null) reports.set(h, { text, sha256: await sha256Hex(text) });
+        }),
+    );
+    const total = (kind: string) => totals.find((t) => t.kind === kind);
+    const resolvedRecords = outcomeCounts.filter((r) => r.status !== "unresolvable").reduce((s, r) => s + r.n, 0);
+    const body = assembleTrackRecord({
+      mode: modeOf(c.env),
+      now: Math.floor(Date.now() / 1000),
+      predictionCounts,
+      outcomeCounts,
+      resolvedPools,
+      decisionPointSkips,
+      snapshot: snapRow ? parseStored(MetricsSnapshot, snapRow.json, "metrics snapshot") : null,
+      nightly: nightlyRow ? parseStored(MetricsSnapshot, nightlyRow.json, "metrics snapshot") : null,
+      confirmatory: confirmatoryRow
+        ? parseStored(ConfirmatoryResult, confirmatoryRow.json, "confirmatory result")
+        : null,
+      validation: validationEntries({
+        hashes,
+        kinds,
+        ledgerText,
+        reports,
+        reportUrl: (h) => `${base}/${validationReportKey(h)}`,
+      }),
+      protocol: protocol[0] ? summary(protocol[0], base, explorer) : null,
+      latestCommit: commits[0] ? summary(commits[0], base, explorer) : null,
+      totals: {
+        commit_batches: total("commit")?.batches ?? 0,
+        resolve_batches: total("resolve")?.batches ?? 0,
+        committed_records: total("commit")?.records ?? 0,
+        resolved_records: resolvedRecords,
+      },
+      verify: {
+        base_url: c.env.PUBLIC_BASE_URL ?? (modeOf(c.env) === "fixtures" ? base : null),
+        committer: committer(c.env),
+      },
+    });
+    return send(c, TrackRecord, body, CACHE.trackRecord);
   });
-  return send(c, TrackRecord, body, CACHE.trackRecord);
 });
 
 app.get("/api/models/:hash", async (c) => {
@@ -399,48 +502,25 @@ app.get("/api/models/:hash", async (c) => {
   );
 });
 
-const GateUsage = z.object({
-  total: z.number().int().nonnegative(),
-  byDay: z.array(
-    z.object({
-      day: z.string(),
-      category: z.string(),
-      credits: z.number().int().nonnegative(),
-      calls: z.number().int().nonnegative(),
-      errors: z.number().int().nonnegative(),
-    }),
-  ),
-});
-type GateStub = { usage(): Promise<unknown> };
-
-async function gateUsage(env: WebBindings): Promise<z.infer<typeof StatusResponse>["gate"]> {
+/** Gate usage as recorded in D1 by the engine's collect cron (no binding to the gate; security review M1). */
+async function gateUsage(source: DataSource, env: WebBindings): Promise<z.infer<typeof StatusResponse>["gate"]> {
   if (modeOf(env) === "fixtures") return { available: false, reason: "fixtures mode" };
-  if (!env.CG_GATE) return { available: false, reason: "CG_GATE binding not configured" };
-  try {
-    // Cross-script DO RPC to the engine's CoinGeckoGate (read-only ledger; no CoinGecko call).
-    const stub = env.CG_GATE.get(env.CG_GATE.idFromName("global")) as unknown as GateStub;
-    const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), 2000));
-    const u = GateUsage.parse(await Promise.race([stub.usage(), timeout]));
-    return {
-      available: true,
-      credits_total: u.total,
-      by_day: u.byDay.slice(0, 60).map((d) => ({ ...d })),
-    };
-  } catch (e) {
-    console.error(JSON.stringify({ level: "warn", event: "status.gate_unavailable", error: (e as Error).name }));
-    return { available: false, reason: "gate unreachable" };
-  }
+  const row = await source.latestGateUsage();
+  if (!row) return { available: false, reason: "no gate usage recorded yet" };
+  const u = parseStored(GateUsageSnapshot, row.json, "gate usage");
+  return { available: true, as_of: u.computed_at, credits_total: u.credits_total, by_day: u.by_day };
 }
 
 app.get("/api/status", async (c) => {
   const source = sourceOf(c.env);
   const base = baseUrl(c);
+  const explorer = modeOf(c.env) !== "fixtures";
   const [commit, resolve, snap, decisionPoints, gate] = await Promise.all([
     source.listBatches({ kind: "commit", limit: 1, after: null }),
     source.listBatches({ kind: "resolve", limit: 1, after: null }),
     source.latestSnapshot(),
     source.decisionPointStatus(),
-    gateUsage(c.env),
+    gateUsage(source, c.env),
   ]);
   // TODO(M6): committer balance (getBalance via the Helius proxy), queue lag, last collector run and last errors
   // (BUILD_SPEC §11.1 /status) need engine-side records the web cannot read yet.
@@ -454,8 +534,8 @@ app.get("/api/status", async (c) => {
         .parse(c.env.MODEL_HASH ?? null),
       generated_at: Math.floor(Date.now() / 1000),
       latest: {
-        commit: commit[0] ? summary(commit[0], base) : null,
-        resolve: resolve[0] ? summary(resolve[0], base) : null,
+        commit: commit[0] ? summary(commit[0], base, explorer) : null,
+        resolve: resolve[0] ? summary(resolve[0], base, explorer) : null,
         snapshot_at: snap?.computed_at ?? null,
       },
       decision_points: decisionPoints,
@@ -489,11 +569,17 @@ app.get("/public/batches/:file", async (c) => {
   const m = PublicFileName.exec(c.req.param("file"));
   if (!m || !BatchId.safeParse(m[1]).success) throw new ApiFailure(404, "not_found", "Not found");
   const id = m[1] as string;
-  const key = m[2] === "jsonl" ? batchFileKey(id) : manifestKey(id);
-  const file = await sourceOf(c.env).getPublicFile(key);
-  if (!file) throw new ApiFailure(404, "not_found", "Not found");
-  c.header("content-type", m[2] === "jsonl" ? "application/x-ndjson; charset=utf-8" : "application/json");
-  c.header("cache-control", CACHE.immutable);
-  if (file.etag) c.header("etag", file.etag);
-  return c.body(file.body);
+  const ext = m[2];
+  return edgeCached(c, async () => {
+    const source = sourceOf(c.env);
+    // Only files of confirmed batches are public (security review m1); getBatch returns confirmed batches only.
+    const row = await source.getBatch(id);
+    if (!row || (row.kind !== "commit" && row.kind !== "resolve")) throw new ApiFailure(404, "not_found", "Not found");
+    const file = await source.getPublicFile(ext === "jsonl" ? batchFileKey(id) : manifestKey(id));
+    if (!file) throw new ApiFailure(404, "not_found", "Not found");
+    c.header("content-type", ext === "jsonl" ? "application/x-ndjson; charset=utf-8" : "application/json");
+    c.header("cache-control", CACHE.immutable);
+    if (file.etag) c.header("etag", file.etag);
+    return c.body(file.body);
+  });
 });

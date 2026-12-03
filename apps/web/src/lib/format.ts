@@ -12,6 +12,18 @@ export function fmtDelta(x: number | null | undefined): string {
   return x > 0 ? `+${s}` : x < 0 ? `−${s}` : s;
 }
 
+/** "0.168 to 0.216" */
+export function fmtInterval(ci: { lo: number; hi: number }, f: (x: number) => string = fmtScore): string {
+  return `${f(ci.lo)} to ${f(ci.hi)}`;
+}
+
+/** A paired difference with its CI; an all-zero difference (identical predictions so far) reads "no difference yet". */
+export function fmtDeltaEstimate(e: Estimate | null): string {
+  if (e === null || !Number.isFinite(e.value)) return "—";
+  if (e.value === 0 && (e.lo ?? 0) === 0 && (e.hi ?? 0) === 0) return "no difference yet (0.000)";
+  return fmtEstimate(e, fmtDelta);
+}
+
 /** "0.190 (95% CI 0.168–0.216)" */
 export function fmtEstimate(e: Estimate | null, f: (x: number) => string = fmtScore): string {
   if (e === null) return "—";

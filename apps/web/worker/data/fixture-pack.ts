@@ -5,7 +5,7 @@
  */
 import { PredictionRecord } from "@rug-actuary/core";
 import { z } from "zod";
-import { BatchRow, ReasonCountRow, SnapshotRow } from "./source";
+import { BatchRow, ConfirmatoryRow, ReasonCountRow, SnapshotRow } from "./source";
 
 export const FixturePack = z.strictObject({
   v: z.literal(1),
@@ -22,5 +22,8 @@ export const FixturePack = z.strictObject({
   decision_point_skips: z.array(ReasonCountRow),
   decision_point_status: z.array(z.strictObject({ status: z.string(), n: z.number().int() })),
   metrics_snapshots: z.array(SnapshotRow),
+  /** Empty: the synthetic world ends before the confirmatory analysis time. */
+  confirmatory_results: z.array(ConfirmatoryRow),
+  gate_usage_snapshots: z.array(SnapshotRow),
 });
 export type FixturePack = z.infer<typeof FixturePack>;

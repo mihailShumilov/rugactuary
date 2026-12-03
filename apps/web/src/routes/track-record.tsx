@@ -10,12 +10,20 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { ExternalLink } from "lucide-react";
 import type { ReactNode } from "react";
-import { Attribution } from "@/components/attribution";
 import { CopyCommand } from "@/components/copy-command";
-import { ReliabilityDiagram } from "@/components/reliability-diagram";
+import { ReliabilityDiagram, reliabilityTakeaway } from "@/components/reliability-diagram";
 import { Button } from "@/components/ui/button";
 import { batchesQuery, trackRecordQuery } from "@/lib/api";
-import { fmtDelta, fmtEstimate, fmtInt, fmtScore, fmtUtc, shortHash } from "@/lib/format";
+import {
+  fmtDelta,
+  fmtDeltaEstimate,
+  fmtEstimate,
+  fmtInt,
+  fmtInterval,
+  fmtScore,
+  fmtUtc,
+  shortHash,
+} from "@/lib/format";
 
 export const Route = createFileRoute("/track-record")({
   loader: ({ context }) => {
@@ -77,6 +85,13 @@ function TrackRecordBody({ data }: { data: TrackRecord }) {
           forecasts and the transactions are not on-chain.
         </p>
       )}
+      {data.mode === "replay" && (
+        <p role="note" className="mt-6 rounded-md border border-risk-mid bg-surface p-3 text-sm">
+          <span className="font-medium">Replay mode.</span> Collection stopped
+          {data.frozen_at !== null ? ` at ${fmtUtc(data.frozen_at)}` : ""}: this page shows the stored record as of
+          then, and nothing after that time is forecast or resolved.
+        </p>
+      )}
 
       {data.empty && (
         <section className="mt-8 rounded-lg border bg-surface p-6">
@@ -99,7 +114,6 @@ function TrackRecordBody({ data }: { data: TrackRecord }) {
           <Stat
             label="Latest commit"
             value={data.latest_commit ? fmtUtc(data.latest_commit.block_time) : "—"}
-            small
             extra={data.latest_commit && <TxLink batch={data.latest_commit} />}
           />
         </dl>
@@ -126,24 +140,7 @@ function TrackRecordBody({ data }: { data: TrackRecord }) {
         </div>
       </section>
 
-      <p className="mt-6 rounded-md border bg-surface-2 p-3 text-sm">
-        {data.analysis === "interim" ? (
-          <>
-            <span className="font-medium">Interim and descriptive.</span> The only confirmatory test runs once, at{" "}
-            {fmtUtc(data.confirmatory.analysis_at)}, on the {data.confirmatory.head} h head (protocol P1 §7). Nothing on
-            this page before then supports a claim that a model beats baseline A.
-          </>
-        ) : (
-          <>Confirmatory analysis as pre-registered in protocol P1 §7.</>
-        )}
-        {data.snapshot_at !== null && (
-          <>
-            {" "}
-            Metrics computed {fmtUtc(data.snapshot_at)}
-            {data.snapshot_kind === "hourly" ? " (hourly, without intervals)" : ""}; counts are live.
-          </>
-        )}
-      </p>
+      <ConfirmatorySection data={data} />
 
       {data.heads.map((head) => (
         <HeadSection key={head.h} head={head} />
@@ -152,19 +149,15 @@ function TrackRecordBody({ data }: { data: TrackRecord }) {
       <ValidationSection entries={data.validation} />
       <SkipsSection data={data} />
       <BatchesSection />
-
-      <div className="mt-12 border-t pt-6">
-        <Attribution />
-      </div>
     </>
   );
 }
 
-function Stat({ label, value, small, extra }: { label: string; value: string; small?: boolean; extra?: ReactNode }) {
+function Stat({ label, value, extra }: { label: string; value: string; extra?: ReactNode }) {
   return (
     <div className="rounded-lg border bg-surface p-5">
       <dt className="text-sm text-muted">{label}</dt>
-      <dd className={`mt-2 font-mono ${small ? "text-sm" : "text-xl"}`}>{value}</dd>
+      <dd className="mt-2 font-mono text-xl">{value}</dd>
       {extra && <dd className="mt-2 text-sm">{extra}</dd>}
     </div>
   );
@@ -259,11 +252,20 @@ function HeadSection({ head }: { head: TrackRecordHead }) {
               <p className="text-sm">
                 Across {fmtInt(m.n)} resolved forecasts from {fmtInt(m.pools)} pools, the committed probabilities had a
                 Brier score of {fmtScore(m.brier.value)}; predicted and observed death rates differed by{" "}
-                {fmtScore(m.ece.value)} on average (ECE).
+                {fmtScore(m.ece)} on average (ECE). {fmtInt(m.unresolvable)} unresolvable rows are excluded from these
+                metrics and bounded below.
               </p>
               <dl className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Metric label="Brier score (lower is better)" value={fmtEstimate(m.brier)} />
-                <Metric label="ECE, 10 equal-mass bins" value={fmtEstimate(m.ece)} />
+                <Metric
+                  label="Brier score (lower is better)"
+                  value={fmtEstimate(m.brier)}
+                  note={m.brier_day_ci ? `UTC-day bootstrap: ${fmtInterval(m.brier_day_ci)}` : undefined}
+                />
+                <Metric
+                  label="ECE, 10 equal-mass bins"
+                  value={fmtScore(m.ece)}
+                  note="Binned ECE is bootstrap-biased; interval not shown."
+                />
                 <Metric label="ROC-AUC" value={fmtEstimate(m.auc)} />
                 <Metric label="Log loss" value={fmtEstimate(m.log_loss)} />
                 <Metric
@@ -275,21 +277,45 @@ function HeadSection({ head }: { head: TrackRecordHead }) {
                   value={m.brier_delisted_as_alive === null ? "—" : fmtScore(m.brier_delisted_as_alive)}
                 />
                 <Metric
-                  label="Baseline A (committed p_a), same rows"
+                  label="Baseline A (committed p_a), paired rows of non-baseline models"
                   value={
                     m.baseline_a
-                      ? `Brier ${fmtScore(m.baseline_a.brier)}; difference ${fmtEstimate(m.baseline_a.delta_brier, fmtDelta)}`
-                      : "Not published: paired rows below the protocol minimum sample"
+                      ? `Brier ${fmtScore(m.baseline_a.brier)}; difference ${fmtDeltaEstimate(m.baseline_a.delta_brier)}`
+                      : "Not published: no rows from a non-baseline model, or paired rows below the minimum sample"
+                  }
+                  note={
+                    m.baseline_a
+                      ? `${fmtInt(m.baseline_a.n)} rows from ${m.baseline_a.hashes.map(shortHash).join(", ")}${
+                          m.baseline_a.delta_brier_day_ci
+                            ? `; UTC-day bootstrap ${fmtInterval(m.baseline_a.delta_brier_day_ci)}`
+                            : ""
+                        }`
+                      : undefined
                   }
                 />
+                <Metric
+                  label="Baseline B (committed p_b), same rows"
+                  value={
+                    m.baseline_b
+                      ? `Brier ${fmtScore(m.baseline_b.brier)}; difference ${fmtDeltaEstimate(m.baseline_b.delta_brier)}`
+                      : "Not published: no p_b committed, or paired rows below the minimum sample"
+                  }
+                  note={
+                    m.baseline_b?.delta_brier_day_ci
+                      ? `UTC-day bootstrap ${fmtInterval(m.baseline_b.delta_brier_day_ci)}`
+                      : undefined
+                  }
+                />
+                <Metric label="Baseline C" value="Not computed" />
               </dl>
               <p className="mt-3 text-xs text-muted">
-                Rug Actuary estimates. 95% intervals: percentile bootstrap over pools. A difference below zero favours
-                the model; interim numbers are descriptive only.
+                Rug Actuary estimates, descriptive only. 95% intervals: percentile bootstrap over pools; the UTC-day
+                bootstrap is a sensitivity check. A difference below zero favours the model.
               </p>
             </div>
             <div>
-              <p className="text-sm">
+              <p className="text-sm">{reliabilityTakeaway(m.reliability, m.ece)}</p>
+              <p className="mt-1 text-xs text-muted">
                 Points on the dashed diagonal mean the stated probability matched how often pools were {head.label}.
               </p>
               <ReliabilityDiagram
@@ -312,19 +338,39 @@ function HeadSection({ head }: { head: TrackRecordHead }) {
   );
 }
 
-function Metric({ label, value }: { label: string; value: string }) {
+function Metric({ label, value, note }: { label: string; value: string; note?: string | undefined }) {
   return (
     <div className="rounded-md bg-surface-2 p-3">
       <dt className="text-xs text-muted">{label}</dt>
       <dd className="mt-1 font-mono text-sm">{value}</dd>
+      {note && <dd className="mt-1 text-xs text-muted">{note}</dd>}
     </div>
+  );
+}
+
+/** A horizontally scrollable table region: focusable for keyboard scrolling, with a hint on small screens. */
+function ScrollTable({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <>
+      <p className="mt-4 text-xs text-muted md:hidden" aria-hidden>
+        Scroll sideways to see every column →
+      </p>
+      <section
+        aria-label={label}
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be keyboard-focusable (WCAG 2.1.1).
+        tabIndex={0}
+        className="relative mt-2 overflow-x-auto rounded-lg border md:mt-4 focus-visible:outline-3 focus-visible:outline-offset-2"
+      >
+        {children}
+      </section>
+    </>
   );
 }
 
 function ModelTable({ head }: { head: TrackRecordHead }) {
   return (
     <>
-      <div className="relative mt-4 overflow-x-auto rounded-lg border">
+      <ScrollTable label={`P(${head.label}) by model hash, scrollable`}>
         <table className="w-full min-w-[1000px] text-left text-sm">
           <caption className="sr-only">P({head.label}) by model hash</caption>
           <thead className="bg-surface-2 text-xs text-muted">
@@ -360,7 +406,7 @@ function ModelTable({ head }: { head: TrackRecordHead }) {
                 Delisted
               </th>
               <th scope="col" className="px-3 py-2 font-normal">
-                Brier
+                Brier, Rug Actuary estimate
               </th>
               <th scope="col" className="px-3 py-2 font-normal">
                 Sample
@@ -414,7 +460,7 @@ function ModelTable({ head }: { head: TrackRecordHead }) {
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollTable>
       <p className="mt-2 text-xs text-muted">
         Overdue: committed records still without an outcome 27 h after their window closed. Invalid: records the
         resolver could not score (permanent failure, logged). Neither is dropped from the record (protocol P1 §2).
@@ -425,6 +471,14 @@ function ModelTable({ head }: { head: TrackRecordHead }) {
 
 const HEAD_NAME: Record<number, string> = { 24: "24 h", 72: "72 h", 168: "7 days" };
 
+const VALIDATION_STATUS: Record<ValidationEntry["status"], string> = {
+  reported: "Scored",
+  insufficient_sample: "Insufficient sample",
+  not_yet_evaluable: "Not yet evaluable",
+  not_scored: "Not scored yet",
+  not_applicable: "No validation fold (baseline A model)",
+};
+
 function ValidationSection({ entries }: { entries: ValidationEntry[] }) {
   return (
     <section aria-labelledby="validation-title" className="mt-12">
@@ -432,24 +486,83 @@ function ValidationSection({ entries }: { entries: ValidationEntry[] }) {
         Out-of-sample validation
       </h2>
       <p className="mt-1 text-sm text-muted">
-        Reported separately from the committed track record and never pooled with it (protocol P1 §8).
+        Per head and model hash, scored once on the validation fold and reported separately from the committed track
+        record, never pooled with it (protocol P1 §6, §8). Descriptive.
       </p>
-      <ul className="mt-4 grid gap-3 md:grid-cols-3">
-        {entries.map((v) => (
-          <li key={`${v.h}-${v.model_hash ?? "none"}`} className="rounded-lg border bg-surface p-4">
-            <p className="text-sm font-medium">{HEAD_NAME[v.h]} head</p>
-            <p className="mt-1 font-mono text-sm">
-              {v.status === "not_yet_evaluable" ? "Not yet evaluable" : `Brier ${fmtEstimate(v.brier)}`}
-            </p>
-            {v.status === "reported" && (
-              <p className="mt-1 text-xs text-muted">
-                {fmtInt(v.n)} rows, {fmtInt(v.pools)} pools, model {shortHash(v.model_hash)}
+      {entries.length === 0 ? (
+        <p className="mt-4 text-sm text-muted">No model hash has been committed yet.</p>
+      ) : (
+        <ul className="mt-4 grid gap-3 md:grid-cols-3">
+          {entries.map((v) => (
+            <li key={`${v.h}-${v.model_hash}`} className="rounded-lg border bg-surface p-4">
+              <p className="text-sm font-medium">
+                {HEAD_NAME[v.h]} head · <span className="font-mono text-xs">{shortHash(v.model_hash)}</span>
               </p>
-            )}
-            {v.note && <p className="mt-1 text-xs text-muted">{v.note}</p>}
-          </li>
-        ))}
-      </ul>
+              <p className="mt-1 text-sm">{VALIDATION_STATUS[v.status]}</p>
+              {v.status === "reported" && (
+                <p className="mt-1 font-mono text-sm">
+                  Brier {fmtEstimate(v.brier)}
+                  {v.delta_brier_a && <> · vs baseline A {fmtDeltaEstimate(v.delta_brier_a)}</>}
+                </p>
+              )}
+              {v.n !== null && (
+                <p className="mt-1 text-xs text-muted">
+                  {fmtInt(v.n)} rows{v.pools !== null ? `, ${fmtInt(v.pools)} pools` : ""}
+                  {v.deaths !== null ? `, ${fmtInt(v.deaths)} deaths` : ""}
+                </p>
+              )}
+              {v.note && <p className="mt-1 text-xs text-muted">{v.note}</p>}
+              {v.report_url && (
+                <a href={v.report_url} className="mt-1 inline-block text-xs text-accent underline underline-offset-2">
+                  Report
+                  <span className="sr-only">
+                    {" "}
+                    for model {v.model_hash}, {HEAD_NAME[v.h]} head
+                  </span>
+                </a>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function ConfirmatorySection({ data }: { data: TrackRecord }) {
+  const r = data.confirmatory.result;
+  const s = data.snapshots;
+  return (
+    <section aria-labelledby="confirmatory-title" className="mt-6 rounded-lg border bg-surface p-5">
+      <h2 id="confirmatory-title" className="text-base font-medium">
+        Pre-registered confirmatory test (protocol P1 §7)
+      </h2>
+      <p className="mt-2 text-sm">{data.confirmatory.verdict}</p>
+      {r && (
+        <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+          <dt className="text-muted">Rows, pools</dt>
+          <dd className="font-mono text-xs">
+            {fmtInt(r.n)} rows, {fmtInt(r.pools)} pools, {fmtInt(r.deaths)} deaths
+          </dd>
+          <dt className="text-muted">ΔBrier vs baseline A</dt>
+          <dd className="font-mono text-xs">{fmtDelta(r.delta_brier)}</dd>
+          <dt className="text-muted">95% CI, pools</dt>
+          <dd className="font-mono text-xs">{r.ci_pool ? fmtInterval(r.ci_pool) : "—"}</dd>
+          <dt className="text-muted">95% CI, UTC days</dt>
+          <dd className="font-mono text-xs">{r.ci_day ? fmtInterval(r.ci_day) : "—"}</dd>
+          <dt className="text-muted">Model hashes</dt>
+          <dd className="font-mono text-xs">{r.hashes.length ? r.hashes.map(shortHash).join(", ") : "—"}</dd>
+          <dt className="text-muted">Computed</dt>
+          <dd className="font-mono text-xs">{fmtUtc(r.computed_at)}</dd>
+        </dl>
+      )}
+      <p className="mt-3 text-xs text-muted">
+        Every other number on this page is a descriptive Rug Actuary estimate and supports no claim.{" "}
+        {s.metrics_from === "nightly" &&
+          `Estimates and intervals: nightly run of ${fmtUtc(s.nightly_at)}. Counts: ${fmtUtc(s.hourly_at ?? s.nightly_at)} and live.`}
+        {s.metrics_from === "hourly" &&
+          `Estimates: hourly run of ${fmtUtc(s.hourly_at)}, without intervals until the first nightly run.`}
+      </p>
     </section>
   );
 }
@@ -525,7 +638,7 @@ function BatchesSection() {
       )}
       {q.isPending && <div className="mt-4 h-64 animate-pulse rounded-lg border bg-surface" aria-hidden />}
       {batches.length > 0 && (
-        <div className="relative mt-4 overflow-x-auto rounded-lg border">
+        <ScrollTable label="On-chain batches, scrollable">
           <table className="w-full min-w-[760px] text-left text-sm">
             <caption className="sr-only">On-chain batches, newest first</caption>
             <thead className="bg-surface-2 text-xs text-muted">
@@ -578,7 +691,7 @@ function BatchesSection() {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollTable>
       )}
       {q.data && batches.length === 0 && <p className="mt-4 text-sm text-muted">No confirmed batches yet.</p>}
       {q.hasNextPage && (

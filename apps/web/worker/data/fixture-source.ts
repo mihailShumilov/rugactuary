@@ -194,9 +194,24 @@ export function fixtureSource(load: () => Promise<FixtureTables>): DataSource {
       return (await load()).pack.decision_point_status;
     },
 
-    async latestSnapshot() {
-      const snaps = [...(await load()).pack.metrics_snapshots].sort((a, b) => b.computed_at - a.computed_at);
+    async latestSnapshot(kind) {
+      const snaps = [...(await load()).pack.metrics_snapshots]
+        .filter((s) => kind === undefined || (JSON.parse(s.json) as { kind?: string }).kind === kind)
+        .sort((a, b) => b.computed_at - a.computed_at);
       return snaps[0] ?? null;
+    },
+
+    async confirmatoryResult(analysisAt) {
+      return (await load()).pack.confirmatory_results.find((r) => r.analysis_at === analysisAt) ?? null;
+    },
+
+    async latestGateUsage() {
+      const rows = [...(await load()).pack.gate_usage_snapshots].sort((a, b) => b.computed_at - a.computed_at);
+      return rows[0] ?? null;
+    },
+
+    async getPublicText(key) {
+      return (await load()).pack.files[key] ?? null;
     },
 
     async getModelJson(hash) {

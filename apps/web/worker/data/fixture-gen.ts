@@ -274,6 +274,8 @@ export async function buildWebFixtures(): Promise<FixturePack> {
     if (g) g.push(x);
     else groups.set(key, [x]);
   }
+  /** prediction_id → block_time of its confirmed resolve batch (outcomes count as resolved from then on). */
+  const confirmedAt = new Map<string, number>();
   for (const [batchId, group] of [...groups.entries()].sort(([a], [b]) => (a < b ? -1 : 1))) {
     const outcomes = group.map((x) => x.outcome);
     const built = await buildBatch(outcomes);
@@ -295,34 +297,39 @@ export async function buildWebFixtures(): Promise<FixturePack> {
       },
       createdAt + 90,
     );
+    for (const x of group) confirmedAt.set(x.outcome.prediction_id, createdAt + 90);
     files[batchFileKey(batchId)] = new TextDecoder().decode(built.jsonl);
     files[manifestKey(batchId)] = manifestJson(row, committer);
   }
 
-  // ---------- metrics snapshot: the resolver's nightly builder over the same records (protocol P1 §7–§8) ----------
+  // ---------- metrics snapshots: the resolver's own builder over the same records (protocol P1 §7–§8) ----------
+  // The nightly run of 7 Dec 03:40 UTC (with CIs) and a later hourly one (point metrics, fresher counts), each seeing
+  // only outcomes whose resolve batch was confirmed by then. Both fixture models are `rates` (baseline A) models.
   const outcomeOf = new Map(resolved.map((x) => [x.outcome.prediction_id, x.outcome]));
-  const records: SnapshotRecord[] = points.map((pt) => {
-    const r = pt.record;
-    const o = outcomeOf.get(`${r.batch}:${r.pool}:${r.h}`);
-    return {
-      h: r.h,
-      model_hash: r.model,
-      block_time: pt.blockTime,
-      ev: o
-        ? {
-            id: o.prediction_id,
-            pool: pt.pool,
-            commitDay: new Date(pt.blockTime * 1000).toISOString().slice(0, 10),
-            p: r.p_death,
-            pA: r.p_a,
-            pB: r.p_b,
-            status: o.status,
-            reason: o.reason,
-            deathReason: o.death_reason,
-          }
-        : null,
-    };
-  });
+  const recordsAt = (t: number): SnapshotRecord[] =>
+    points.map((pt) => {
+      const r = pt.record;
+      const id = `${r.batch}:${r.pool}:${r.h}`;
+      const o = (confirmedAt.get(id) ?? Number.POSITIVE_INFINITY) <= t ? outcomeOf.get(id) : undefined;
+      return {
+        h: r.h,
+        model_hash: r.model,
+        block_time: pt.blockTime,
+        ev: o
+          ? {
+              id: o.prediction_id,
+              pool: pt.pool,
+              commitDay: new Date(pt.blockTime * 1000).toISOString().slice(0, 10),
+              p: r.p_death,
+              pA: r.p_a,
+              pB: r.p_b,
+              status: o.status,
+              reason: o.reason,
+              deathReason: o.death_reason,
+            }
+          : null,
+      };
+    });
   const skipCounts = new Map<string, { h: number; model_hash: string; reason: string; n: number }>();
   for (const k of skipped) {
     const key = `${k.record.h}:${k.record.model}:${k.skip_reason}`;
@@ -330,7 +337,14 @@ export async function buildWebFixtures(): Promise<FixturePack> {
     c.n++;
     skipCounts.set(key, c);
   }
-  const snapshot = buildMetricsSnapshot(records, [...skipCounts.values()], NOW - 1800, { bootstrap: true });
+  const ratesHashes = new Set([m0Hash, m01Hash]);
+  const skips = [...skipCounts.values()];
+  const NIGHTLY_AT = NOW - 86_400 + 3 * 3600 + 40 * 60;
+  const HOURLY_AT = NOW - 3600 + 7 * 60;
+  const snapshots = [
+    buildMetricsSnapshot(recordsAt(NIGHTLY_AT), skips, NIGHTLY_AT, { bootstrap: true, ratesHashes }),
+    buildMetricsSnapshot(recordsAt(HOURLY_AT), skips, HOURLY_AT, { bootstrap: false, ratesHashes }),
+  ];
 
   batches.sort((a, b) => a.created_at - b.created_at || (a.batch_id < b.batch_id ? -1 : 1));
   const lateDecisionPoints = skipped.length / HEADS_H.length;
@@ -357,7 +371,9 @@ export async function buildWebFixtures(): Promise<FixturePack> {
       { status: "pending", n: 14 },
       { status: "queued", n: 2 },
     ],
-    metrics_snapshots: [{ computed_at: snapshot.computed_at, json: JSON.stringify(snapshot) }],
+    metrics_snapshots: snapshots.map((x) => ({ computed_at: x.computed_at, json: JSON.stringify(x) })),
+    confirmatory_results: [],
+    gate_usage_snapshots: [],
   };
 }
 

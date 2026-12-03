@@ -1,9 +1,12 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { MetricsSnapshot } from "./api-types";
+import { CONFIRMATORY_ANALYSIS_AT, ConfirmatoryResult, MetricsSnapshot } from "./api-types";
 import {
   buildMetricsSnapshot,
+  type ConfirmatoryRow,
   cellMetrics,
+  confirmatoryTest,
+  confirmatoryVerdict,
   type EvalRow,
   equalMassBins,
   expectedCalibrationError,
@@ -125,7 +128,7 @@ describe("point metrics", () => {
           const rows = xs.map((x, i) => ({ id: `r${i}`, ...x }));
           const e = expectedCalibrationError(rows);
           expect(e).toBeGreaterThanOrEqual(0);
-          expect(e).toBeLessThanOrEqual(1);
+          expect(e).toBeLessThanOrEqual(1 + 1e-12); // float summation can overshoot by an ulp
           expect(expectedCalibrationError([...rows].reverse())).toBeCloseTo(e, 12);
         },
       ),
@@ -328,5 +331,93 @@ describe("buildMetricsSnapshot", () => {
     expect(c?.ci_pool?.brier).not.toBeNull();
     expect(c?.ci_day?.brier).not.toBeNull();
     expect(c?.ci_reliability_pool).toHaveLength(c?.metrics.reliability.length ?? -1);
+  });
+
+  it("leaves rows of rates models out of the paired baseline-A comparison and lists the included hashes", () => {
+    const snap = buildMetricsSnapshot(recs, [], S + 100, {
+      bootstrap: true,
+      resamples: 20,
+      ratesHashes: new Set([M1]),
+    });
+    const pooled = snap.cells.find((c) => c.h === 24 && c.model_hash === null);
+    const m1 = snap.cells.find((c) => c.h === 24 && c.model_hash === M1);
+    expect(pooled?.baseline_a_hashes).toEqual([M2]);
+    expect(pooled?.metrics.n_a).toBe(10); // only M2's rows
+    expect(pooled?.metrics.n).toBe(30); // the model metrics still use every row
+    expect(m1?.baseline_a_hashes).toEqual([]);
+    expect(m1?.metrics.n_a).toBe(0);
+    expect(m1?.metrics.delta_brier_a).toBeNull();
+    expect(m1?.ci_pool?.delta_brier_a).toBeNull();
+    const all = buildMetricsSnapshot(recs, [], S + 100, { bootstrap: false });
+    expect(all.cells.find((c) => c.h === 24 && c.model_hash === null)?.metrics.n_a).toBe(30);
+  });
+});
+
+describe("confirmatoryTest (protocol P1 §7)", () => {
+  const MAIN = "c".repeat(64);
+  const RATES = "d".repeat(64);
+  const AT = CONFIRMATORY_ANALYSIS_AT;
+  /** n rows over `pools` pools and 5 commit days; the model is sharper than p_a by `edge`. */
+  function rows(n: number, pools: number, edge: number, over: Partial<ConfirmatoryRow> = {}): ConfirmatoryRow[] {
+    const rand = mulberry32(42);
+    return Array.from({ length: n }, (_, i) => {
+      const dead = rand() < 0.3;
+      const pA = 0.3;
+      const p = Math.min(0.999, Math.max(0.001, dead ? pA + edge : pA - edge));
+      return {
+        h: 72,
+        model_hash: MAIN,
+        resolvedAt: AT - 3600,
+        ev: row(i, p, dead ? "dead" : "alive", { pA, pool: `p${i % pools}`, commitDay: `2026-12-0${(i % 5) + 4}` }),
+        ...over,
+      };
+    });
+  }
+
+  it("beats baseline A only when the upper CI bound is below zero; reports both CIs and the one used", () => {
+    const r = confirmatoryTest(rows(400, 150, 0.2), new Set([RATES]), { resamples: 200 });
+    expect(r.status).toBe("beats_a");
+    expect(r.ci_pool?.hi).toBeLessThan(0);
+    const w = (c: { lo: number; hi: number } | null) => (c ? c.hi - c.lo : -1);
+    expect(r.ci_used).toBe(w(r.ci_day) > w(r.ci_pool) ? "day" : "pool");
+    expect(r.hashes).toEqual([MAIN]);
+    expect(confirmatoryVerdict(r)).toMatch(/^The model beats baseline A/);
+  });
+
+  it("a model no better than baseline A does not beat it, and the verdict says so", () => {
+    const r = confirmatoryTest(rows(400, 150, -0.05), new Set(), { resamples: 200 });
+    expect(r.status).toBe("does_not_beat_a");
+    expect(r.delta_brier).toBeGreaterThan(0);
+    expect(confirmatoryVerdict(r)).toMatch(/^The model does not beat baseline A.*best-calibrated model is shipped/);
+  });
+
+  it("excludes the 24 h head, rates hashes, unresolvable rows and outcomes resolved after the analysis time", () => {
+    const base = rows(400, 150, 0.2);
+    const noise = [
+      ...rows(50, 50, -0.3, { h: 24 }),
+      ...rows(50, 50, -0.3, { model_hash: RATES }),
+      ...rows(50, 50, -0.3, { resolvedAt: AT + 1 }),
+    ].map((r, i) => ({ ...r, ev: { ...r.ev, id: `x${i}` } }));
+    const unres = rows(5, 5, 0).map((r, i) => ({
+      ...r,
+      ev: { ...r.ev, id: `u${i}`, status: "unresolvable" as const },
+    }));
+    const r = confirmatoryTest([...base, ...noise, ...unres], new Set([RATES]), { resamples: 50 });
+    const clean = confirmatoryTest(base, new Set([RATES]), { resamples: 50 });
+    expect(r.n).toBe(400);
+    expect(r.unresolvable).toBe(5);
+    expect(r.delta_brier).toBe(clean.delta_brier);
+  });
+
+  it("is not evaluable below the minimum sample on the paired rows, with no CI and no claim", () => {
+    const r = confirmatoryTest(rows(400, 90, 0.2), new Set(), { resamples: 50 });
+    expect(r).toMatchObject({ status: "not_evaluable", pools: 90, ci_pool: null, ci_used: null });
+    expect(confirmatoryVerdict(r)).toMatch(/^Not evaluable.*no claim is made either way/);
+    expect(confirmatoryVerdict(null)).toMatch(/runs once at 2026-12-15 00:00:00 UTC/);
+  });
+
+  it("its result validates against the stored ConfirmatoryResult schema", () => {
+    const r = confirmatoryTest(rows(400, 150, 0.2), new Set(), { resamples: 50 });
+    expect(() => ConfirmatoryResult.parse({ v: 1, computed_at: AT + 10, ...r, hashes: [MAIN] })).not.toThrow();
   });
 });

@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   BatchRow,
   BatchTotalsRow,
+  ConfirmatoryRow,
   type DataSource,
   modelKey,
   OutcomeCountRow,
@@ -122,11 +123,37 @@ export function d1Source(db: D1Database, bucket: R2Bucket): DataSource {
     decisionPointStatus: () =>
       all(db.prepare("SELECT status, COUNT(*) AS n FROM decision_points GROUP BY status"), StatusCountRow),
 
-    latestSnapshot: () =>
+    latestSnapshot: (kind) =>
       first(
-        db.prepare("SELECT computed_at, json FROM metrics_snapshots ORDER BY computed_at DESC LIMIT 1"),
+        kind === undefined
+          ? db.prepare("SELECT computed_at, json FROM metrics_snapshots ORDER BY computed_at DESC LIMIT 1")
+          : db
+              .prepare(
+                `SELECT computed_at, json FROM metrics_snapshots WHERE json_extract(json, '$.kind') = ?1
+                 ORDER BY computed_at DESC LIMIT 1`,
+              )
+              .bind(kind),
         SnapshotRow,
       ),
+
+    confirmatoryResult: (analysisAt) =>
+      first(
+        db
+          .prepare("SELECT analysis_at, computed_at, json FROM confirmatory_results WHERE analysis_at = ?1")
+          .bind(analysisAt),
+        ConfirmatoryRow,
+      ),
+
+    latestGateUsage: () =>
+      first(
+        db.prepare("SELECT computed_at, json FROM gate_usage_snapshots ORDER BY computed_at DESC LIMIT 1"),
+        SnapshotRow,
+      ),
+
+    async getPublicText(key) {
+      const obj = await bucket.get(key);
+      return obj === null ? null : obj.text();
+    },
 
     async getModelJson(hash) {
       const obj = await bucket.get(modelKey(hash));

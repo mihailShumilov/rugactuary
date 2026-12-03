@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { createRootRouteWithContext, Link, Outlet } from "@tanstack/react-router";
+import { Attribution } from "@/components/attribution";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
@@ -30,15 +31,8 @@ function RootLayout() {
         <Outlet />
       </main>
       <footer className="border-t">
-        <div className="mx-auto flex max-w-content flex-col gap-2 px-4 py-6 text-xs text-muted md:flex-row md:justify-between md:px-6">
-          <p>
-            Data provided by{" "}
-            <a className="underline underline-offset-2 hover:text-text" href="https://www.coingecko.com/en/api">
-              CoinGecko
-            </a>
-            . On-chain data provided by GeckoTerminal.
-          </p>
-          <p>Not financial advice.</p>
+        <div className="mx-auto max-w-content px-4 py-6 md:px-6">
+          <Attribution />
         </div>
       </footer>
     </div>

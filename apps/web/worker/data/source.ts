@@ -69,6 +69,7 @@ export type ResolvedPoolsRow = z.infer<typeof ResolvedPoolsRow>;
 export const ReasonCountRow = z.object({ reason: z.string(), n: Int });
 export const StatusCountRow = z.object({ status: z.string(), n: Int });
 export const SnapshotRow = z.object({ computed_at: Int, json: z.string() });
+export const ConfirmatoryRow = z.object({ analysis_at: Int, computed_at: Int, json: z.string() });
 export const BatchTotalsRow = z.object({ kind: z.string(), batches: Int, records: Int });
 
 export type PublicFile = { body: ReadableStream | string; etag: string | null };
@@ -91,9 +92,16 @@ export interface DataSource {
   /** Skipped decision points by reason. */
   decisionPointSkips(): Promise<z.infer<typeof ReasonCountRow>[]>;
   decisionPointStatus(): Promise<z.infer<typeof StatusCountRow>[]>;
-  latestSnapshot(): Promise<z.infer<typeof SnapshotRow> | null>;
+  /** Latest metrics snapshot; with `kind`, the latest of that kind (nightly snapshots carry the CIs). */
+  latestSnapshot(kind?: "nightly" | "hourly"): Promise<z.infer<typeof SnapshotRow> | null>;
+  /** The stored protocol §7 confirmatory result for an analysis time, or null before it ran. */
+  confirmatoryResult(analysisAt: number): Promise<z.infer<typeof ConfirmatoryRow> | null>;
+  /** Latest CoinGecko gate usage recorded by the engine's collect cron, or null. */
+  latestGateUsage(): Promise<z.infer<typeof SnapshotRow> | null>;
   /** Raw `public/models/<hash>.json`, or null. */
   getModelJson(hash: string): Promise<string | null>;
+  /** A small UTF-8 object of the PUBLIC bucket (e.g. the validation ledger and reports), or null. */
+  getPublicText(key: string): Promise<string | null>;
 }
 
 export class DataUnavailable extends Error {
@@ -103,3 +111,6 @@ export class DataUnavailable extends Error {
 export const batchFileKey = (batchId: string) => `public/batches/${batchId}.jsonl`;
 export const manifestKey = (batchId: string) => `public/batches/${batchId}.tx.json`;
 export const modelKey = (hash: string) => `public/models/${hash}.json`;
+/** Validation ledger (copy of docs/decisions/data/validation-ledger.json) and `rugml evaluate` reports (ADR 003). */
+export const validationLedgerKey = "public/validation/ledger.json";
+export const validationReportKey = (hash: string) => `public/validation/${hash}.json`;

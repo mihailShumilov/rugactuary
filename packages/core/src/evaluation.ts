@@ -4,7 +4,7 @@
  * Point metrics per (head, model hash) cell and pooled cells, the §8 unresolvable bounds, the delisted-as-alive
  * sensitivity, and the pool-grouped percentile bootstrap (seed 20261203).
  */
-import type { MetricsSnapshot, MetricsSnapshotCell } from "./api-types";
+import { CONFIRMATORY_ANALYSIS_AT, type MetricsSnapshot, type MetricsSnapshotCell } from "./api-types";
 import { compareUtf8 } from "./batch";
 import { windowEnd } from "./labels";
 import { brierScore } from "./metrics";
@@ -363,13 +363,18 @@ export type SnapshotSkip = { h: number; model_hash: string; reason: string | nul
 /**
  * Build a snapshot: per head, one cell per model hash (sorted) and one pooled cell. Hourly = point metrics;
  * nightly (`bootstrap`) adds CIs grouped by pool and by UTC commit day, and per-bin reliability CIs by pool.
+ *
+ * Baseline A comparison: rows committed by a `rates` model (`ratesHashes`: baseline A itself, e.g. M0, M0.1, whose
+ * p_a equals its p) are left out of the paired ΔBrier vs A, in per-hash and pooled cells alike; each cell lists the
+ * hashes whose rows the comparison uses (`baseline_a_hashes`).
  */
 export function buildMetricsSnapshot(
   records: readonly SnapshotRecord[],
   skips: readonly SnapshotSkip[],
   now: number,
-  opts: { bootstrap: boolean; resamples?: number },
+  opts: { bootstrap: boolean; resamples?: number; ratesHashes?: ReadonlySet<string> },
 ): MetricsSnapshot {
+  const rates = opts.ratesHashes ?? new Set<string>();
   const cells: MetricsSnapshotCell[] = [];
   for (const h of HEADS_H) {
     const head = records.filter((j) => j.h === h);
@@ -378,6 +383,9 @@ export function buildMetricsSnapshot(
       const part = model === null ? head : head.filter((j) => j.model_hash === model);
       if (part.length === 0 && model !== null) continue;
       const ev = part.flatMap((j) => (j.ev ? [j.ev] : []));
+      const isRates = new Set(part.filter((j) => j.ev && rates.has(j.model_hash)).map((j) => j.ev?.id));
+      // Rows of a rates model carry no baseline-A comparison (p_a = p); everything else is unchanged.
+      const evA = ev.map((r) => (isRates.has(r.id) ? { ...r, pA: null } : r));
       const times = part.map((j) => j.block_time);
       const skipped: Record<string, number> = {};
       for (const k of skips.filter((x) => x.h === h && (model === null || x.model_hash === model)))
@@ -392,12 +400,13 @@ export function buildMetricsSnapshot(
         overdue: part.filter((j) => j.ev === null && windowEnd(j.block_time, h) + OVERDUE_AFTER_S <= now).length,
         invalid: part.filter((j) => j.ev === null && j.invalid === true).length,
         skipped,
-        metrics: cellMetrics(ev),
+        baseline_a_hashes: [...new Set(part.map((j) => j.model_hash))].filter((x) => !rates.has(x)).sort(),
+        metrics: cellMetrics(evA),
       };
       if (opts.bootstrap) {
         const o = opts.resamples === undefined ? {} : { resamples: opts.resamples };
-        cell.ci_pool = groupedBootstrapCi(ev, (r) => r.pool, undefined, o);
-        cell.ci_day = groupedBootstrapCi(ev, (r) => r.commitDay, undefined, o);
+        cell.ci_pool = groupedBootstrapCi(evA, (r) => r.pool, undefined, o);
+        cell.ci_day = groupedBootstrapCi(evA, (r) => r.commitDay, undefined, o);
         cell.ci_reliability_pool = reliabilityBinCis(ev, (r) => r.pool, o);
       }
       cells.push(cell);
@@ -408,7 +417,108 @@ export function buildMetricsSnapshot(
     kind: opts.bootstrap ? "nightly" : "hourly",
     computed_at: now,
     label_version: LABEL_VERSION,
-    note: "Rug Actuary estimate. Interim and descriptive before the confirmatory analysis time (protocol P1 §7).",
+    note: "Rug Actuary estimate. Descriptive only; the one confirmatory test is stored separately (protocol P1 §7).",
     cells,
   };
+}
+
+// ---------- the confirmatory test (protocol P1 §7), run once at the analysis time ----------
+
+export const CONFIRMATORY_TEST_HEAD = 72;
+
+/** A committed record with its outcome. `resolvedAt` = outcome resolution time; the resolve batch is confirmed. */
+export type ConfirmatoryRow = { h: number; model_hash: string; resolvedAt: number; ev: EvalRow };
+
+export type ConfirmatoryOutcome = {
+  status: "beats_a" | "does_not_beat_a" | "not_evaluable";
+  analysis_at: number;
+  head: 72;
+  /** Non-rates hashes pooled by the test. */
+  hashes: string[];
+  /** Paired rows: resolved (dead | alive) with a committed p_a. */
+  n: number;
+  pools: number;
+  deaths: number;
+  unresolvable: number;
+  brier_model: number | null;
+  brier_a: number | null;
+  delta_brier: number | null;
+  ci_pool: Ci | null;
+  ci_day: Ci | null;
+  /** The interval the claim uses: the wider of pool and day bootstrap (§7: day sensitivity counts if wider). */
+  ci_used: "pool" | "day" | null;
+  resamples: number;
+  seed: number;
+};
+
+/**
+ * Protocol P1 §7 confirmatory test: 72 h records committed under non-`rates` hashes (`ratesHashes` = M0-type
+ * baseline-A models), outcome resolved at or before `analysisAt` (callers pass only outcomes in confirmed resolve
+ * batches), pooled. ΔBrier = Brier(model) − Brier(committed p_a), paired 95% percentile bootstrap. Below the minimum
+ * sample on the paired rows: "not_evaluable". "beats_a" iff the upper bound of the wider CI is < 0.
+ */
+export function confirmatoryTest(
+  rows: readonly ConfirmatoryRow[],
+  ratesHashes: ReadonlySet<string>,
+  opts: { analysisAt?: number; resamples?: number; seed?: number } = {},
+): ConfirmatoryOutcome {
+  const analysisAt = opts.analysisAt ?? CONFIRMATORY_ANALYSIS_AT;
+  const resamples = opts.resamples ?? BOOTSTRAP_RESAMPLES;
+  const seed = opts.seed ?? BOOTSTRAP_SEED;
+  const inTest = rows.filter(
+    (r) => r.h === CONFIRMATORY_TEST_HEAD && !ratesHashes.has(r.model_hash) && r.resolvedAt <= analysisAt,
+  );
+  const paired = inTest.filter((r) => r.ev.status !== "unresolvable" && r.ev.pA !== null).map((r) => r.ev);
+  const deaths = paired.filter((r) => r.status === "dead").length;
+  const pools = new Set(paired.map((r) => r.pool)).size;
+  const d = pairedDelta(paired, (r) => r.pA);
+  const base = {
+    analysis_at: analysisAt,
+    head: 72 as const,
+    hashes: [...new Set(inTest.map((r) => r.model_hash))].sort(),
+    n: paired.length,
+    pools,
+    deaths,
+    unresolvable: inTest.filter((r) => r.ev.status === "unresolvable").length,
+    brier_model: paired.length ? fin(brierScore(scoredRows(paired))) : null,
+    brier_a: paired.length ? fin(d.brier) : null,
+    delta_brier: paired.length ? fin(d.delta) : null,
+    resamples,
+    seed,
+  };
+  if (!meetsMinimumSample(paired.length, pools, deaths))
+    return { ...base, status: "not_evaluable", ci_pool: null, ci_day: null, ci_used: null };
+  const stat = { delta: (rs: readonly EvalRow[]) => pairedDelta(rs, (r) => r.pA).delta };
+  const o = { resamples, seed };
+  const ciPool = groupedBootstrapCi(paired, (r) => r.pool, stat, o).delta ?? null;
+  const ciDay = groupedBootstrapCi(paired, (r) => r.commitDay, stat, o).delta ?? null;
+  const width = (c: Ci | null) => (c ? c.hi - c.lo : -1);
+  const used = width(ciDay) > width(ciPool) ? "day" : "pool";
+  const ci = used === "day" ? ciDay : ciPool;
+  return {
+    ...base,
+    status: ci !== null && ci.hi < 0 ? "beats_a" : "does_not_beat_a",
+    ci_pool: ciPool,
+    ci_day: ciDay,
+    ci_used: ci === null ? null : used,
+  };
+}
+
+const fmt3 = (x: number | null) => (x === null ? "n/a" : x.toFixed(3));
+
+/** The protocol P1 §9 sentence for the confirmatory result, including the negative and not-evaluable cases. */
+export function confirmatoryVerdict(
+  r: Pick<ConfirmatoryOutcome, "status" | "n" | "pools" | "delta_brier" | "ci_pool" | "ci_day" | "ci_used"> | null,
+  analysisAt: number = CONFIRMATORY_ANALYSIS_AT,
+): string {
+  const when = new Date(analysisAt * 1000).toISOString().replace(".000Z", " UTC").replace("T", " ");
+  if (r === null)
+    return `The confirmatory test runs once at ${when} on the 72 h head. Until then every number here is descriptive, and nothing supports a "beats baseline A" claim.`;
+  if (r.status === "not_evaluable")
+    return `Not evaluable: at ${when} the pooled 72 h rows of non-baseline models (${r.n} rows, ${r.pools} pools) were below the protocol minimum sample, so no claim is made either way.`;
+  const ci = r.ci_used === "day" ? r.ci_day : r.ci_pool;
+  const range = ci ? `95% CI ${fmt3(ci.lo)} to ${fmt3(ci.hi)}, ${r.ci_used} bootstrap` : "no interval";
+  if (r.status === "beats_a")
+    return `The model beats baseline A on the pre-registered test: ΔBrier ${fmt3(r.delta_brier)} (${range}) over ${r.n} rows from ${r.pools} pools; the whole interval is below zero.`;
+  return `The model does not beat baseline A on the pre-registered test: ΔBrier ${fmt3(r.delta_brier)} (${range}) over ${r.n} rows from ${r.pools} pools; the interval does not lie below zero. Per protocol §9, the best-calibrated model is shipped.`;
 }

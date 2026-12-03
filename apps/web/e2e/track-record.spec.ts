@@ -6,13 +6,10 @@ test.describe("/track-record (fixtures mode)", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Track record" })).toBeVisible();
     await expect(page.getByText("Synthetic fixture data.")).toBeVisible();
 
-    // Protocol memo card with its Solscan link
+    // Protocol memo card; fixtures mode has synthetic signatures, so no explorer link
     const protocol = page.locator("div", { has: page.getByRole("heading", { name: "Protocol P1 commitment" }) }).last();
     await expect(protocol.getByText(/^RA1\|protocol\|/)).toBeVisible();
-    await expect(protocol.getByRole("link", { name: /Solscan/ })).toHaveAttribute(
-      "href",
-      /^https:\/\/solscan\.io\/tx\//,
-    );
+    await expect(protocol.getByRole("link", { name: /Solscan/ })).toHaveCount(0);
 
     // Verify one-liner
     await expect(page.getByRole("figure", { name: "verify command" }).locator("code")).toContainText(
@@ -30,8 +27,15 @@ test.describe("/track-record (fixtures mode)", () => {
 
     await expect(page.getByText("Brier if unresolvable rows died / survived").first()).toBeVisible();
     await expect(page.getByText(/Baseline A \(committed p_a\)/).first()).toBeVisible();
-    await expect(page.getByText("Not yet evaluable").first()).toBeVisible();
-    await expect(page.getByText(/Interim and descriptive\./)).toBeVisible();
+    await expect(page.getByText("Binned ECE is bootstrap-biased; interval not shown.").first()).toBeVisible();
+    await expect(page.getByText("Baseline C").first()).toBeVisible();
+    await expect(page.getByText("No validation fold (baseline A model)").first()).toBeVisible();
+    // The confirmatory verdict is stored once by the engine; before then the page says when it runs
+    const confirmatory = page.getByRole("region", { name: "Pre-registered confirmatory test (protocol P1 §7)" });
+    await expect(confirmatory.getByText(/runs once at 2026-12-15/)).toBeVisible();
+    await expect(confirmatory.getByText(/Estimates and intervals: nightly run of/)).toBeVisible();
+    // Scrollable tables are keyboard-focusable regions
+    await expect(page.getByRole("region", { name: "On-chain batches, scrollable" })).toHaveAttribute("tabindex", "0");
 
     // Batches table with Solscan links and paging
     const table = page.getByRole("table", { name: "On-chain batches, newest first" });
@@ -39,7 +43,8 @@ test.describe("/track-record (fixtures mode)", () => {
     await page.getByRole("button", { name: "Load older batches" }).click();
     await expect(table.getByRole("row")).toHaveCount(41);
 
-    // Attribution and estimate labels
+    // Attribution once (root footer) and estimate labels
+    await expect(page.getByRole("link", { name: "Data provided by CoinGecko" })).toHaveCount(1);
     await expect(page.getByRole("link", { name: "Data provided by CoinGecko" })).toBeVisible();
     await expect(page.getByRole("link", { name: "On-chain data provided by GeckoTerminal" })).toBeVisible();
     await expect(page.getByText(/Rug Actuary estimates/).first()).toBeVisible();
