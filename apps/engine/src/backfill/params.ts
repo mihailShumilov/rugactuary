@@ -123,8 +123,8 @@ export function estimateCredits(
     listedPerHourPerDex: 150,
     prescreenPassFrac: 0.15,
     inScopeFrac: 0.05,
-    tradePagesPerCandidate: 6,
-    tradePagesPerInScope: 20,
+    tradePagesPerCandidate: 5,
+    tradePagesPerInScope: 15,
     liqPagesPerInScope: 1,
   },
 ) {
@@ -139,7 +139,8 @@ export function estimateCredits(
   const trades =
     (candidates - inScope) * a.tradePagesPerCandidate + inScope * Math.min(p.max_trade_pages, a.tradePagesPerInScope);
   const tokenAndLiq = inScope * (1 + a.liqPagesPerInScope);
-  const total = Math.round(discovery + ohlcv + trades + tokenAndLiq);
+  const laterLabelPass = inScope; // one OHLCV call per featured pool when its 168 h heads mature
+  const total = Math.round(discovery + ohlcv + trades + tokenAndLiq + laterLabelPass);
   return {
     hours,
     slices,
@@ -148,6 +149,7 @@ export function estimateCredits(
     ohlcv,
     trades: Math.round(trades),
     token_and_liquidity: Math.round(tokenAndLiq),
+    later_label_pass: Math.round(laterLabelPass),
     expected_credits: total,
     expected_in_scope_pools: Math.round(inScope),
     assumptions: a,

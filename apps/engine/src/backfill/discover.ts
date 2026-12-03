@@ -4,7 +4,7 @@
  * megafilter (sort pool_created_at_desc, no reserve / volume / tx filter: nothing observed after t0 selects pools)
  * with pool_created_hour_min/max bracketing [slice_start, slice_start + 1 h) at call time; every page is read up to
  * `max_slice_pages`. Items are kept when created inside the slice hour and statically in scope (DEX, quote wSOL /
- * USDC by mint, base mint not a major). The sample is the first `per_slice` candidates ranked by
+ * USDC by mint, base mint not a major) and not already in the forward `pools` table. The sample is the first `per_slice` candidates ranked by
  * sha256(seed|slice|dex|pool), so it does not depend on listing order. A `done` slice is never listed again.
  */
 import { BudgetExceeded, type CoinGeckoClient, CoinGeckoHttpError } from "@rug-actuary/coingecko";
@@ -128,9 +128,21 @@ export async function discoverSlice(
     if ((kind !== "SOL" && kind !== "USDC") || isMajor(base)) continue;
     candidates.push({ item: it, base, quote, kind });
   }
+  // Pools the forward collector already tracks are never backfilled: the two populations stay disjoint, so no
+  // pool can be in a forward fold and a backfill row at once.
+  const forward = new Set<string>();
+  const addrs = candidates.map((c) => c.item.attributes.address);
+  for (let i = 0; i < addrs.length; i += 50) {
+    const part = addrs.slice(i, i + 50);
+    const rows = await d.db
+      .prepare(`SELECT pool_address FROM pools WHERE pool_address IN (${part.map(() => "?").join(",")})`)
+      .bind(...part)
+      .all<{ pool_address: string }>();
+    for (const r of rows.results) forward.add(r.pool_address);
+  }
   const chosen = new Set(
     await sampleBySeed(
-      candidates.map((c) => c.item.attributes.address),
+      addrs.filter((a) => !forward.has(a)),
       `${p.seed}|${sliceStart}|${dex}`,
       p.per_slice,
       sha256Hex,

@@ -127,7 +127,15 @@ describe("discoverSlice", () => {
       const page = Number(u.searchParams.get("page"));
       return { data: page === 1 ? items.slice(0, 20) : items.slice(20) };
     };
-    const p = params({ per_slice: 5 });
+    // A pool the forward collector already tracks is never sampled (disjoint populations).
+    const tracked = addr("Pa", 3);
+    await env.DB.prepare(
+      `INSERT INTO pools (pool_address, dex_id, base_mint, quote_mint, quote_kind, created_at, first_seen_at, source)
+       VALUES (?, 'pumpswap', ?, ?, 'SOL', ?, ?, 'forward')`,
+    )
+      .bind(tracked, addr("Base", 0), SOL, slice, slice)
+      .run();
+    const p = params({ per_slice: 19 });
     const r = await discoverSlice(
       deps(route, calls, okGate, () => now),
       "bf-d",
@@ -135,11 +143,13 @@ describe("discoverSlice", () => {
       slice,
       "pumpswap",
     );
-    expect(r).toEqual({ kind: "done", listed: 23, candidates: 20, sampled: 5, pages: 2, truncated: false });
+    expect(r).toEqual({ kind: "done", listed: 23, candidates: 20, sampled: 19, pages: 2, truncated: false });
     const hourMin = Number(new URL(`https://x${calls[0]}`).searchParams.get("pool_created_hour_min"));
     expect(hourMin).toBeCloseTo((now - slice - H) / H, 2);
     const rows = await env.DB.prepare("SELECT pool_address, status FROM backfill_pools").all();
-    expect(rows.results).toHaveLength(5);
+    expect(rows.results).toHaveLength(19);
+    expect(rows.results.some((x) => (x as { pool_address: string }).pool_address === tracked)).toBe(false);
+    await env.DB.prepare("DELETE FROM pools").run();
     expect(rows.results.every((x) => (x as { status: string }).status === "pending")).toBe(true);
 
     expect(
