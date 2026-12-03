@@ -25,6 +25,7 @@ import {
   isScopeDex,
   kaplanMeier,
   kmObservationsFromHeads,
+  LatestResponse,
   loadModel,
   lossHeadOf,
   MAX_BUDGET_USD,
@@ -95,6 +96,7 @@ const CACHE = {
   token: "public, max-age=60, stale-while-revalidate=300",
   size: "public, max-age=30",
   cohorts: "public, max-age=3600",
+  latest: "public, max-age=60, stale-while-revalidate=120",
 } as const;
 
 const MintParam = z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/, "base58 token address");
@@ -416,7 +418,11 @@ function curvesOf(rows: readonly ResolvedRow[]): CohortCurve[] {
   const byKey = new Map<string, ResolvedHead[]>();
   for (const { key, head } of resolvedHeads(rows)) byKey.set(key, [...(byKey.get(key) ?? []), head]);
   return [...byKey]
-    .map(([key, heads]) => cohortCurveView(key, kaplanMeier(kmObservationsFromHeads(heads))))
+    .map(([key, heads]) => {
+      const obs = kmObservationsFromHeads(heads);
+      const followUpH = obs.reduce((m, o) => Math.max(m, o.duration), 0) / 3600;
+      return cohortCurveView(key, kaplanMeier(obs), followUpH);
+    })
     .sort((a, b) => b.n - a.n || a.key.localeCompare(b.key));
 }
 
@@ -694,6 +700,35 @@ tokenApp.get("/api/token/:mint/size", async (c) => {
         };
   c.header("cache-control", CACHE.size);
   return c.json(SizeResponse.parse(body));
+});
+
+/** Home board: newest committed in-scope forecasts (72 h head), one per token. No query parameters. */
+const LATEST_ROWS = 12;
+tokenApp.get("/api/latest", async (c) => {
+  if (Object.keys(c.req.query()).length > 0)
+    throw new ApiFailure(400, "bad_request", "This endpoint takes no query parameters.");
+  const snap = await (await sourceOf(c.env)).latest(LATEST_ROWS);
+  const body = LatestResponse.safeParse({
+    generated_at: nowS(),
+    mode: modeOf(c),
+    totals: { committed_forecasts: snap.committed_forecasts, commit_batches: snap.commit_batches },
+    rows: snap.rows.map((r) => ({
+      mint: r.mint,
+      symbol: null,
+      dex: r.dex,
+      quote: r.quote,
+      h: r.h,
+      p_death: r.p_death,
+      t0: r.t0,
+      model_short: r.model_hash?.slice(0, 12) ?? null,
+      batch_id: r.batch_id,
+      batch_status: r.batch_id === null ? "none" : "confirmed",
+      note: r.note,
+    })),
+  });
+  if (!body.success) throw new ApiFailure(500, "schema_mismatch", "Response failed its schema");
+  c.header("cache-control", CACHE.latest);
+  return c.json(body.data);
 });
 
 tokenApp.get("/api/cohorts", async (c) => {

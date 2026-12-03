@@ -3,8 +3,10 @@
  * styles/app.css, not the screens.
  */
 import { shortAddress } from "@rug-actuary/core";
+import { useQuery } from "@tanstack/react-query";
 import { Check, Copy, ExternalLink, Info } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
+import { fetchHealth } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 export function Card({
@@ -134,24 +136,51 @@ export function InfoPop({ label, children }: { label: string; children: ReactNod
   );
 }
 
-export function Banner({ children }: { children: ReactNode }) {
+export function Banner({ children, tone = "warn" }: { children: ReactNode; tone?: "warn" | "calm" }) {
   return (
     <div
       role="status"
-      className="flex h-10 items-center justify-center border-b-2 border-border bg-sticker-yellow px-4 text-center text-sm font-bold text-ink"
+      className={cn(
+        "flex h-10 items-center justify-center border-b-2 border-border px-4 text-center text-sm font-bold",
+        tone === "warn" ? "bg-sticker-yellow text-ink" : "bg-surface-2 text-text",
+      )}
     >
       {children}
     </div>
   );
 }
 
+/**
+ * Mode strip under the header (mode comes from /api/health). Its 40 px are reserved while the request is pending and
+ * kept in every mode (live shows a calm strip), so the page never shifts when the answer arrives.
+ */
+export function ModeBanner({ generatedAt }: { generatedAt?: number | undefined }) {
+  const health = useQuery({ queryKey: ["health"], queryFn: fetchHealth });
+  if (health.isPending) return <div aria-hidden className="h-10 border-b-2 border-transparent" />;
+  const mode = health.data?.mode;
+  if (mode === "fixtures") return <Banner>synthetic demo data · every number here is invented</Banner>;
+  if (mode === "replay")
+    return <Banner>replay mode · stored data{generatedAt ? ` as of ${formatTime(generatedAt)}` : ""}</Banner>;
+  return (
+    <Banner tone="calm">live · forecasts are Rug Actuary estimates, committed on Solana before the outcome</Banner>
+  );
+}
+
 export type RiskLevel = { word: string; text: string; bar: string };
 
-/** Risk word for a probability. Always shown next to the number, never color alone. */
+/**
+ * Risk word for a death probability over the horizon shown next to it (24 h, 72 h or 7 d): low < 10%, elevated 10-30%,
+ * high >= 30%. Always rendered beside the number and the horizon, never color alone. Documented in the design-system
+ * skill; these are display bands, not model outputs, and say nothing about intent (soft death is not a scam label).
+ */
+export const RISK_BANDS = { elevated: 0.1, high: 0.3 } as const;
+
 export function riskOf(p: number): RiskLevel {
-  if (p < 0.3) return { word: "lower rug risk", text: "text-risk-low-on-ink", bar: "bg-risk-low-on-ink" };
-  if (p < 0.6) return { word: "medium rug risk", text: "text-risk-mid-on-ink", bar: "bg-risk-mid-on-ink" };
-  return { word: "high rug risk", text: "text-risk-high-on-ink", bar: "bg-risk-high-on-ink" };
+  if (p < RISK_BANDS.elevated)
+    return { word: "low death risk", text: "text-risk-low-on-ink", bar: "bg-risk-low-on-ink" };
+  if (p < RISK_BANDS.high)
+    return { word: "elevated death risk", text: "text-risk-mid-on-ink", bar: "bg-risk-mid-on-ink" };
+  return { word: "high death risk", text: "text-risk-high-on-ink", bar: "bg-risk-high-on-ink" };
 }
 
 export function formatTime(unix: number): string {

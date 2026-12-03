@@ -67,8 +67,9 @@ export function CommitReceipt({ report }: { report: OkReport }) {
     <Card aria-labelledby="receipt-title">
       <CardTitle id="receipt-title">receipts on Solana</CardTitle>
       <p className="mt-1 text-sm text-muted">
-        This forecast was written into a public batch and its root committed in a Solana memo, so it can't be edited
-        after the fact.
+        {report.mode === "fixtures"
+          ? "In live mode a forecast is written into a public batch and its root committed in a Solana memo, so it can't be edited after the fact. This entry is synthetic: it was never committed."
+          : "This forecast was written into a public batch and its root committed in a Solana memo, so it can't be edited after the fact."}
       </p>
       <dl className="mt-4 grid gap-x-4 gap-y-3 text-sm sm:grid-cols-[8rem_1fr]">
         {rows.map(({ k, v }) => (
@@ -78,15 +79,22 @@ export function CommitReceipt({ report }: { report: OkReport }) {
           </div>
         ))}
       </dl>
-      <div className="mt-4">
-        <p className="text-sm font-bold">check it yourself</p>
-        <div className="mt-2 flex items-start gap-2">
-          <code className="block grow break-all rounded-md border-2 border-border bg-surface-2 p-3 font-mono text-xs">
-            {r.verify_command}
-          </code>
-          <CopyButton text={r.verify_command} label="Copy verify command" />
+      {report.mode === "fixtures" ? (
+        <p className="mt-4 rounded-md border-2 border-dashed border-border p-3 text-sm">
+          <span className="font-bold">synthetic demo data.</span> Nothing here was committed on Solana, so there is no
+          verify command for it. In live mode this card shows one you can run against the public batch file.
+        </p>
+      ) : (
+        <div className="mt-4">
+          <p className="text-sm font-bold">check it yourself</p>
+          <div className="mt-2 flex items-start gap-2">
+            <code className="block grow break-all rounded-md border-2 border-border bg-surface-2 p-3 font-mono text-xs">
+              {r.verify_command}
+            </code>
+            <CopyButton text={r.verify_command} label="Copy verify command" />
+          </div>
         </div>
-      </div>
+      )}
     </Card>
   );
 }

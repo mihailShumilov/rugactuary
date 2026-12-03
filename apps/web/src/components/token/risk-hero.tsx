@@ -56,7 +56,7 @@ export function RiskHero({ report, xray }: { report: OkReport; xray: boolean }) 
       className="foil-border holo-edge tilt relative border-4 border-transparent"
     >
       <h2 id="hero-title" className="sr-only">
-        Rug risk
+        Death risk
       </h2>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div role="tablist" aria-label="Forecast horizon" className="flex gap-2">
