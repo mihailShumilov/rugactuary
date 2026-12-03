@@ -2,6 +2,7 @@
  * Read-only data access for the token screen. Two implementations over the same rows: D1 + R2 (`live` / `replay`)
  * and the synthetic token pack (`fixtures`, `pnpm demo`). Route code (`../token.ts`) is shared.
  */
+import { scopeReasonText, skipReasonText } from "@rug-actuary/core";
 import { z } from "zod";
 
 const Int = z.number().int();
@@ -72,7 +73,25 @@ export const DriverRow = z.object({
 });
 export type DriverRow = z.infer<typeof DriverRow>;
 
+/** One token's newest committed 72 h head (home board). `p_death` null = a token without a forecast (demo rows). */
+export const LatestSourceRow = z.object({
+  mint: z.string(),
+  dex: z.string(),
+  quote: z.string(),
+  h: z.literal(72),
+  p_death: z.number().nullable(),
+  t0: Int,
+  model_hash: Hex64.nullable(),
+  batch_id: z.string().nullable(),
+  note: z.string().nullable(),
+});
+export type LatestSourceRow = z.infer<typeof LatestSourceRow>;
+
+export type LatestSnapshot = { rows: LatestSourceRow[]; committed_forecasts: number; commit_batches: number };
+
 export interface TokenSource {
+  /** Newest committed in-scope 72 h forecasts, one per token, newest first, plus the live committed counts. */
+  latest(limit: number): Promise<LatestSnapshot>;
   /** Pools whose base token is `mint`, newest first. */
   poolsForMint(mint: string): Promise<PoolRow[]>;
   /** Committed rows of the pool's latest committed t0 (up to 3 heads), ordered by h. */
@@ -122,6 +141,27 @@ export function d1TokenSource(db: D1Database, bucket: R2Bucket): TokenSource {
   };
   const committedJoin = `FROM predictions p JOIN batches b ON b.batch_id = p.batch_id AND b.kind = 'commit' AND b.status = 'confirmed'`;
   return {
+    async latest(limit) {
+      // A pool has up to four decision points per t0; read a bounded multiple, then keep the newest per token.
+      const rows = await all(
+        LatestSourceRow,
+        `SELECT pl.base_mint AS mint, pl.dex_id AS dex, pl.quote_kind AS quote, p.h, p.p_death, p.t0,
+           p.model_hash, p.batch_id, NULL AS note
+         FROM predictions p
+         JOIN batches b ON b.batch_id = p.batch_id AND b.kind = 'commit' AND b.status = 'confirmed'
+         JOIN pools pl ON pl.pool_address = p.pool_address AND pl.in_scope = 1
+         WHERE p.status = 'committed' AND p.h = 72
+         ORDER BY p.t0 DESC, p.offset_h DESC LIMIT ?`,
+        limit * 4,
+      );
+      const seen = new Set<string>();
+      const newest = rows.filter((r) => !seen.has(r.mint) && seen.add(r.mint)).slice(0, limit);
+      const totals = await first(
+        z.object({ batches: Int, records: Int }),
+        `SELECT COUNT(*) AS batches, COALESCE(SUM(n), 0) AS records FROM batches WHERE kind = 'commit' AND status = 'confirmed'`,
+      );
+      return { rows: newest, committed_forecasts: totals?.records ?? 0, commit_batches: totals?.batches ?? 0 };
+    },
     poolsForMint: (mint) =>
       all(
         PoolRow,
@@ -249,6 +289,33 @@ export type TokenPack = z.infer<typeof TokenPack>;
 
 export function packTokenSource(pack: TokenPack): TokenSource {
   return {
+    async latest(limit) {
+      // The pack lists its four demo tokens: two with committed forecasts, two showing the no-number states.
+      const rows = pack.pools
+        .map((pool): LatestSourceRow => {
+          const c = pack.committed.find((r) => r.pool === pool.pool_address && r.h === 72);
+          const point = pack.points.find((p) => p.pool === pool.pool_address);
+          const note = c
+            ? null
+            : pool.in_scope === 0
+              ? scopeReasonText(pool.scope_reason)
+              : skipReasonText(point?.reason ?? null);
+          return {
+            mint: pool.base_mint,
+            dex: pool.dex_id,
+            quote: pool.quote_kind,
+            h: 72,
+            p_death: c?.p_death ?? null,
+            t0: c?.t0 ?? pool.created_at,
+            model_hash: c?.model_hash ?? null,
+            batch_id: c?.batch_id ?? null,
+            note,
+          };
+        })
+        .sort((a, b) => Number(b.p_death !== null) - Number(a.p_death !== null) || b.t0 - a.t0)
+        .slice(0, limit);
+      return { rows, committed_forecasts: pack.committed.length, commit_batches: pack.batches.length };
+    },
     poolsForMint: async (mint) =>
       pack.pools.filter((p) => p.base_mint === mint).sort((a, b) => b.created_at - a.created_at),
     async latestCommitted(pool) {

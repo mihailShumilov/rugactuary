@@ -455,6 +455,13 @@ export const StatusResponse = z.strictObject({
     resolve: BatchSummary.nullable(),
     snapshot_at: UnixSeconds.nullable(),
   }),
+  /** Confirmed batches and the records they hold, by kind. */
+  totals: z.strictObject({
+    commit_batches: Count,
+    resolve_batches: Count,
+    committed_records: Count,
+    resolved_records: Count,
+  }),
   decision_points: z.array(z.strictObject({ status: z.string(), n: Count })),
   gate: z.discriminatedUnion("available", [
     z.strictObject({

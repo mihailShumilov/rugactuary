@@ -13,6 +13,7 @@ import { ExternalLink } from "lucide-react";
 import type { ReactNode } from "react";
 import { CopyCommand } from "@/components/copy-command";
 import { ReliabilityDiagram, reliabilityTakeaway } from "@/components/reliability-diagram";
+import { ModeBanner } from "@/components/token/ui";
 import { Button } from "@/components/ui/button";
 import { batchesQuery, trackRecordQuery } from "@/lib/api";
 import {
@@ -37,30 +38,34 @@ export const Route = createFileRoute("/track-record")({
 function TrackRecordPage() {
   const tr = useQuery(trackRecordQuery);
   return (
-    <div className="mx-auto max-w-content px-4 py-10 md:px-6 md:py-14">
-      <span className="sticker-settle inline-block -rotate-3 rounded-md border-2 border-sticker-ink bg-sticker-yellow px-3 py-1 font-mono text-xs font-extrabold uppercase tracking-widest text-ink">
-        Proof
-      </span>
-      <h1 className="mt-3 text-2xl font-extrabold tracking-tight">track record</h1>
-      <p className="mt-3 max-w-3xl text-base text-muted">
-        Every forecast is committed on Solana before its outcome can be known. This page lists the commitments, the
-        outcomes and how well the committed probabilities were calibrated, under the pre-registered protocol P1.
-      </p>
+    <>
+      <ModeBanner />
+      <div className="mx-auto max-w-content px-4 py-10 md:px-6 md:py-14">
+        <span className="sticker-settle inline-block -rotate-3 rounded-md border-2 border-sticker-ink bg-sticker-yellow px-3 py-1 font-mono text-xs font-extrabold uppercase tracking-widest text-ink">
+          Proof
+        </span>
+        <h1 className="mt-3 text-2xl font-extrabold tracking-tight">track record</h1>
+        <p className="mt-3 max-w-3xl text-base text-muted">
+          Every forecast is committed on Solana before its outcome can be known. This page lists the commitments, the
+          outcomes and the scores of the committed probabilities as they resolve, under the pre-registered protocol P1.
+          Calibration is shown per head once enough outcomes exist.
+        </p>
 
-      <div aria-live="polite" aria-busy={tr.isPending}>
-        {tr.isPending && <PageSkeleton />}
-        {tr.isError && (
-          <div role="alert" className="mt-8 rounded-lg border-2 bg-surface p-6">
-            <p className="font-medium">Could not load the track record.</p>
-            <p className="mt-1 text-sm text-muted">{tr.error.message}. Check your connection and try again.</p>
-            <Button className="mt-4" variant="outline" onClick={() => void tr.refetch()}>
-              Retry
-            </Button>
-          </div>
-        )}
-        {tr.data && <TrackRecordBody data={tr.data} />}
+        <div aria-live="polite" aria-busy={tr.isPending}>
+          {tr.isPending && <PageSkeleton />}
+          {tr.isError && (
+            <div role="alert" className="mt-8 rounded-lg border-2 bg-surface p-6">
+              <p className="font-medium">Could not load the track record.</p>
+              <p className="mt-1 text-sm text-muted">{tr.error.message}. Check your connection and try again.</p>
+              <Button className="mt-4" variant="outline" onClick={() => void tr.refetch()}>
+                Retry
+              </Button>
+            </div>
+          )}
+          {tr.data && <TrackRecordBody data={tr.data} />}
+        </div>
       </div>
-    </div>
+    </>
   );
 }
 
@@ -132,7 +137,12 @@ function TrackRecordBody({ data }: { data: TrackRecord }) {
             the Memo read from the chain through your own RPC.
           </p>
           <div className="mt-3">
-            {data.latest_commit ? (
+            {data.mode === "fixtures" ? (
+              <p className="text-sm text-muted">
+                Not available in the synthetic demo: nothing here was committed on Solana, so the verifier would find no
+                memo to compare. In live mode this card shows the command for the latest batch.
+              </p>
+            ) : data.latest_commit ? (
               <CopyCommand
                 label="verify command"
                 command={`pnpm verify batch ${data.latest_commit.batch_id} --base-url ${base}${committerFlag}`}

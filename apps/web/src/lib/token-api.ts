@@ -1,4 +1,4 @@
-import { CohortsResponse, SizeResponse, TokenReport } from "@rug-actuary/core";
+import { CohortsResponse, LatestResponse, SizeResponse, TokenReport } from "@rug-actuary/core";
 import { queryOptions } from "@tanstack/react-query";
 import type { z } from "zod";
 
@@ -52,6 +52,13 @@ export const cohortsQuery = () =>
     queryFn: () => getJson("/api/cohorts", CohortsResponse),
     staleTime: 3_600_000,
   });
+
+/** Home board; the Worker caches it for about 60 s, so the client treats it as fresh for the same time. */
+export const latestQuery = queryOptions({
+  queryKey: ["latest"],
+  queryFn: () => getJson("/api/latest", LatestResponse),
+  staleTime: 60_000,
+});
 
 export type OkReport = Extract<TokenReport, { status: "ok" }>;
 export type CohortCurveData = NonNullable<OkReport["cohort"]["curve"]>;
