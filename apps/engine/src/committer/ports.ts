@@ -34,6 +34,8 @@ export type PredictionRow = {
   recordJcs: string;
 };
 
+export type OutcomeRow = { predictionId: string; recordJcs: string | null };
+
 /** `batch_sealed`: the prediction arrived after its cycle batch was built (the predictor must use the next cycle id). */
 export type SkipReason = "commit_late" | "invalid_t0" | "batch_sealed" | "invalid_record" | "commit_error";
 
@@ -43,6 +45,8 @@ export interface CommitterStore {
   pendingPredictions(batchId: string): Promise<PredictionRow[]>;
   /** Predictions frozen into a built batch (status `batched` or `committed`). */
   batchedPredictions(batchId: string): Promise<PredictionRow[]>;
+  /** Outcome records (canonical JSON) of a resolve batch; membership is fixed when the resolver writes them. */
+  resolveOutcomes(batchId: string): Promise<OutcomeRow[]>;
   /** Mark predictions skipped and their decision points `skipped` with the reason. */
   skipPredictions(rows: readonly PredictionRow[], reason: SkipReason): Promise<void>;
   /**

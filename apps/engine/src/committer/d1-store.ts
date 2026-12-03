@@ -1,5 +1,5 @@
 /** D1 adapter for the committer (Drizzle over packages/db schema). */
-import { batches, decisionPoints, predictions } from "@rug-actuary/db";
+import { batches, decisionPoints, outcomes, predictions } from "@rug-actuary/db";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { type DrizzleD1Database, drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -8,6 +8,7 @@ import {
   type BatchStatus,
   type CommitterStore,
   ConcurrencyConflict,
+  type OutcomeRow,
   type PredictionRow,
   type SkipReason,
 } from "./ports";
@@ -76,6 +77,13 @@ export class D1CommitterStore implements CommitterStore {
       .select(predictionCols)
       .from(predictions)
       .where(and(eq(predictions.batchId, batchId), inArray(predictions.status, ["batched", "committed"])));
+  }
+
+  async resolveOutcomes(batchId: string): Promise<OutcomeRow[]> {
+    return this.db
+      .select({ predictionId: outcomes.predictionId, recordJcs: outcomes.recordJcs })
+      .from(outcomes)
+      .where(eq(outcomes.resolveBatchId, batchId));
   }
 
   async skipPredictions(rows: readonly PredictionRow[], reason: SkipReason): Promise<void> {
