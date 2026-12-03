@@ -10,11 +10,17 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as TrackRecordRouteImport } from './routes/track-record'
 import { Route as TMintRouteImport } from './routes/t.$mint'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TrackRecordRoute = TrackRecordRouteImport.update({
+  id: '/track-record',
+  path: '/track-record',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TMintRoute = TMintRouteImport.update({
@@ -25,27 +31,31 @@ const TMintRoute = TMintRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/track-record': typeof TrackRecordRoute
   '/t/$mint': typeof TMintRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/track-record': typeof TrackRecordRoute
   '/t/$mint': typeof TMintRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/track-record': typeof TrackRecordRoute
   '/t/$mint': typeof TMintRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/t/$mint'
+  fullPaths: '/' | '/track-record' | '/t/$mint'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/t/$mint'
-  id: '__root__' | '/' | '/t/$mint'
+  to: '/' | '/track-record' | '/t/$mint'
+  id: '__root__' | '/' | '/track-record' | '/t/$mint'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  TrackRecordRoute: typeof TrackRecordRoute
   TMintRoute: typeof TMintRoute
 }
 
@@ -56,6 +66,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/track-record': {
+      id: '/track-record'
+      path: '/track-record'
+      fullPath: '/track-record'
+      preLoaderRoute: typeof TrackRecordRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/t/$mint': {
@@ -70,6 +87,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  TrackRecordRoute: TrackRecordRoute,
   TMintRoute: TMintRoute,
 }
 export const routeTree = rootRouteImport

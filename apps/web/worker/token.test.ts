@@ -1,6 +1,10 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import pack from "../../../fixtures/web/token-pack.json";
 import { app } from "./app";
+import { HTML_HEADERS } from "./token";
 
 const demo = pack.demo as Record<string, string>;
 const env = { MODE: "fixtures" };
@@ -97,5 +101,17 @@ describe("/api/cohorts", () => {
     expect(small.shown).toBe(false);
     expect(small.steps).toEqual([]);
     expect(r.caption).toContain("independent");
+  });
+});
+
+describe("/t/* SPA shell", () => {
+  it("serves the asset shell with the same CSP as public/_headers", async () => {
+    const assets = { fetch: async () => new Response("<html></html>", { headers: { "content-type": "text/html" } }) };
+    const res = await app.request(`/t/${demo.trained}`, {}, { MODE: "fixtures", ASSETS: assets as unknown as Fetcher });
+    expect(res.status).toBe(200);
+    const headers = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../public/_headers"), "utf8");
+    const csp = /Content-Security-Policy: (.+)/.exec(headers)?.[1];
+    expect(res.headers.get("content-security-policy")).toBe(csp);
+    expect(HTML_HEADERS["content-security-policy"]).toBe(csp);
   });
 });

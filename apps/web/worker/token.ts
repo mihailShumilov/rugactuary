@@ -74,6 +74,8 @@ export type TokenBindings = {
   DB?: D1Database;
   PUBLIC?: R2Bucket;
   PUBLIC_BASE_URL?: string;
+  /** Public fee-payer address of the committer, shown in the verify one-liner (absent in fixtures). */
+  COMMITTER_ADDRESS?: string;
 };
 type C = Context<{ Bindings: TokenBindings }>;
 
@@ -308,7 +310,15 @@ function cardPlaceholders(model: Model): Record<string, string> {
 
 const solscan = (sig: string) => `https://solscan.io/tx/${sig}`;
 
-async function buildReport(source: TokenSource, ctx: Ok, mint: string, base: string, now: number, mode: TokenMode) {
+async function buildReport(
+  source: TokenSource,
+  ctx: Ok,
+  mint: string,
+  base: string,
+  now: number,
+  mode: TokenMode,
+  committer: string | null,
+) {
   const live = mode !== "fixtures";
   const first = ctx.rows[0] as CommittedRow;
   const t0 = first.t0;
@@ -452,7 +462,7 @@ async function buildReport(source: TokenSource, ctx: Ok, mint: string, base: str
     merkle_root: batch?.merkle_root ?? null,
     public_url: batch?.public_url ?? (batch && live ? `${base}/${batchFileKey(first.batch_id)}` : null),
     proof_url: `${base}/api/batches/${first.batch_id}/proof/${addr}`,
-    verify_command: `pnpm verify proof ${first.batch_id} ${addr} ${PRIMARY_HEAD} --base-url ${base}`,
+    verify_command: `pnpm verify proof ${first.batch_id} ${addr} ${PRIMARY_HEAD} --base-url ${base}${committer ? ` --committer ${committer}` : ""}`,
   };
 
   const note =
@@ -500,6 +510,7 @@ tokenApp.onError((e, c) => {
 });
 
 const baseUrl = (c: C) => (c.env.PUBLIC_BASE_URL ?? new URL(c.req.url).origin).replace(/\/+$/, "");
+const committerOf = (c: C): string | null => (c.env.MODE === "fixtures" ? null : (c.env.COMMITTER_ADDRESS ?? null));
 const modeOf = (c: C): TokenMode => TokenMode.catch("live").parse(c.env.MODE);
 const nowS = () => Math.floor(Date.now() / 1000);
 
@@ -521,7 +532,7 @@ tokenApp.get("/api/token/:mint", async (c) => {
     );
   const now = nowS();
   let body: unknown;
-  if (ctx.kind === "ok") body = await buildReport(source, ctx, mint, baseUrl(c), now, modeOf(c));
+  if (ctx.kind === "ok") body = await buildReport(source, ctx, mint, baseUrl(c), now, modeOf(c), committerOf(c));
   else {
     const pool = {
       address: ctx.pool.pool_address,
@@ -576,8 +587,24 @@ tokenApp.get("/api/cohorts", async (c) => {
   return c.json(body);
 });
 
+/**
+ * Same policy as `public/_headers` (Workers Assets applies that file to assets only, not to HTML the Worker serves).
+ * A unit test keeps the two in step.
+ */
+export const HTML_HEADERS: Readonly<Record<string, string>> = {
+  "content-security-policy":
+    "default-src 'self'; connect-src 'self'; img-src 'self' data:; font-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "strict-origin-when-cross-origin",
+};
+
 // The Worker runs first for /t/* (wrangler `run_worker_first`): hand the SPA shell to the asset binding.
-tokenApp.get("/t/*", (c) => {
+tokenApp.get("/t/*", async (c) => {
   if (!c.env.ASSETS) return c.notFound();
-  return c.env.ASSETS.fetch(c.req.raw);
+  const res = await c.env.ASSETS.fetch(c.req.raw);
+  const html = await res.text();
+  const out = new Response(html, res);
+  // `vite dev` injects an inline React-refresh preamble and inline styles; the policy applies to built HTML only.
+  if (!html.includes("/@vite/client")) for (const [k, v] of Object.entries(HTML_HEADERS)) out.headers.set(k, v);
+  return out;
 });

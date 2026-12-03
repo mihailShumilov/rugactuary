@@ -19,6 +19,7 @@
     "@fontsource/dm-mono": "^5.3.0",
     "@rug-actuary/config": "workspace:*",
     "@rug-actuary/core": "workspace:*",
+    "@rug-actuary/solana": "workspace:*",
     "@tanstack/react-query": "^5.108.4",
     "@tanstack/react-router": "^1.170.46",
     "class-variance-authority": "^0.7.1",
