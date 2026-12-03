@@ -26,6 +26,7 @@ function cell(n: number, pools: number, deaths: number, extra: Partial<MetricsSn
     committed: n,
     pending: 0,
     overdue: 0,
+    invalid: 1,
     skipped: {},
     metrics: cellMetrics(rows),
     ...extra,
@@ -92,6 +93,7 @@ describe("assembleTrackRecord", () => {
     expect(m?.brier.lo).toBeNull(); // no nightly CI in this cell
     expect(m?.baseline_a?.n).toBe(220);
     expect(ok?.by_model[0]?.counts.overdue).toBe(0);
+    expect(ok?.by_model[0]?.counts.invalid).toBe(1);
 
     const smallSnap = head72(inputs({ dead: 60, alive: 160, pools: 150, snapshotCell: cell(150, 90, 40) }));
     expect(smallSnap?.by_model[0]?.metrics).toBeNull();

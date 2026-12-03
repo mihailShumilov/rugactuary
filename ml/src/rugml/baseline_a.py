@@ -29,6 +29,16 @@ def fit_rates(train: pl.DataFrame) -> dict[str, Cell]:
     return {k: Cell(p=round(d / n, 6), n=n) for k, (n, d) in sorted(acc.items())}
 
 
+def copy_head(rates: dict[str, Cell], src: int, dst: int) -> dict[str, Cell]:
+    """Cells of head `src` relabelled as head `dst` (`24|dex|1` → `72|dex|1`), as M0's placeholder heads."""
+    out: dict[str, Cell] = {}
+    for k, c in rates.items():
+        head, sep, rest = k.partition("|")
+        if head == str(src):
+            out[f"{dst}{sep}{rest}"] = Cell(p=c["p"], n=c["n"])
+    return out
+
+
 def small_head_cells(rates: dict[str, Cell], heads: tuple[int, ...]) -> list[int]:
     return [h for h in heads if rates.get(str(h), Cell(p=0.0, n=0))["n"] < MIN_CELL_ROWS]
 

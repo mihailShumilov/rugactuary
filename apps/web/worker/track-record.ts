@@ -155,6 +155,7 @@ function buildCell(
       delisted,
       pools,
       overdue: snapshotCell?.overdue ?? null,
+      invalid: snapshotCell?.invalid ?? null,
     },
     sample,
     incomplete: all > 0 && unresolvable / all > INCOMPLETE_FRAC,

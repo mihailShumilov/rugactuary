@@ -32,6 +32,7 @@ const Row = z.object({
   status: z.enum(["dead", "alive", "unresolvable"]).nullable(),
   reason: z.enum(["ohlcv", "reserve"]).nullable(),
   death_reason: z.enum(["price", "reserve", "delisted", "inactive"]).nullable(),
+  resolver_status: z.string().nullable(),
 });
 const Baselines = z.object({ p_a: z.number().nullable(), p_b: z.number().nullable() });
 const Skips = z.object({
@@ -53,10 +54,12 @@ export async function computeMetricsSnapshot(
     .prepare(
       `SELECT p.id AS id, p.pool_address AS pool, p.h AS h, p.model_hash AS model_hash, p.p_death AS p_death,
               p.record_jcs AS record_jcs, b.block_time AS block_time,
-              o.status AS status, o.reason AS reason, o.death_reason AS death_reason
+              o.status AS status, o.reason AS reason, o.death_reason AS death_reason,
+              r.status AS resolver_status
        FROM predictions p
        JOIN batches b ON b.batch_id = p.batch_id AND b.kind = 'commit' AND b.status = 'confirmed'
        LEFT JOIN outcomes o ON o.prediction_id = p.id
+       LEFT JOIN resolver_ohlcv r ON r.prediction_id = p.id
        WHERE p.status = 'committed' AND b.block_time IS NOT NULL`,
     )
     .all();
@@ -86,7 +89,15 @@ export async function computeMetricsSnapshot(
         deathReason: r.death_reason,
       };
     }
-    return [{ h: r.h as HeadH, model_hash: r.model_hash, block_time: r.block_time, ev }];
+    return [
+      {
+        h: r.h as HeadH,
+        model_hash: r.model_hash,
+        block_time: r.block_time,
+        ev,
+        invalid: ev === null && r.resolver_status === "invalid",
+      },
+    ];
   });
   return buildMetricsSnapshot(records, skips, now, opts);
 }

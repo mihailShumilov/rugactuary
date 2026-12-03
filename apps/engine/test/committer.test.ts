@@ -345,6 +345,48 @@ describe("committer: isolation and races", () => {
     expect(chain.sends).toHaveLength(1);
   });
 
+  it("a ConcurrencyConflict in runCommitter is a lost race: pending, info log, no failure counted", async () => {
+    const id = "c-lost-race";
+    await seed(id, 17, NOW - 20);
+    await env.DB.prepare(
+      "INSERT INTO batches (batch_id, kind, created_at, n, merkle_root, memo, status) VALUES (?, 'commit', ?, 3, ?, 'RA1|x', 'built')",
+    )
+      .bind(id, NOW, "0".repeat(64))
+      .run();
+    const logs: { event: string; fields: LogFields }[] = [];
+    const d = deps(new FakeChain({}, NOW + 1, null), NOW, logs);
+    const racing: CommitterDeps["store"] = Object.create(d.store);
+    racing.inFlightBatches = async () => [id];
+    racing.cyclesWithPending = async () => [];
+    racing.getBatch = async () => {
+      throw new ConcurrencyConflict(`${id}: status moved before send`);
+    };
+    const res = await runCommitter({ ...d, store: racing });
+    expect(res).toEqual([{ state: "pending", batchId: id, txSig: null, skipped: 0 }]);
+    expect(logs.some((l) => l.event === "committer.lost_race" && l.fields.batchId === id)).toBe(true);
+    expect(logs.some((l) => l.event === "committer.batch_error")).toBe(false);
+    const row = await env.DB.prepare("SELECT failures, status FROM batches WHERE batch_id = ?").bind(id).first();
+    expect(row).toEqual({ failures: 0, status: "built" });
+  });
+
+  it("a confirmed commit batch missing its JSONL or manifest gets them re-written", async () => {
+    const id = "c-repair";
+    const recs = await seed(id, 18, NOW - 20);
+    const chain = new FakeChain({}, NOW + 1, null);
+    await commitPredictionBatch(deps(chain), id);
+    await env.PUBLIC.delete([batchFileKey(id), manifestKey(id)]);
+    const store = new D1CommitterStore(env.DB);
+    const res = await advanceBatch(deps(chain), (await store.getBatch(id)) ?? expect.fail("no batch"));
+    expect(res.state).toBe("confirmed");
+    expect(chain.sends).toHaveLength(1); // nothing re-sent
+    const file = await env.PUBLIC.get(batchFileKey(id));
+    expect((await buildBatch(parseBatchJsonl(new Uint8Array(await (file as R2ObjectBody).arrayBuffer())))).root).toBe(
+      (await buildBatch(recs)).root,
+    );
+    const manifest = await (await env.PUBLIC.get(manifestKey(id)))?.json<Record<string, unknown>>();
+    expect(manifest).toMatchObject({ batch_id: id, tx_sig: chain.sends[0], block_time: NOW + 1, slot: 4242 });
+  });
+
   it("warns when the committer balance is below 0.01 SOL", async () => {
     const id = "c-poor";
     await seed(id, 16, NOW - 20);

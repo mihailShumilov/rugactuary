@@ -1,9 +1,12 @@
 /**
  * Cohorts and survival curves (BUILD_SPEC §7.10). Pure: no I/O.
  *
- * Kaplan–Meier on `(duration = death_time − s, event = died)`, right-censored at the horizon (7 d by default):
- * an alive row, or a death after the horizon, is censored at the horizon. `death_time` is the L1 derived field
- * (protocol P1 §3); unresolvable rows are excluded by the caller.
+ * Kaplan–Meier on `(duration = death_time − s, event = died)`, right-censored at the horizon (7 d by default).
+ * An alive row is censored at its window end, min(e − s, horizon); a death after the horizon is censored at the
+ * horizon. `death_time` is the L1 derived field (protocol P1 §3); unresolvable rows are excluded by the caller.
+ * One observation per (pool, offset): the longest resolved head (`kmObservationsFromHeads`), so a pool is never
+ * counted twice. L1 dates reserve and delisted deaths at `e` (only price and inactivity deaths fall inside the
+ * window), so the curve drops in steps at the head lengths: it is a coarse, not a continuous, time-to-death.
  *
  * Ties: at a given time, deaths are counted before censorings (rows censored at t are still at risk at t).
  * Variance: Greenwood, Var Ŝ(t) = Ŝ(t)² · Σ_{t_i ≤ t} d_i / (n_i (n_i − d_i)).
@@ -12,7 +15,8 @@
  *   the variance is reported as 0 (the Greenwood term with n_i = d_i is undefined).
  *
  * Cohort keys: `${dex}|${quote_kind}|${reserve_tier}|${offset_h}`, e.g. `pumpswap|SOL|25-100k|6`.
- * Reserve tiers {10–25k, 25–100k, 100k+}; lower bound inclusive. Below $10,000 there is no tier (null).
+ * Reserve tiers {25–100k, 100k+}; lower bound inclusive. Below $25,000 (out of scope, protocol P1 §2) there is no
+ * tier (null).
  * Display rule: a cohort curve is shown only when its size n ≥ 30, the same minimum as a baseline-A cell
  * (protocol P1 §6, MIN_CELL_ROWS); the spec does not set a separate threshold.
  */
@@ -30,7 +34,7 @@ export const Z_95 = 1.959963984540054;
 /** Minimum cohort size for showing a survival curve. */
 export const MIN_COHORT_N = MIN_CELL_ROWS;
 
-export const RESERVE_TIERS = ["10-25k", "25-100k", "100k+"] as const;
+export const RESERVE_TIERS = ["25-100k", "100k+"] as const;
 export type ReserveTier = (typeof RESERVE_TIERS)[number];
 export type OffsetH = 1 | 6 | 24 | 72;
 
@@ -60,14 +64,49 @@ export type KmCurve = {
 };
 
 /**
- * Observation for one resolved row: died with `deathTime` → duration deathTime − s, else censored at the
- * horizon. A death after the horizon is censored at the horizon.
+ * Observation for one resolved row with window [s, e]: died with `deathTime` ∈ [s, e] → duration deathTime − s;
+ * alive → censored at min(e − s, horizon). A death after the horizon is censored at the horizon.
  */
-export function survivalObservation(s: number, deathTime: number | null, horizon = KM_HORIZON_S): SurvivalObservation {
-  if (deathTime === null) return { duration: horizon, event: false };
-  if (!Number.isFinite(deathTime) || deathTime < s) throw new CohortError(`death_time ${deathTime} < s ${s}`);
+export function survivalObservation(
+  s: number,
+  e: number,
+  deathTime: number | null,
+  horizon = KM_HORIZON_S,
+): SurvivalObservation {
+  if (!Number.isFinite(s) || !Number.isFinite(e) || e <= s) throw new CohortError(`window end ${e} ≤ s ${s}`);
+  if (deathTime === null) return { duration: Math.min(e - s, horizon), event: false };
+  if (!Number.isFinite(deathTime) || deathTime < s || deathTime > e)
+    throw new CohortError(`death_time ${deathTime} outside [${s}, ${e}]`);
   const d = deathTime - s;
   return d > horizon ? { duration: horizon, event: false } : { duration: d, event: true };
+}
+
+/** A resolved (dead or alive) head of one prediction. */
+export type ResolvedHead = {
+  pool: string;
+  offsetH: OffsetH;
+  /** Head length in hours. */
+  h: number;
+  s: number;
+  e: number;
+  /** L1 death_time, or null when alive. */
+  deathTime: number | null;
+};
+
+/** Keep one row per (pool, offset): the resolved head with the longest h. */
+export function longestResolvedHeads<T extends ResolvedHead>(rows: readonly T[]): T[] {
+  const best = new Map<string, T>();
+  for (const r of rows) {
+    const key = `${r.pool}|${r.offsetH}`;
+    const cur = best.get(key);
+    if (cur === undefined || r.h > cur.h) best.set(key, r);
+  }
+  return [...best.values()];
+}
+
+/** KM observations from resolved heads: one per (pool, offset), from the longest resolved head. */
+export function kmObservationsFromHeads(rows: readonly ResolvedHead[], horizon = KM_HORIZON_S): SurvivalObservation[] {
+  return longestResolvedHeads(rows).map((r) => survivalObservation(r.s, r.e, r.deathTime, horizon));
 }
 
 function logLogCi(survival: number, greenwoodSum: number, z: number): { lower: number; upper: number } {
@@ -133,12 +172,11 @@ export function survivalAt(curve: KmCurve, t: number): number {
   return s;
 }
 
-/** Reserve tier of a reserve in USD, or null below $10,000. */
+/** Reserve tier of a reserve in USD, or null below $25,000. */
 export function reserveTier(reserveUsd: number): ReserveTier | null {
   if (!Number.isFinite(reserveUsd)) throw new CohortError(`reserve must be finite: ${reserveUsd}`);
   if (reserveUsd >= 100_000) return "100k+";
   if (reserveUsd >= 25_000) return "25-100k";
-  if (reserveUsd >= 10_000) return "10-25k";
   return null;
 }
 

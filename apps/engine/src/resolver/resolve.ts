@@ -24,6 +24,7 @@ import {
   type HeadH,
   HOUR_S,
   LABEL_VERSION,
+  LabelError,
   type LabelOutcome,
   OHLCV_MAX_ATTEMPTS,
   type OhlcvState,
@@ -49,7 +50,7 @@ export const MAX_OHLCV_CALLS_PER_RUN = 400;
 /** Candidates read per run (ordered by e). */
 export const CANDIDATE_LIMIT = 5000;
 /** Outcomes of a resolve batch id older than this without a batch row are sealed by a later run. */
-export const ORPHAN_AFTER_S = 600;
+export const ORPHAN_AFTER_S = 1800;
 
 export class ResolverInvariant extends Error {
   override name = "ResolverInvariant";
@@ -92,7 +93,7 @@ const CandidateRow = z.object({
   record_jcs: z.string(),
   s: z.number().int(),
   e: z.number().int(),
-  ohlcv_status: z.enum(["pending", "valid", "failed"]).nullable(),
+  ohlcv_status: z.enum(["pending", "valid", "failed", "invalid"]).nullable(),
   attempts: z.number().int().nullable(),
   last_attempt_at: z.number().int().nullable(),
   series_json: z.string().nullable(),
@@ -130,7 +131,7 @@ async function candidates(db: D1Database, now: number): Promise<CandidateRow[]> 
        LEFT JOIN reserve_observations oe ON oe.pool_address = p.pool_address AND oe.e = ${E_SQL} AND oe.kind = 'end'
        LEFT JOIN reserve_observations orc ON orc.pool_address = p.pool_address AND orc.e = ${E_SQL} AND orc.kind = 'recheck'
        WHERE p.status = 'committed' AND b.kind = 'commit' AND b.status = 'confirmed' AND b.block_time IS NOT NULL
-         AND o.prediction_id IS NULL AND ${E_SQL} + ${HOUR_S} <= ?1
+         AND o.prediction_id IS NULL AND (r.status IS NULL OR r.status <> 'invalid') AND ${E_SQL} + ${HOUR_S} <= ?1
        ORDER BY e, p.id
        LIMIT ${CANDIDATE_LIMIT}`,
     )
@@ -242,6 +243,34 @@ function ohlcvState(row: CandidateRow): OhlcvState {
   return { kind: "pending" };
 }
 
+/**
+ * Failures that would repeat on every run (bad committed record, impossible stored series, label invariant): the row
+ * is marked `invalid` and leaves the candidate set; metrics report it per cell. Anything else (D1, network) retries.
+ */
+function isPermanent(e: unknown): boolean {
+  return (
+    e instanceof ResolverInvariant || e instanceof LabelError || e instanceof z.ZodError || e instanceof SyntaxError
+  );
+}
+
+async function markInvalid(db: D1Database, row: CandidateRow, e: unknown, now: number): Promise<void> {
+  let pool = "";
+  try {
+    pool = parsePredictionId(row.id).pool;
+  } catch {
+    // keep "" — the prediction id itself is malformed; the row is still excluded by prediction_id
+  }
+  const error = `invalid:${e instanceof Error ? e.name : "unknown"}:${e instanceof Error ? redact(e.message).slice(0, 160) : ""}`;
+  await db
+    .prepare(
+      `INSERT INTO resolver_ohlcv (prediction_id, pool_address, e, status, attempts, last_attempt_at, last_error)
+       VALUES (?1, ?2, ?3, 'invalid', 0, ?4, ?5)
+       ON CONFLICT(prediction_id) DO UPDATE SET status = 'invalid', last_error = ?5`,
+    )
+    .bind(row.id, pool, row.e, now, error)
+    .run();
+}
+
 type Final = { id: string; h: HeadH; record: OutcomeRecord; pDeath: number };
 
 /** One hourly resolver run. Never throws for a single row: a bad row is logged and counted as invalid. */
@@ -264,6 +293,8 @@ export async function resolveTick(d: ResolverDeps): Promise<ResolveSummary> {
 
   const rows = await candidates(d.db, now);
   s.candidates = rows.length;
+  if (rows.length === CANDIDATE_LIMIT)
+    d.log("warn", "resolver.candidate_limit", { limit: CANDIDATE_LIMIT, note: "later rows wait for the next run" });
   const maxCalls = d.maxOhlcvCalls ?? MAX_OHLCV_CALLS_PER_RUN;
   const finals: Final[] = [];
   for (const row of rows) {
@@ -324,7 +355,15 @@ export async function resolveTick(d: ResolverDeps): Promise<ResolveSummary> {
       finals.push({ id: row.id, h: rec.h, record: toRecord(row.id, decision.outcome), pDeath: rec.p_death });
     } catch (e) {
       s.invalid++;
-      d.log("error", "resolver.row_failed", { id: row.id, ...errFields(e) });
+      const permanent = isPermanent(e);
+      d.log("error", "resolver.row_failed", { id: row.id, permanent, ...errFields(e) });
+      if (permanent) {
+        try {
+          await markInvalid(d.db, row, e, now);
+        } catch (inner) {
+          d.log("error", "resolver.mark_invalid_failed", { id: row.id, ...errFields(inner) });
+        }
+      }
     }
   }
 
@@ -332,7 +371,8 @@ export async function resolveTick(d: ResolverDeps): Promise<ResolveSummary> {
     const mine = finals.filter((f) => f.h === h);
     if (mine.length === 0) continue;
     const batchId = resolveBatchId(now, h);
-    const written = await writeOutcomes(d.db, batchId, mine, now);
+    // resolved_at is the write time (orphan detection measures from it, not from the run start).
+    const written = await writeOutcomes(d.db, batchId, mine, d.now());
     for (const f of mine.filter((x) => written.has(x.id))) s[f.record.status]++;
     if (written.size === 0) continue;
     try {
@@ -363,7 +403,8 @@ async function writeOutcomes(
         `INSERT OR IGNORE INTO outcomes (prediction_id, label_version, h, status, reason, died, death_time, death_reason,
            end_price, end_price_ratio, end_reserve_usd, tail_volume_usd, reserve_observed_at, resolved_at,
            resolve_batch_id, record_jcs)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16
+         WHERE NOT EXISTS (SELECT 1 FROM batches WHERE batch_id = ?15)`,
       )
       .bind(
         r.prediction_id,
@@ -384,7 +425,8 @@ async function writeOutcomes(
         canonicalize(r),
       );
   });
-  // One D1 batch = one transaction: a batch id's membership is complete before anyone can seal it.
+  // One D1 batch = one transaction: a batch id's membership is complete before anyone can seal it. The NOT EXISTS
+  // guard means an outcome can never join a resolve batch that another (overlapping) run has already sealed.
   const written = new Set<string>();
   for (let i = 0; i < stmts.length; i += 500) {
     const res = await db.batch(stmts.slice(i, i + 500));

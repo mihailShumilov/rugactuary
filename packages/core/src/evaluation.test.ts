@@ -291,6 +291,7 @@ describe("buildMetricsSnapshot", () => {
       ev: row(i, 0.3, i % 3 === 0 ? "dead" : "alive", { pA: 0.25 }),
     })),
     { h: 72, model_hash: M1, block_time: S, ev: null },
+    { h: 72, model_hash: M1, block_time: S, ev: null, invalid: true },
   ];
 
   it("hourly: per-hash and pooled cells, valid against the shared schema, overdue from e + 27 h", () => {
@@ -310,9 +311,13 @@ describe("buildMetricsSnapshot", () => {
     expect(cells24[0]?.ci_pool).toBeUndefined();
     const pooled168 = snap.cells.find((c) => c.h === 168);
     expect(pooled168).toMatchObject({ model_hash: null, committed: 0 });
-    expect(snap.cells.find((c) => c.h === 72 && c.model_hash === null)).toMatchObject({ pending: 1, overdue: 0 });
+    expect(snap.cells.find((c) => c.h === 72 && c.model_hash === null)).toMatchObject({
+      pending: 2,
+      overdue: 0,
+      invalid: 1,
+    });
     const late = buildMetricsSnapshot(recs, [], windowEnd(S, 72) + OVERDUE_AFTER_S, { bootstrap: false });
-    expect(late.cells.find((c) => c.h === 72 && c.model_hash === null)?.overdue).toBe(1);
+    expect(late.cells.find((c) => c.h === 72 && c.model_hash === null)?.overdue).toBe(2);
   });
 
   it("nightly adds pool / day CIs and per-bin reliability CIs", () => {

@@ -323,93 +323,103 @@ function Metric({ label, value }: { label: string; value: string }) {
 
 function ModelTable({ head }: { head: TrackRecordHead }) {
   return (
-    <div className="relative mt-4 overflow-x-auto rounded-lg border">
-      <table className="w-full min-w-[940px] text-left text-sm">
-        <caption className="sr-only">P({head.label}) by model hash</caption>
-        <thead className="bg-surface-2 text-xs text-muted">
-          <tr>
-            <th scope="col" className="px-3 py-2 font-normal">
-              Model hash
-            </th>
-            <th scope="col" className="px-3 py-2 font-normal">
-              Commits (first to last, UTC)
-            </th>
-            <th scope="col" className="px-3 py-2 text-right font-normal">
-              Due
-            </th>
-            <th scope="col" className="px-3 py-2 text-right font-normal">
-              Committed
-            </th>
-            <th scope="col" className="px-3 py-2 font-normal">
-              Skipped
-            </th>
-            <th scope="col" className="px-3 py-2 text-right font-normal">
-              Overdue
-            </th>
-            <th scope="col" className="px-3 py-2 text-right font-normal">
-              Resolved
-            </th>
-            <th scope="col" className="px-3 py-2 text-right font-normal">
-              Unresolvable
-            </th>
-            <th scope="col" className="px-3 py-2 text-right font-normal">
-              Delisted
-            </th>
-            <th scope="col" className="px-3 py-2 font-normal">
-              Brier
-            </th>
-            <th scope="col" className="px-3 py-2 font-normal">
-              Sample
-            </th>
-          </tr>
-        </thead>
-        <tbody className="font-mono text-xs">
-          {head.by_model.map((c) => (
-            <tr key={c.model_hash} className="border-t">
-              <td className="px-3 py-2">
-                <a
-                  href={`/api/models/${c.model_hash}`}
-                  title={c.model_hash ?? undefined}
-                  className="text-accent underline underline-offset-2"
-                >
-                  {shortHash(c.model_hash)}
-                </a>
-              </td>
-              <td className="px-3 py-2 whitespace-nowrap">
-                {fmtUtc(c.first_commit_at)}
-                <br />
-                {fmtUtc(c.last_commit_at)}
-              </td>
-              <td className="px-3 py-2 text-right">{fmtInt(c.counts.due)}</td>
-              <td className="px-3 py-2 text-right">{fmtInt(c.counts.committed)}</td>
-              <td className="px-3 py-2">
-                {c.counts.skipped.length ? c.counts.skipped.map((s) => `${s.reason} ${s.n}`).join(", ") : "0"}
-              </td>
-              <td className="px-3 py-2 text-right">{c.counts.overdue === null ? "—" : fmtInt(c.counts.overdue)}</td>
-              <td className="px-3 py-2 text-right">
-                {fmtInt(c.counts.resolved)}
-                <span className="text-muted"> ({fmtInt(c.counts.dead)} dead)</span>
-              </td>
-              <td className="px-3 py-2 text-right">{fmtInt(c.counts.unresolvable)}</td>
-              <td className="px-3 py-2 text-right">{fmtInt(c.counts.delisted)}</td>
-              <td className="px-3 py-2">
-                {c.metrics
-                  ? `${fmtScore(c.metrics.brier.value)} (bounds ${fmtScore(c.metrics.brier_bounds.unresolvable_alive)}–${fmtScore(c.metrics.brier_bounds.unresolvable_dead)})`
-                  : "—"}
-              </td>
-              <td className="px-3 py-2 font-sans">
-                {c.sample === "ok"
-                  ? "Meets minimum"
-                  : c.sample === "insufficient_sample"
-                    ? "Insufficient sample"
-                    : "No outcomes yet"}
-                {c.incomplete && <span className="block text-risk-mid">Incomplete</span>}
-              </td>
+    <>
+      <div className="relative mt-4 overflow-x-auto rounded-lg border">
+        <table className="w-full min-w-[1000px] text-left text-sm">
+          <caption className="sr-only">P({head.label}) by model hash</caption>
+          <thead className="bg-surface-2 text-xs text-muted">
+            <tr>
+              <th scope="col" className="px-3 py-2 font-normal">
+                Model hash
+              </th>
+              <th scope="col" className="px-3 py-2 font-normal">
+                Commits (first to last, UTC)
+              </th>
+              <th scope="col" className="px-3 py-2 text-right font-normal">
+                Due
+              </th>
+              <th scope="col" className="px-3 py-2 text-right font-normal">
+                Committed
+              </th>
+              <th scope="col" className="px-3 py-2 font-normal">
+                Skipped
+              </th>
+              <th scope="col" className="px-3 py-2 text-right font-normal">
+                Overdue
+              </th>
+              <th scope="col" className="px-3 py-2 text-right font-normal">
+                Invalid
+              </th>
+              <th scope="col" className="px-3 py-2 text-right font-normal">
+                Resolved
+              </th>
+              <th scope="col" className="px-3 py-2 text-right font-normal">
+                Unresolvable
+              </th>
+              <th scope="col" className="px-3 py-2 text-right font-normal">
+                Delisted
+              </th>
+              <th scope="col" className="px-3 py-2 font-normal">
+                Brier
+              </th>
+              <th scope="col" className="px-3 py-2 font-normal">
+                Sample
+              </th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody className="font-mono text-xs">
+            {head.by_model.map((c) => (
+              <tr key={c.model_hash} className="border-t">
+                <td className="px-3 py-2">
+                  <a
+                    href={`/api/models/${c.model_hash}`}
+                    title={c.model_hash ?? undefined}
+                    className="text-accent underline underline-offset-2"
+                  >
+                    {shortHash(c.model_hash)}
+                  </a>
+                </td>
+                <td className="px-3 py-2 whitespace-nowrap">
+                  {fmtUtc(c.first_commit_at)}
+                  <br />
+                  {fmtUtc(c.last_commit_at)}
+                </td>
+                <td className="px-3 py-2 text-right">{fmtInt(c.counts.due)}</td>
+                <td className="px-3 py-2 text-right">{fmtInt(c.counts.committed)}</td>
+                <td className="px-3 py-2">
+                  {c.counts.skipped.length ? c.counts.skipped.map((s) => `${s.reason} ${s.n}`).join(", ") : "0"}
+                </td>
+                <td className="px-3 py-2 text-right">{c.counts.overdue === null ? "—" : fmtInt(c.counts.overdue)}</td>
+                <td className="px-3 py-2 text-right">{c.counts.invalid === null ? "—" : fmtInt(c.counts.invalid)}</td>
+                <td className="px-3 py-2 text-right">
+                  {fmtInt(c.counts.resolved)}
+                  <span className="text-muted"> ({fmtInt(c.counts.dead)} dead)</span>
+                </td>
+                <td className="px-3 py-2 text-right">{fmtInt(c.counts.unresolvable)}</td>
+                <td className="px-3 py-2 text-right">{fmtInt(c.counts.delisted)}</td>
+                <td className="px-3 py-2">
+                  {c.metrics
+                    ? `${fmtScore(c.metrics.brier.value)} (bounds ${fmtScore(c.metrics.brier_bounds.unresolvable_alive)}–${fmtScore(c.metrics.brier_bounds.unresolvable_dead)})`
+                    : "—"}
+                </td>
+                <td className="px-3 py-2 font-sans">
+                  {c.sample === "ok"
+                    ? "Meets minimum"
+                    : c.sample === "insufficient_sample"
+                      ? "Insufficient sample"
+                      : "No outcomes yet"}
+                  {c.incomplete && <span className="block text-risk-mid">Incomplete</span>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-2 text-xs text-muted">
+        Overdue: committed records still without an outcome 27 h after their window closed. Invalid: records the
+        resolver could not score (permanent failure, logged). Neither is dropped from the record (protocol P1 §2).
+      </p>
+    </>
   );
 }
 

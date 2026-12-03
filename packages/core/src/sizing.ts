@@ -1,20 +1,25 @@
 /**
- * Position sizing (BUILD_SPEC §7.8). Pure: no I/O.
+ * Position sizing (BUILD_SPEC §7.8, ADR 005). Pure: no I/O.
  *
- *   EL(S)   = S · ( p·LGD + (1−p)·Ls + slip_in(S) + slip_out_dead(S) )
- *   Tail(S) = S · ( LGD_p90 + slip_in(S) )
+ * Expected loss over both outcomes, as a fraction of the notional S, with Ls⁺ = max(Ls, 0):
+ *
+ *   EL(S)   = S · [ slip_in(S)
+ *                 + p     · ( LGD + (1−LGD)·slip_out_dead(S·(1−LGD)) )
+ *                 + (1−p) · ( Ls⁺ + (1−Ls⁺)·slip_out(S·(1−Ls⁺)) ) ]
+ *   Tail(S) = S · [ slip_in(S) + LGD_p90 + (1−LGD_p90)·slip_out_dead(S·(1−LGD_p90)) ]
  *   S_cap   = min( 2% of reserve_t0, $25,000 )
  *   S*      = max S ∈ [0, S_cap] with EL(S) ≤ B   (binary search)
  *
- * - `Ls` (survivor mean loss) is floored at 0: a survivor gain never offsets risk.
- * - `slip_out_dead` is priced at the reserve at death (reserve_t0 × 0.15) and, as in the spec, enters EL with
- *   weight 1 on the full notional S. This is conservative.
+ * The exit is sold at what is left of the position: S·(1−LGD) if it dies (priced at the collapse threshold,
+ * reserve_t0 × 0.15), S·(1−Ls⁺) if it survives (priced at reserve_t0). Entry slippage is paid in both cases.
+ *
  * - S* is either 0 or at least S_MIN_USD: if even EL(S_min) > B (or S_cap < S_min) nothing is suggested.
  * - S* is rounded down to whole cents, so EL(S*) ≤ B always holds.
- * - Slippage functions must be non-decreasing in S (constant-product ones are); EL is then increasing in S and
- *   the binary search is exact up to its tolerance.
+ * - Slippage functions must be non-decreasing in S and keep u·(1 − slip(u)) non-decreasing (constant-product ones
+ *   do: that is the exit proceeds). EL is then increasing in S and LGD, and in p when the death branch costs at
+ *   least the survival branch (LGD ≥ Ls⁺ and slip_out_dead ≥ slip_out); Tail ≥ EL when also LGD_p90 ≥ LGD.
  */
-import { buySlippage, SLIPPAGE_CURVE_SIZES_USD, sellSlippageAtDeath } from "./slippage";
+import { buySlippage, SLIPPAGE_CURVE_SIZES_USD, sellSlippage, sellSlippageAtDeath } from "./slippage";
 
 export class SizingError extends Error {
   override name = "SizingError";
@@ -32,7 +37,16 @@ const BISECT_STEPS = 60;
 /** Slippage fraction for a size in USD. */
 export type SlipFn = (sizeUsd: number) => number;
 
-export type SizingInput = {
+export type SlippageFns = {
+  /** Entry at reserve_t0. */
+  slipIn: SlipFn;
+  /** Exit of a survivor at reserve_t0. */
+  slipOut: SlipFn;
+  /** Exit of a dead position at the collapse threshold (reserve_t0 × 0.15). */
+  slipOutDead: SlipFn;
+};
+
+export type SizingInput = SlippageFns & {
   /** Calibrated P(death). */
   p: number;
   /** Cohort loss given death. */
@@ -45,8 +59,6 @@ export type SizingInput = {
   reserveT0Usd: number;
   /** Risk budget B (USD). */
   budgetUsd: number;
-  slipIn: SlipFn;
-  slipOutDead: SlipFn;
 };
 
 export type SizingPoint = {
@@ -54,6 +66,7 @@ export type SizingPoint = {
   el: number;
   tail: number;
   slipIn: number;
+  slipOut: number;
   slipOutDead: number;
   aboveCap: boolean;
 };
@@ -66,8 +79,6 @@ export type SizingResult = {
   /** Tail(S*) in USD. */
   tailAtSStar: number;
   sCap: number;
-  /** p·LGD + (1−p)·max(Ls, 0): the size-independent part of the EL rate. */
-  baseLossFrac: number;
   /** EL and Tail over the spec's curve sizes, for the UI. */
   curve: SizingPoint[];
 };
@@ -93,31 +104,35 @@ export function sizeCap(reserveT0Usd: number): number {
   return Math.min(S_CAP_RESERVE_FRAC * reserveT0Usd, S_CAP_MAX_USD);
 }
 
-/** p·LGD + (1−p)·max(Ls, 0). */
-export function baseLossFrac(p: number, lgd: number, survivorLoss: number): number {
-  return p * lgd + (1 - p) * Math.max(survivorLoss, 0);
-}
-
-/** Constant-product slippage functions (§7.9): entry at reserve_t0, exit at the reserve at death. */
-export function constantProductSlippage(reserveT0Usd: number, fee: number): { slipIn: SlipFn; slipOutDead: SlipFn } {
+/** Constant-product slippage functions (§7.9): entry and survivor exit at reserve_t0, dead exit at the threshold. */
+export function constantProductSlippage(reserveT0Usd: number, fee: number): SlippageFns {
   return {
     slipIn: (s) => buySlippage(s, reserveT0Usd, fee),
+    slipOut: (s) => sellSlippage(s, reserveT0Usd, fee),
     slipOutDead: (s) => sellSlippageAtDeath(s, reserveT0Usd, fee),
   };
 }
 
-type Core = Pick<SizingInput, "p" | "lgd" | "lgdP90" | "survivorLoss" | "slipIn" | "slipOutDead">;
+type Core = Pick<SizingInput, "p" | "lgd" | "lgdP90" | "survivorLoss" | keyof SlippageFns>;
+
+/** Loss fraction of a branch: price loss L plus exit slippage on what is left, S·(1−L). */
+function branchLoss(loss: number, exit: SlipFn, sizeUsd: number): number {
+  return loss + (1 - loss) * exit(sizeUsd * (1 - loss));
+}
 
 /** EL(S) in USD. */
 export function expectedLoss(x: Core, sizeUsd: number): number {
   if (sizeUsd === 0) return 0;
-  return sizeUsd * (baseLossFrac(x.p, x.lgd, x.survivorLoss) + x.slipIn(sizeUsd) + x.slipOutDead(sizeUsd));
+  const lsPlus = Math.max(x.survivorLoss, 0);
+  const dead = branchLoss(x.lgd, x.slipOutDead, sizeUsd);
+  const alive = branchLoss(lsPlus, x.slipOut, sizeUsd);
+  return sizeUsd * (x.slipIn(sizeUsd) + x.p * dead + (1 - x.p) * alive);
 }
 
-/** Tail(S) in USD: the "if it dies" loss shown next to EL. */
+/** Tail(S) in USD: the "if it dies" loss at LGD_p90, shown next to EL. */
 export function tailLoss(x: Core, sizeUsd: number): number {
   if (sizeUsd === 0) return 0;
-  return sizeUsd * (x.lgdP90 + x.slipIn(sizeUsd));
+  return sizeUsd * (x.slipIn(sizeUsd) + branchLoss(x.lgdP90, x.slipOutDead, sizeUsd));
 }
 
 /** S* = max S ∈ [0, S_cap] with EL(S) ≤ B; 0 if EL(S_min) > B or S_cap < S_min. Rounded down to cents. */
@@ -152,15 +167,9 @@ export function sizePosition(x: SizingInput, curveSizes: readonly number[] = SLI
     el: expectedLoss(x, sizeUsd),
     tail: tailLoss(x, sizeUsd),
     slipIn: x.slipIn(sizeUsd),
+    slipOut: x.slipOut(sizeUsd),
     slipOutDead: x.slipOutDead(sizeUsd),
     aboveCap: sizeUsd > sCap,
   }));
-  return {
-    sStar,
-    elAtSStar: expectedLoss(x, sStar),
-    tailAtSStar: tailLoss(x, sStar),
-    sCap,
-    baseLossFrac: baseLossFrac(x.p, x.lgd, x.survivorLoss),
-    curve,
-  };
+  return { sStar, elAtSStar: expectedLoss(x, sStar), tailAtSStar: tailLoss(x, sStar), sCap, curve };
 }

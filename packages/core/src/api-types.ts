@@ -158,6 +158,8 @@ export const MetricsSnapshotCell = z.strictObject({
   pending: Count,
   /** Pending records past e + 27 h (stuck or invalid rows stay visible, protocol §2). */
   overdue: Count,
+  /** Pending records the resolver marked `invalid` (permanent failure, logged); never silently dropped. */
+  invalid: Count,
   skipped: z.record(z.string(), Count),
   metrics: CellMetricsSchema,
   /** Nightly only: bootstrap CIs grouped by pool (primary) and by UTC commit day (sensitivity). */
@@ -241,6 +243,8 @@ export const TrackRecordCell = z.strictObject({
     pools: Count,
     /** From the snapshot: pending records past e + 27 h (null without a snapshot). */
     overdue: Count.nullable(),
+    /** From the snapshot: pending records the resolver marked invalid (null without a snapshot). */
+    invalid: Count.nullable(),
   }),
   sample: SampleStateSchema,
   incomplete: z.boolean(),

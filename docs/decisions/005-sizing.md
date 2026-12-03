@@ -1,0 +1,44 @@
+# ADR 005 — Sizing: expected loss over both outcomes
+
+Date: 2026-12-03. Status: accepted. Basis: BUILD_SPEC §7.8–§7.10, protocol P1 §3, model-critic review of
+`feat/core-math`.
+
+## Context
+
+The first sizing formula, `EL(S) = S·(p·LGD + (1−p)·Ls + slip_in(S) + slip_out_dead(S))`, was not an expectation:
+the exit at the collapse threshold entered with weight 1 instead of p, it was charged on the full notional S
+although a dead position is worth S·(1−LGD), and a surviving position paid no exit cost at all. `Tail(S)` ignored
+the exit entirely.
+
+## Decision
+
+With `Ls⁺ = max(Ls, 0)`:
+
+```
+EL(S)   = S·[ slip_in(S)
+            + p·(LGD + (1−LGD)·slip_out_dead(S·(1−LGD)))
+            + (1−p)·(Ls⁺ + (1−Ls⁺)·slip_out(S·(1−Ls⁺))) ]
+Tail(S) = S·[ slip_in(S) + LGD_p90 + (1−LGD_p90)·slip_out_dead(S·(1−LGD_p90)) ]
+```
+
+- `slip_in`, `slip_out` are constant-product slippage at `reserve_t0`; `slip_out_dead` at the collapse threshold
+  `reserve_t0 × 0.15` (the L1 liquidity-collapse fraction). Reserves are split half/half between the two sides.
+- Pool fee: `pool_fee_percentage`; when null, the declared DEX default (PumpSwap 0.25%, Meteora DAMM v2 1%), with a
+  `feeAssumed` flag for the UI.
+- `S* = max S ∈ [0, S_cap]` with `EL(S) ≤ B`, by fixed-step bisection, rounded down to cents; `S* = 0` when
+  `EL(S_min = $1) > B`.
+
+Properties (fast-check tests in `packages/core/src/sizing.test.ts`): EL non-decreasing in S, LGD and p (the last
+when LGD ≥ Ls⁺); S* non-decreasing in B and reserve, non-increasing in p, ≤ S_cap; Tail ≥ EL when
+LGD_p90 ≥ LGD ≥ Ls⁺.
+
+## Cohort curves (BUILD_SPEC §7.10)
+
+- Alive rows are censored at `min(e − s, 7 d)`, not at 7 d. One row per (pool, offset): the longest resolved head,
+  so no pool is counted twice. L1 dates reserve and delisted deaths at `e`, so the curve steps at the head lengths.
+- Reserve tiers are {25–100k, 100k+}; the 10–25k tier is dropped because reserve < $25k is out of scope.
+
+## Consequences
+
+Sizing numbers change for every token; none were published before this ADR. Model-critic must pass again before
+sizing numbers appear in the UI.

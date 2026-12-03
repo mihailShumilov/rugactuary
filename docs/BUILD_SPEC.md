@@ -528,7 +528,7 @@ backfill_progress(slice_key TEXT PK, status TEXT, pools INTEGER, updated_at INTE
 - **Budget guard.** The Workflow stops when the `backfill` category allowance is exhausted.
 
 #### D) Nightly (cron `40 3 * * *`)
-- Cohort stats (Kaplan–Meier by launchpad × quote kind × liquidity tier) → `cohort_stats`.
+- Cohort stats (Kaplan–Meier by dex × quote kind × reserve tier × offset bucket, §7.10) → `cohort_stats`.
 - Metrics snapshot.
 - Dataset export to R2: `datasets/{feature_version}/{label_version}/{date}.jsonl.gz` (all `train_rows` + resolved forward rows) for Python.
 
@@ -663,6 +663,7 @@ P1 §9). Trained kinds (`lightgbm`, `logistic`):
                                      "calibration": { "kind": "isotonic", "x": [], "y": [] } } } },
   "splits": { "T_a": 0, "T_cut": 0, "T_end": 0 },
   "lgd": { "by_cohort": { "pumpswap|SOL": 0.94 }, "default": 0.93 },
+  "lgd_p90": { "by_cohort": { "pumpswap|SOL": 1.0 }, "default": 1.0 },
   "survivor_loss": { "by_cohort": {}, "default": 0.12 },
   "trained_at": "...",
   "card": { "...": "data hash, fold counts per head, monotone constraints + rationale, hyper-parameters, seeds, library versions" }
@@ -672,6 +673,10 @@ P1 §9). Trained kinds (`lightgbm`, `logistic`):
   `num_tree_per_iteration` (1), `max_feature_idx`, `feature_names`, `monotone_constraints` and per tree
   `tree_index`, `num_leaves`, `shrinkage`, `tree_structure` (splits: `split_feature`, `threshold`, `decision_type`
   `<=`, `default_left`, `missing_type`, `left_child`, `right_child`; leaves: `leaf_value`).
+- `lgd_p90` (trained kinds only) feeds Tail(S) (§7.8); `rugml losses` estimates `lgd`, `lgd_p90` and
+  `survivor_loss` on the train fold, with `delisted` deaths as total loss (ADR 004).
+- A head with no resolved train rows copies the next shorter head's baseline A table (`card.placeholder_heads`,
+  ADR 004).
 - A head that cannot be trained yet (e.g. 7 d before 15 Dec) is `{ "kind": "baseline_a" }`: its p is baseline A
   and it has no baseline B. A `logistic` model's heads are `{ "kind": "logistic", "logistic", "calibration" }`;
   its p_b is its own p, so it has no `baseline_b`.
@@ -706,29 +711,36 @@ Given:
 - `p` — calibrated P(death);
 - `LGD` — cohort loss given death;
 - `Ls` — cohort mean loss of survivors (floored at 0);
-- `slip_in(S)`, `slip_out(S)` — entry/exit slippage fractions for size S in USD (§7.9);
+- `LGD_p90` — cohort 90th percentile of loss given death;
+- `slip_in(S)`, `slip_out(S)` — entry/exit slippage fractions at reserve_t0 for size S in USD (§7.9);
+- `slip_out_dead(S)` — exit slippage at the collapse threshold (reserve_t0 × 0.15);
 - risk budget `B`.
 
 ```
-EL(S)   = S · ( p·LGD + (1−p)·Ls + slip_in(S) + slip_out_dead(S) )
+Ls⁺     = max(Ls, 0)
+EL(S)   = S · [ slip_in(S)
+              + p     · ( LGD + (1−LGD)·slip_out_dead(S·(1−LGD)) )
+              + (1−p) · ( Ls⁺ + (1−Ls⁺)·slip_out(S·(1−Ls⁺)) ) ]
 S*      = max S such that EL(S) ≤ B          // binary search on [0, S_cap]
-Tail(S) = S · ( LGD_p90 + slip_in(S) )       // "if it dies" loss, shown next to EL
+Tail(S) = S · [ slip_in(S) + LGD_p90 + (1−LGD_p90)·slip_out_dead(S·(1−LGD_p90)) ]   // "if it dies", shown next to EL
 S_cap   = min( 2% of reserve_t0 , $25,000 )  // never suggest moving the pool
 ```
-- `slip_out_dead` uses the reserve **at death** (reserve_s × 0.15) — the realistic exit when things go wrong.
+- EL is an expectation over the two outcomes (ADR 005): entry slippage is always paid; the exit sells what is left of
+  the position, at the collapse threshold (reserve_t0 × 0.15) if it dies and at reserve_t0 if it survives.
+- `S* = 0` when even `EL(S_min)` exceeds B, with `S_min = $1`; otherwise `S* ≥ S_min`, rounded down to cents.
 - UI shows **both** `EL(S*)` and `Tail(S*)`. Copy example: *"Expected loss $50 · If it dies you lose ≈ $68"*.
-- Unit tests: monotonicity in p, B and reserve; S* = 0 when p·LGD alone exceeds B/S_min; property tests with fast-check.
+- Unit tests: monotonicity in p, B and reserve; S* = 0 when p·LGD alone exceeds B/S_min; Tail ≥ EL when LGD_p90 ≥ LGD; property tests with fast-check.
 
 ### 7.9 Slippage (`packages/core/src/slippage.ts`)
-- Constant-product approximation with pool fee `f` (from `pool_fee_percentage`):
+- Constant-product approximation with pool fee `f` (from `pool_fee_percentage`; when null, the declared DEX default — PumpSwap 0.25%, Meteora DAMM v2 1% — flagged `feeAssumed`), reserve split half/half between the two sides:
   - buy S USD → `impact = S / (y_usd + S)`;
   - sell → symmetric on the base side.
   - The curve covers S ∈ {50, 100, 250, 500, 1k, 2.5k, 5k, 10k}.
 - **Live confirmation:** for the chosen S*, the web Worker calls Jupiter `/swap/v2/build` (it needs `taker`; use the connected wallet, or skip if none). Show `priceImpactPct` next to our estimate. Never block on Jupiter (1 RPS free key).
 
 ### 7.10 Cohorts & survival curves (`packages/core/src/cohorts.ts`)
-- Kaplan–Meier estimator on `(duration = death_time − s or 7d censored, event = died)`. Greenwood CIs.
-- Cohort keys: `dex × quote_kind × reserve_tier{10–25k, 25–100k, 100k+} × offset_bucket`.
+- Kaplan–Meier estimator on `(duration = death_time − s, event = died)`; alive rows censored at `min(e − s, 7 d)`. One row per (pool, offset): the longest resolved head. Reserve and delisted deaths are dated at `e` (protocol P1 §3), so the curve steps at head lengths. Greenwood variance, log-log 95% CIs.
+- Cohort keys: `dex × quote_kind × reserve_tier{25–100k, 100k+} × offset_bucket` (reserve < $25k is out of scope). A curve is shown only for n ≥ 30.
 - Computed nightly; served from `cohort_stats`.
 
 ---

@@ -15,7 +15,9 @@ pool absent at `end` waits for the re-check (or for the re-check window to close
 **Resolver (`apps/engine/src/resolver`, cron `7 * * * *`).**
 
 - Candidates: committed predictions of confirmed commit batches with `e + 1 h ≤ now` and no outcome, ordered by
-  `e` (≤ 5,000 per run).
+  `e` (≤ 5,000 per run; a full page logs `resolver.candidate_limit`). A row that fails permanently (bad committed
+  record, label invariant) is marked `resolver_ohlcv.status = 'invalid'` with the error, leaves the candidate set,
+  and is counted as `invalid` in its metrics cell.
 - OHLCV: `poolOhlcv` (`hour`, `aggregate=1`, `currency=usd`, `token=base`, `include_empty_intervals=true`,
   `before_timestamp=e`, `limit=H+2`), category `resolver`. Attempt k is due at `e + {1, 6, 24} h` and, after an
   outage, at least the protocol gap (5 h, then 18 h, minus 10 min cron jitter) after the previous one, so three
@@ -25,15 +27,19 @@ pool absent at `end` waits for the re-check (or for the re-check window to close
   that is not CoinGecko's answer (network, timeout, gate or R2 error) stops OHLCV calls for the run and is not an
   attempt. At most 400 calls per run.
 - Reserve: only the collector's `reserve_observations`; the resolver makes no `pools/multi` call.
-- Outcomes are written once (`INSERT OR IGNORE`, one D1 batch per head) with the run's resolve batch id
+- Outcomes are written once (`INSERT OR IGNORE … WHERE NOT EXISTS` a batch row with that id, so an outcome never
+  joins a resolve batch an overlapping run already sealed; `resolved_at` = write time; one D1 batch per head) with the run's resolve batch id
   `r-<YYYY-MM-DDTHH:MM:SSZ>-<H>h` and the canonical record in `outcomes.record_jcs` (migration 0005). The run then
   seals one resolve batch per head: Merkle root of the outcome records, `brier=` over the batch's dead/alive rows
   from the committed `p_death`, `for=` from `commitBatchesHash`. Outcome rows whose batch was never sealed (run died)
-  are sealed by a later run after 10 min.
+  are sealed by a later run after 30 min.
 - Committer change: for `resolve` batches, `advanceBatch` rebuilds the batch from `outcomes.record_jcs`, checks root
   and n against the built row, and writes `public/batches/<id>.jsonl` before every send and after confirmation
   (new store method `resolveOutcomes`). The resolve cron sends its new batches when the committer is configured;
-  otherwise the collect cron's committer drives them as in-flight batches.
+  otherwise the collect cron's committer drives them as in-flight batches. A confirmed commit or resolve batch whose
+  public JSONL or manifest is missing (a run died after `markConfirmed`) has them re-written on its next
+  `advanceBatch`. A `ConcurrencyConflict` in a committer run is logged as `committer.lost_race`, reported as pending
+  and never counted as a batch failure.
 - Metrics: `metrics_snapshots` row per run (`json.v = 1`): per head, one cell per model hash and one pooled cell,
   with counts, Brier, log loss, AUC, ECE, reliability bins, unresolvable bounds, delisted-as-alive Brier, paired
   ΔBrier vs the committed `p_a` / `p_b`, minimum-sample flags for the cell and for each paired comparison,

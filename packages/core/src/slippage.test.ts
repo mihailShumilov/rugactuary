@@ -4,6 +4,7 @@ import {
   buySlippage,
   deathReserveUsd,
   feeFracFromPercentage,
+  poolFee,
   SLIPPAGE_CURVE_SIZES_USD,
   SlippageError,
   sellSlippage,
@@ -30,16 +31,22 @@ describe("slippage (hand-computed)", () => {
     expect(sellSlippage(2_500, 80_000, 0.003)).toBe(buySlippage(2_500, 80_000, 0.003));
   });
 
-  it("exit at death uses reserve_t0 × 0.15", () => {
-    // reserve_t0 $100,000 → reserve at death $15,000 → side $7,500; S = $2,500, f = 0: 2,500 / 10,000 = 0.25.
+  it("exit at the collapse threshold uses reserve_t0 × 0.15", () => {
+    // reserve_t0 $100,000 → collapse threshold $15,000 → side $7,500; S = $2,500, f = 0: 2,500 / 10,000 = 0.25.
     expect(deathReserveUsd(100_000)).toBeCloseTo(15_000, 9);
     expect(sellSlippageAtDeath(2_500, 100_000, 0)).toBeCloseTo(0.25, 15);
   });
 
   it("pool_fee_percentage → fraction", () => {
     expect(feeFracFromPercentage(0.25)).toBe(0.0025);
-    expect(feeFracFromPercentage(null)).toBe(0);
+    expect(poolFee("pumpswap", 0.3)).toEqual({ fee: 0.003, feeAssumed: false });
     expect(() => feeFracFromPercentage(100)).toThrow(SlippageError);
+  });
+
+  it("null pool_fee_percentage → declared DEX default, flagged", () => {
+    // Declared defaults: PumpSwap 0.25%, Meteora DAMM v2 1%.
+    expect(poolFee("pumpswap", null)).toEqual({ fee: 0.0025, feeAssumed: true });
+    expect(poolFee("meteora-damm-v2", undefined)).toEqual({ fee: 0.01, feeAssumed: true });
   });
 
   it("curve covers the spec sizes", () => {

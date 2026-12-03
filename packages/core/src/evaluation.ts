@@ -350,7 +350,14 @@ export const METRICS_SNAPSHOT_VERSION = 1;
 export const OVERDUE_AFTER_S = 27 * 3600;
 
 /** One committed record of a confirmed commit batch, with its outcome as an EvalRow (null while pending). */
-export type SnapshotRecord = { h: HeadH; model_hash: string; block_time: number; ev: EvalRow | null };
+export type SnapshotRecord = {
+  h: HeadH;
+  model_hash: string;
+  block_time: number;
+  ev: EvalRow | null;
+  /** Pending and marked `invalid` by the resolver (permanent failure, logged). */
+  invalid?: boolean;
+};
 export type SnapshotSkip = { h: number; model_hash: string; reason: string | null; n: number };
 
 /**
@@ -383,6 +390,7 @@ export function buildMetricsSnapshot(
         committed: part.length,
         pending: part.length - ev.length,
         overdue: part.filter((j) => j.ev === null && windowEnd(j.block_time, h) + OVERDUE_AFTER_S <= now).length,
+        invalid: part.filter((j) => j.ev === null && j.invalid === true).length,
         skipped,
         metrics: cellMetrics(ev),
       };
