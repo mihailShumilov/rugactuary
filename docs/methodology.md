@@ -1,8 +1,9 @@
 # Methodology (public page source)
 
-Source for the `/method` page. This page summarises `docs/protocol.md` (version P1). If the two ever differ, the
+Source for a future `/method` page (the web app has no such route yet; this file is the public text). This page
+summarises `docs/protocol.md` (version P1). If the two ever differ, the
 protocol wins. The protocol file's SHA-256 is committed on Solana mainnet (`RA1|protocol|...`). Transaction:
-**TODO (link)**. Protocol sha256: **TODO**.
+<!-- PROTOCOL_TX -->**TBD** (filled after the protocol memo is sent). Protocol sha256: `sha256sum docs/protocol.md`.
 
 Probabilities on this site are **Rug Actuary estimates**. Data provided by CoinGecko. On-chain data provided by
 GeckoTerminal.
@@ -40,6 +41,12 @@ hour fall from roughly 100-185 to roughly 25 between 168 h and 180 h, and the mi
 historical window is therefore survivor-only. Reserve reconstruction from trade flow missed its target (median
 absolute error 83%). So the dataset is built forward: every discovered pool is recorded at creation and its outcome
 is resolved from its own end-of-window state.
+
+A separate backfill (ADR 007) can add point-in-time rows for pools up to about 96 h old. It is **descriptive only**:
+cohort context, feature sanity checks and base rates labelled as lower bounds. Backfill rows are never forecasts,
+never committed, never resolved by the resolver and never training data; the training, export and model-loading
+code refuse a model whose card records any backfill row. Using them for training would need a new protocol
+version with its own on-chain commit.
 
 ## 4. Label L1
 
@@ -89,9 +96,14 @@ values are explicit NaN. The full table with definitions is protocol section 4.
 **M0 (cold start) is baseline A**, frozen and hashed before the protocol commit. Its 24 h table comes from a pilot
 cohort with declared deviations from L1 (protocol section 5). Its 72 h and 7-day heads are copies of the 24 h table
 and are placeholders, not estimates; a descriptive megafilter-based 72 h run is stored in the model card and is not
-used (about 98% of its rows died, mostly by inactivity, in a population far below the $25,000 scope). M0.1 is
-pre-specified for 6 Dec 16:00 UTC at the latest: the 72 h table is built from resolved pilot 72 h labels. Every model
+used (about 98% of its rows died, mostly by inactivity, in a population far below the $25,000 scope). M0 was frozen on 3 Dec (about 20:05 UTC). M0.1 is
+pre-specified for 6 Dec 16:00 UTC at the latest: the 72 h table is built from resolved pilot 72 h labels. A first trained model (LightGBM, optional logistic baseline B) is targeted for roughly 5 to 10 Dec and does not
+exist yet. Every model
 hash ever committed is listed in the report, including replaced ones.
+
+**No reverting.** Before the analysis time, no `rates` hash may be committed after the first non-rates hash, and no
+hash may carry baseline A on a head (24 h or 72 h) after a hash trained that head. The guard runs in the
+confirmatory run and in the model-commit route (ADR 009).
 
 ## 7. Calibration, splits and metrics
 
@@ -105,8 +117,9 @@ fold only. Isotonic calibration is fitted on the calibration fold only. The mode
 
 **Metrics** on the committed, clipped probability: Brier score (primary), log loss, ROC-AUC, ECE with 10 equal-mass
 bins, and the reliability diagram over the same bins. Confidence intervals: percentile bootstrap, 1,000 resamples,
-resampling pools (all rows of a pool together), seed 20261203, paired between model and baseline. A day-resampled
-bootstrap is reported as a sensitivity check.
+resampling pools (all rows of a pool together), seed 20261203, paired between model and baseline. A bootstrap that
+resamples UTC commit days is also reported; for the confirmatory test the wider of the two intervals is used,
+elsewhere the day bootstrap is a sensitivity check.
 
 **Minimum sample.** A cell (head, model hash) is published as a result only with at least 200 resolved rows from at
 least 100 pools, at least 20 deaths and at least 20 survivals. Otherwise: "insufficient sample" with n and the event
@@ -125,15 +138,22 @@ Resolve batches carry outcomes of a single head and commit that batch's Brier sc
 
 ## 9. Confirmatory test (pre-registered)
 
-There is exactly one confirmatory test. It runs once, at **2026-12-15 00:00 UTC**.
+There is exactly one confirmatory test. It runs once, at **2026-12-15 00:00 UTC** (analysis time).
 
-- **Rows:** head 72 h, forward committed records under any non-M0 model hash, resolved at the analysis time, pooled
-  across those hashes.
+- **Rows:** forward committed records whose `model.json` has a `kind` other than `rates` and whose head is not
+  `baseline_a` (so M0, M0.1, any rate-table model and any head that publishes baseline A itself are excluded);
+  pooled across those hashes; windows closed and resolved by the analysis time (ADR 009).
+- **Primary head 72 h, fixed fallback 24 h.** The 72 h rows are used if they meet the minimum sample (section 7).
+  Only if they do not, the same test is run once on the eligible 24 h rows; otherwise the 24 h test is never
+  computed. Exactly one result is reported: "72 h: beats / does not beat baseline A", "24 h (fallback): beats /
+  does not beat baseline A", or "not evaluable". A 24 h result is always labelled as the fallback.
 - **Statistic:** delta-Brier = Brier(model) - Brier(baseline A, the committed `p_a`) on the same rows.
-- **Decision rule:** the model "beats baseline A" if and only if the upper bound of the paired 95% bootstrap
-  interval of delta-Brier is below 0.
-- **Not evaluable:** if the pooled rows fail the minimum sample (section 7), the result is "not evaluable" and no
-  claim is made either way.
+- **Decision rule:** the model "beats baseline A" if and only if the upper bound of the paired 95% interval of
+  delta-Brier is below 0. The interval is the wider of the pool bootstrap and the commit-day bootstrap
+  (1,000 resamples, seed 20261203).
+- **Protocol failure:** the test is computed once every committed hash's `model.json` verifies against its hash. If
+  not all verify by 2026-12-15 12:00 UTC, the result is a protocol failure, which is reported as such and not as
+  "not evaluable".
 - Numbers shown before the analysis time are interim and descriptive and never support a "beats baseline A" claim.
   Everything else (other heads, baselines B and C, AUC, ECE, out-of-sample validation) is descriptive and reported
   without significance language.
@@ -149,9 +169,30 @@ There is exactly one confirmatory test. It runs once, at **2026-12-15 00:00 UTC*
 - The remaining value claims stand on their own: forecasts committed before outcomes, a public verifier, and
   sizing that shows expected loss next to loss-if-dead.
 
-## 11. Known limitations
+## 11. From probability to size
+
+Sizing is separate from the forecast and uses only the committed `p_death` of the model's loss head (72 h for the
+current models), cohort loss tables from the model, the pool's reserve at `t0` and its fee (ADR 005, revision 2).
+
+- Losses compound: entry slippage shrinks the value held, then the price loss and the exit slippage apply to what
+  is held. Exit slippage is constant-product at the reserve at `t0`; for a dead position it is evaluated at the
+  collapse threshold (15% of `reserve_t0`).
+- `EL(S)` is the expected loss over both outcomes (dead and alive). `Tail(S)` is the loss in a **bad death**, the
+  90th percentile of loss given death, shown as "in a bad death (90th pct) you lose", not as a worst case.
+- The user gives **T**, "max I can lose if it dies", and optionally **B**, "average loss I'm ok with".
+  `S* = max S <= min(T, S_cap)` with `Tail(S) <= T` and, if B is set, `EL(S) <= B`.
+- **With T alone the size equals `min(T, S_cap)` whatever p is.** The probability then shows in the expected-loss
+  figure and in the hero odds, not in the size. Set B to let p shrink the size.
+- A model without a 90th-percentile loss table (a rates model, including M0) gets no sizing and no buy.
+- The page, the Blink and the server-side buy cap call one function, so for the same limits they show the same
+  `S*`.
+
+Sizing is a Rug Actuary estimate under these stated assumptions; it is not advice and not evaluated by the
+confirmatory test.
+
+## 12. Known limitations
 
 See the README. In short: M0 heads for 72 h and 7 days are placeholders; the 7-day head has no out-of-sample
 validation before 15 Dec; samples are small and thresholds above apply; the pilot cohort deviates from L1 in
-declared ways; scope is two DEXes with reserve >= $25,000; soft death is not a scam label. Current sample sizes:
+declared ways; scope is two DEXes with reserve >= $25,000; no sizing with a base-rate model; soft death is not a scam label. Current sample sizes:
 **TODO (from report.json)**.

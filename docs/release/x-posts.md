@@ -1,7 +1,7 @@
 # Build-in-public X post drafts
 
 For the human to publish. Tag @coingecko_api and @superteam. Wording rules: plain facts, no claims of accuracy,
-no "detects scams", no "first" claims. Every number below comes from ADR 001 or ADR 002; re-check before posting.
+no "detects scams", no "first" claims. Every number below comes from ADR 001 or ADR 002 or a committed transaction; re-check before posting.
 Fill TODO links before publishing.
 
 ## M1 - data probe (2 Dec 2026)
@@ -42,6 +42,29 @@ Draft B (thread, 3 posts):
 3. > Honest status: the first predictor is a frozen base-rate table, its 72 h and 7-day heads are placeholders, and
    > the 7-day head can't be validated out of sample before 15 Dec. If the model doesn't beat the base rate, we'll
    > say so. Protocol: TODO (repo link).
+
+## M3 - protocol, UI and Blink (3 Dec 2026, today's milestone)
+
+Fill the transaction link after the protocol memo is sent. No performance numbers; none exist yet.
+
+Draft A (single post):
+
+> Rug Actuary, day 3 for #LongTail: the evaluation protocol is now committed on Solana (tx: TODO). It fixes one
+> confirmatory test in advance, 15 Dec 00:00 UTC, against a base-rate baseline. The app is live at rugactuary.com
+> (token page, track record, status) and a Solana Action builds a capped, unsigned Jupiter buy sized to the most you
+> say you can lose. No trained model yet, so no buys yet. Data provided by CoinGecko. @coingecko_api @superteam
+
+Draft B (thread, 3 posts):
+
+1. > Day 3 of Rug Actuary for #LongTail with @coingecko_api and @superteam: the evaluation protocol is committed on
+   > Solana before any scored forecast (tx: TODO). One confirmatory test, 15 Dec 00:00 UTC, fixed in advance. If the
+   > model doesn't beat the base rate, we'll say so.
+2. > The app is live at rugactuary.com: a token page with the death probability for a stated horizon, expected loss
+   > next to the loss in a bad death (90th pct), exit slippage, and a data x-ray showing the source of each number.
+   > Our numbers are "Rug Actuary estimates". Data provided by CoinGecko.
+3. > There is also a Solana Action: it builds an unsigned Jupiter swap capped at the size your max loss allows, with
+   > server checks before it returns anything. It stays off until a trained model gives it a cap; today's model is a
+   > base-rate table. You can try the synthetic demo offline: `pnpm i && pnpm demo` (repo link: TODO).
 
 ## Later milestones (placeholders, fill from real results)
 

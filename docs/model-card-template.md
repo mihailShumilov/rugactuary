@@ -1,7 +1,8 @@
 # Model card template (M0 / M1 and later)
 
-One card per model hash. For M0 the card is embedded in `model.json` as its `card` object (so `model_hash` covers
-it) and this file's rendered form is `model-card.md`. Fill every field from the artifact or mark it **TODO**; never
+One card per model hash. The card is embedded in `model.json` as its `card` object (so `model_hash` covers it) and
+is rendered from it for the public site. Each card also states which heads are real estimates, which are
+placeholder copies and which are `baseline_a`. Fill every field from the artifact or mark it **TODO**; never
 estimate. Add the card to the `RA1|model` memo flow: the hash is committed before the validation fold is scored.
 
 ## 1. Identity
@@ -12,19 +13,25 @@ estimate. Add the card to the `RA1|model` memo flow: the hash is committed befor
 - Previous hash (for the `RA1|model` memo): **TODO**
 - Protocol version / label version / feature version: P1 / L1 / F1
 - Frozen at (UTC): **TODO**
-- Commit transaction of the `RA1|model` memo: **TODO**
+- Commit transaction of the `RA1|model` memo (for M0: the `RA1|protocol` memo, <!-- PROTOCOL_TX -->**TBD**): **TODO**
+- `model.json` published at `public/models/<hash>.json` and verified against its hash: **TODO**
+- Sizing support: does the model carry a 90th-percentile loss-given-death table (`lgdP90`)? A rates model does not,
+  so it gets no sizing and no buy (ADR 005, ADR 008): **TODO**
 - Heads: 24 h / 72 h / 168 h. For each head: is it estimated for this head, or a placeholder copy of another head's
   table (state which)?
 
 ## 2. Intended use and out-of-scope use
 
-- Intended: a probability of soft death at the stated horizon for pools in scope (protocol section 2).
+- Intended: a probability of soft death at the stated horizon for pools in scope (protocol section 2), and, for
+  models with a loss table, the expected loss and the loss in a bad death (90th percentile) used for sizing.
 - Not intended: judging intent, fraud or scams; pools outside scope; any horizon marked as a placeholder.
 - Output is a **Rug Actuary estimate**, not financial advice.
 
 ## 3. Training data
 
 - Source: forward committed records / pilot cohort (state which). Pilot rows are never part of the track record.
+- Backfill rows used: **0** (`data.backfill_rows` in the card). Backfill is descriptive only (ADR 007); a card with
+  backfill rows or a protocol deviation is refused by the exporter and by the model loader.
 - Waves used and labelling time: **TODO**
 - Rows, distinct pools, deaths, per head and per cell: **TODO** (table)
 - Cells with n < 30 and how they fall back (head x DEX x decision point -> head x DEX -> head); cells used as is and
@@ -62,8 +69,10 @@ Report only what the protocol allows. Use `report.json` as the single source; ci
 - Reliability diagram: **TODO** (link)
 - Forward track record for this hash: due / committed / skipped (with reasons) / unresolvable / delisted, and Brier
   with unresolvable set to 1 and to 0: **TODO**
-- Confirmatory test (only for non-M0 hashes, 15 Dec 00:00 UTC): delta-Brier, 95% CI, verdict (beats baseline A /
-  does not / not evaluable): **TODO**
+- Confirmatory test (only non-rates hashes and heads that are not `baseline_a`; 15 Dec 00:00 UTC): head (72 h
+  primary, 24 h fallback), delta-Brier, 95% CI (wider of pool and commit-day bootstrap), verdict (beats baseline A /
+  does not / not evaluable / protocol failure): **TODO**
+- Loss tables used for sizing (cohort LGD, LGD p90, survivor loss, with n per cell): **TODO**
 
 ## 7. Limitations (always include)
 

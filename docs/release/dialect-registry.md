@@ -1,19 +1,25 @@
-# Dialect Actions registry — application draft
+# Dialect Actions registry: application draft
 
-Status: draft, not submitted. The human submits at https://dial.to/register after the production domain is live
-and the checks below pass.
+Status: **not submitted yet.** The owner submits at https://dial.to/register after the checks below pass. Until the
+registry approves the domain, links do not unfurl on X; the Blink is demonstrated through dial.to
+(`https://dial.to/?action=solana-action:https://rugactuary.com/api/actions/size/<mint>`). Say this plainly in the
+README, the video and the submission.
 
-## Pre-submit checks (human)
+## Pre-submit checks (owner)
 
-- [x] Production domain live (rugactuary.com, `PUBLIC_BASE_URL=https://rugactuary.com`); check that `https://rugactuary.com/actions.json` returns the rules with
-      `Access-Control-Allow-Origin: *`.
-- [ ] `https://dial.to/?action=solana-action:https://rugactuary.com/api/actions/size/<mint>` renders for a live in-scope
-      token: title, icon, description with P, max size, expected loss and "if it dies".
-- [ ] A buy button builds and simulates in the dial.to wallet prompt with a small budget ($1–$10) from a test
-      wallet (mainnet, the user's own funds; the server never signs).
-- [ ] With the M0 model the action shows `disabled` + "sizing available with the first trained model". Decide
-      whether to submit now (informational blink) or after the first trained model makes buys available.
-- [ ] Icon: replace `/blink-icon.png` with `/og/t/:mint.png` if the OG route has shipped.
+- [x] Production domain live (`https://rugactuary.com`, `PUBLIC_BASE_URL=https://rugactuary.com`).
+- [ ] `curl -sI https://rugactuary.com/actions.json` returns the rules with `Access-Control-Allow-Origin: *`,
+      `X-Action-Version: 2.4` and `X-Blockchain-Ids: solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`.
+- [ ] `https://dial.to/?action=solana-action:https://rugactuary.com/api/actions/size/<mint>` renders for a live
+      in-scope token: title, icon, description with P(dead at hour N), the max size, the expected loss and "in a bad
+      death (90th pct) you lose".
+- [ ] Buy buttons: only once a trained model with a loss tail table is active. With the base-rate model (M0) the
+      action shows the probability, `disabled: true` and "sizing available with the first trained model"; no buy is
+      offered without a size cap. Decide whether to submit now (informational Blink) or after the first trained
+      model makes buys available.
+- [ ] With a trained model: a buy builds and simulates in the dial.to wallet prompt with a small amount ($1 to $10)
+      from a test wallet (mainnet, the owner's own funds; the server never signs).
+- [ ] Icon: `/blink-icon.png` is a static image. `/og/t/:mint.png` has not shipped; do not claim a per-token icon.
 
 ## Form answers
 
@@ -27,34 +33,39 @@ and the checks below pass.
 
 **Category:** DeFi / trading tools
 
-**Short description (≤ 160 chars):**
-Prices the risk of long-tail Solana tokens and caps your buy: max size for your risk budget, expected loss and
-the loss if it dies.
+**Short description (160 characters or fewer):**
+Prices the risk of long-tail Solana tokens and caps your buy at the size your max loss allows, with the loss in a bad death shown.
 
 **Long description:**
-Rug Actuary estimates the probability that a long-tail Solana token is dead within the model's loss horizon (72 hours today; a Rug Actuary estimate,
-not financial advice) and turns it into a position cap: for a risk budget you choose ($10, $25, $50 or custom),
-it shows the largest position whose expected loss fits that budget, plus the loss if the token dies. The buy
-button builds an unsigned Jupiter swap from SOL that is capped at that size and carries an on-chain memo with the
-estimate and the cap. The server never signs a user transaction and never builds a buy above the cap; when no cap
-can be computed (out-of-scope token, no current estimate, or a very high death probability) the action is
-disabled and says why. Every forecast is committed on Solana before its outcome is known, so the track record is
-verifiable. Data provided by CoinGecko; on-chain data provided by GeckoTerminal.
+Rug Actuary estimates the probability that a long-tail Solana pool is in a soft-dead state (price or liquidity
+collapse, or inactivity) at the end of a stated horizon. This is a Rug Actuary estimate, not financial advice. For a
+"max I can lose if it dies" you choose ($10, $25, $50 or a custom amount from $1 to $1,000), the action shows the
+largest position that keeps the loss within that limit, with the expected loss and the loss in a bad death (90th
+percentile) side by side. With the max loss alone, the probability does not change the size; it shows in the
+expected loss. The buy button builds an unsigned Jupiter swap from SOL, capped at that size, with an SPL Memo that
+records the estimate and the cap. The server never signs a user transaction and never builds a buy above the cap;
+when no cap can be computed (out of scope, no estimate fresher than 6 hours, a base-rate model without a loss
+table, or a very high death probability) the action is disabled and says why. Forecasts are committed on Solana
+before their outcomes are known, so the track record is verifiable. Data provided by CoinGecko; on-chain data
+provided by GeckoTerminal.
 
 **What does the transaction do?**
-One v0 transaction, fee payer = the user: compute budget, Jupiter route instructions (wSOL → token, slippage bound
-3%), and an SPL Memo `RA1|buy|<mint>|p=<p>|cap=<max size USD>|b=<latest commit batch>`. Simulated server-side
-before it is returned.
+One v0 transaction, fee payer = the user: compute budget, Jupiter route instructions (wSOL to the token, ExactIn,
+slippage bound 3%), and an SPL Memo `RA1|buy|<mint>|p=<p>|cap=<max size USD>|b=<latest commit batch>`. Before it is
+returned the server checks an instruction allowlist, reads the lookup tables on-chain, checks the simulated balance
+delta against the cap, the slippage floor, the SOL price against CoinGecko, the age of the estimate and the live
+price drift, then simulates it.
 
 **Does the action custody funds or sign on behalf of users?** No.
 
-**Open source / verification:** repository link (public at submission), commit-and-verify CLI (`pnpm verify`).
+**Open source / verification:** repository link (public at submission), forecast verifier CLI (`pnpm verify`).
 
-**Contact:** project X account (human fills in).
+**Contact:** project X account (owner fills in).
 
 ## Notes for reviewers
 
 - Headers: `X-Action-Version: 2.4`, `X-Blockchain-Ids: solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`, Actions CORS on
   every response including errors.
-- Errors use `ActionError` (`{ "message": … }`) with 4xx/5xx.
-- Rate limits: 10 transaction builds per minute per IP.
+- Errors use `ActionError` (`{ "message": ... }`) with 4xx or 5xx.
+- Rate limits: 10 transaction builds per minute per IP, plus daily global and per-client caps (ADR 008).
+- Query parameters: `budget` is the max loss T (name kept for old links), optional `avg_loss` is B.

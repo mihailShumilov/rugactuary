@@ -5,11 +5,15 @@ stated horizon, the price of being wrong, and the most you should put in.
 
 Entry for **Long Tail** (CoinGecko API x Superteam), Trading & Financial Markets track.
 
-> Status: work in progress. This README is a draft written from the repository state of 3 Dec 2026. Items marked
-> **TODO** need real numbers or links from the live system before submission. Nothing in this file is a result
-> unless it cites a source (report.json, a committed batch, or a transaction).
+- Live: <https://rugactuary.com> (production, `MODE=live`)
+- Demo with synthetic, labelled fixtures: <https://rug-actuary-web-fixtures.mschumilow.workers.dev>
+- Protocol, methodology, model cards: `docs/protocol.md`, `docs/methodology.md`, `docs/model-card-template.md`
 
-<!-- TODO: badges (CI, live site, latest commit tx) once they exist -->
+> Status: work in progress, last updated 3 Dec 2026. Items marked **TODO** need real numbers or links from the live
+> system. Nothing in this file is a result unless it cites a source (`report.json`, a committed batch, or a
+> transaction). No accuracy or calibration result is claimed anywhere yet.
+
+<!-- TODO: badges (CI, live site, latest commit tx) once the repo is public -->
 <!-- TODO: 20-second GIF of the token page -->
 
 ## Quick start (offline, no keys)
@@ -19,8 +23,20 @@ pnpm i
 pnpm demo        # http://localhost:5173, MODE=fixtures, fully offline
 ```
 
-`pnpm demo` serves the web app from the fixture pack in `fixtures/` (see `fixtures/README.md`; TODO: the recorded pack is not committed yet, verify before submission). It needs
-no API keys and no network. Requires Node >= 22 and pnpm 10.
+`pnpm demo` serves the web app from a synthetic fixture pack (`fixtures/web/`, see `fixtures/README.md`). Every
+token, pool, price, model and outcome in it is invented, and the UI says so. It needs no API keys and no network.
+Requires Node >= 22 and pnpm 10.
+
+Four demo mints for `/t/:mint` (the same ones work on the hosted demo):
+
+| Mint | What it shows |
+|---|---|
+| `D1Lwiy2FivhQWqSGrAzB1obxFftqvzYwid5XVSBQouYs` | trained model: full risk hero, capped sizing, drivers, graveyard |
+| `J4apmk1DXYE2YY631fW1T1mD4We5wPPsAb625kvwaTtD` | base-rate model (no loss-given-death tail table, so no sizing and no buy) |
+| `6ntwLhJZgz4DEASGDw3T2DzjdJFths6G7MWP1vEDQUte` | out of scope (reserve): the page shows the reason, not a number |
+| `D3wGFjf4mk1uYzDorkLqzgGu9JsG5kv554bjgqApensW` | in scope but its forecast was skipped (committed too late): the page says no forecast was published |
+
+Example: `http://localhost:5173/t/D1Lwiy2FivhQWqSGrAzB1obxFftqvzYwid5XVSBQouYs`.
 
 ## What it does
 
@@ -28,15 +44,58 @@ For a long-tail Solana pool in scope (PumpSwap or Meteora DAMM v2, reserve >= $2
 `docs/protocol.md` section 2), Rug Actuary produces:
 
 - a probability of **soft death** at three horizons (24 h, 72 h, 7 days);
-- expected loss and loss-if-dead, shown together (tail loss is never hidden behind the mean);
+- expected loss and the loss in a bad death (90th percentile), always shown together: the tail is never hidden
+  behind the mean;
 - an exit-slippage estimate for a given size;
-- a maximum position size for a stated loss budget, exit slippage included;
+- a maximum position size for a stated "max I can lose if it dies", exit slippage included;
 - a public, verifiable forecast record: every forecast is committed to Solana mainnet before its outcome is known.
 
 Soft death means a price collapse, a liquidity collapse or inactivity (definition in `docs/methodology.md`). It is
 not a statement about intent, fraud or scams. All probabilities are shown as **Rug Actuary estimate**.
 
-Implementation status of each output is tracked in `docs/release/checklist.md`.
+### Pages
+
+| Route | Content |
+|---|---|
+| `/` | landing, mint search, "latest forecasts" board (`/api/latest`) |
+| `/t/:mint` | risk hero (probability with horizon and cohort), sizing calculator, slippage curve, graveyard (cohort survival curve), red flags (drivers), data x-ray (source and timestamp of each number), receipts (the on-chain commit behind the forecast) |
+| `/track-record` | committed batches, per head and per model hash: due, committed, skipped, resolved, Brier next to baselines, reliability diagram, the confirmatory test once it exists |
+| `/status` | collector and committer state, active model, decision points by state, CoinGecko credit spend |
+
+There is no `/method` route in the app yet; the methodology is `docs/methodology.md`. The wallet view (rank your
+holdings by expected loss) is not implemented (`/api/wallet/:address` answers "not implemented").
+
+### Sizing
+
+Input: **"max I can lose if it dies" T** (1 to 1,000 USD) and an optional **"average loss I'm ok with" B**. The
+size is `S* = max S <= min(T, S_cap)` such that the 90th-percentile loss stays within T and, if B is set, the
+expected loss `EL(S*)` stays within B (ADR 005, revision 2). The page shows "in a bad death (90th pct) you lose"
+next to the expected loss, never one without the other.
+
+To be plain about it: **with T alone, the probability does not change the size.** `S*` equals `min(T, S_cap)`
+whatever p is, because the most you can lose is what you put in. The probability shows in the expected-loss figure
+and in the hero odds. Set B if you want p to shrink the size. Exit slippage is constant-product at the reserve
+observed at `t0`; fees and rent are on top.
+
+### Blink and capped buy
+
+- `GET /actions.json` and `GET|POST /api/actions/size/:mint` implement Solana Actions (spec 2.4) for a capped buy;
+  `/t/*` maps to the action.
+- The buy is built from Jupiter `/swap/v2/build` (wSOL to the token, ExactIn, slippage bound 3%). The server returns
+  an **unsigned** v0 transaction capped at `S*`; the user signs in their own wallet. The server never signs it.
+- Jupiter's output is treated as untrusted. Before a transaction is returned the server checks: an instruction
+  allowlist (only the Jupiter aggregator, System transfer to the taker's wSOL account, ATA create, SyncNative,
+  CloseAccount); lookup tables read on-chain; no writable token account of the taker other than wSOL and the output
+  account; a simulated balance delta within the cap plus rent and fees; the slippage floor; a SOL price
+  cross-check (Jupiter vs the latest CoinGecko price in D1, within 3%); a 6 h staleness limit on the estimate; a
+  live-price drift check (`market_moved` if the implied price is at or below half of the price at `t0`); and daily
+  caps and rate limits. Details: `docs/decisions/008-blink-buy.md`.
+- **No size cap, no buy.** With the base-rate model (no loss tail table) the buy is disabled and says why. The
+  Blink then shows the probability but no buy buttons.
+- Browser RPC goes through `/api/rpc`, a narrow proxy (three methods, same-origin only); the RPC key never reaches
+  the browser.
+- **Dialect Actions registry: not submitted yet.** The Blink is demonstrable through dial.to; unfurling on X needs
+  the registry (draft in `docs/release/dialect-registry.md`).
 
 ## Why survivorship-free
 
@@ -46,16 +105,20 @@ from roughly 100-185 to roughly 25 between 168 h and 180 h of age, and what disa
 with reserve below $1 (PumpSwap, 69 -> 3 per hour). A 30-60 day window is therefore survivor-only and cannot be
 used to train or evaluate a death model.
 
-So we do not backfill. The forward collector records every pool it discovers at creation time, snapshots it at fixed
-decision points, and resolves the outcome from the pool's own state at the end of the window, including pools that
-have been drained or delisted. How delisted pools are labelled is in `docs/methodology.md`.
+So models are not trained on backfilled history. The forward collector records every pool it discovers at creation
+time, snapshots it at fixed decision points, and resolves the outcome from the pool's own state at the end of the
+window, including pools that have been drained or delisted. A separate backfill (ADR 007) exists but is
+**descriptive only**: it supplies cohort context and base rates labelled as lower bounds, is never committed, never
+resolved by the resolver, and never trains a model (enforced in the training, export and model-loading code, with
+tests). How delisted pools are labelled is in `docs/methodology.md`.
 
 ## How the forward track record works
 
 1. **Collect.** A cron (`*/15`) discovers new pools, schedules decision points at creation + 1, 6, 24 and 72 h,
    snapshots each one (`t0`), and computes the F1 feature vector using only data with timestamp <= `t0`.
 2. **Predict.** For each in-scope decision point, one record per head (24 h, 72 h, 168 h) is written with the
-   probability, the frozen baseline probabilities, the SHA-256 of the feature vector and the model hash.
+   probability, the frozen baseline probabilities, the SHA-256 of the feature vector and the model hash. Records are
+   built under a model hash only after a confirmed memo names that hash.
 3. **Commit.** Records are batched, ordered and merkleized (RFC 8785 canonical JSON, sha256 leaves). The batch
    file is published to public storage and the Merkle root is written to Solana mainnet in a Memo. The window of
    each forecast starts at the block time of that confirmed transaction; forecasts are never backdated, and a record
@@ -72,8 +135,25 @@ RA1|resolve|<resolve_batch_id>|<outcomes_root>|n=<count>|brier=<x.xxxx>|for=<com
 RA1|model|<model_hash>|<prev_model_hash_12>
 ```
 
-The evaluation protocol (`docs/protocol.md`) is itself committed on-chain by its SHA-256 before any scored
-forecast. Protocol commit transaction: **TODO (link after the protocol memo is sent)**. Protocol sha256: **TODO**.
+### Evaluation protocol P1
+
+The evaluation protocol (`docs/protocol.md`, frozen text) is committed on-chain by its SHA-256 before any scored
+forecast.
+
+- Protocol commit transaction: <!-- PROTOCOL_TX -->**TBD** (filled after the protocol memo is sent).
+- Protocol sha256: `sha256sum docs/protocol.md` (recorded with the transaction above).
+- **One confirmatory test**, at **2026-12-15 00:00 UTC**: delta-Brier of the model against baseline A (the committed
+  `p_a`) on the same rows, primary head 72 h with a fixed 24 h fallback if the 72 h rows miss the minimum sample.
+  Only non-rates model hashes and only heads that are not `baseline_a` count. The 95% interval is the wider of the
+  pool bootstrap and the commit-day bootstrap. "Beats baseline A" means the upper bound is below 0. Everything
+  else is descriptive.
+- **M0** is the frozen base-rate predictor (baseline A), built from a pilot cohort and frozen on 3 Dec (about
+  20:05 UTC). **M0.1** (72 h table from resolved pilot labels) is pre-specified for 6 Dec 16:00 UTC at the latest.
+  The first trained model is targeted for roughly 5 to 10 Dec; it is not trained yet.
+- A guard (ADR 009) stops the active model from reverting to a rates model, or a trained head from reverting to
+  baseline A, before the analysis time; every committed `model.json` must verify or the result is reported as a
+  protocol failure, not as "not evaluable".
+
 Any change to scope, label, features or protocol is a new version with a new commit; earlier forecasts stay
 attributed to the version they were made under.
 
@@ -81,21 +161,23 @@ attributed to the version they were made under.
 
 ```bash
 pnpm verify batch <batch_id>                       # recompute the root, check the memo, check t0 <= block_time <= t0 + 3600
-pnpm verify proof <batch_id> <pool> <h>            # inclusion proof for one forecast
+pnpm verify proof <batch_id> <pool> <h>            # inclusion proof for one forecast (h = 24, 72 or 168)
 pnpm verify outcomes <resolve_batch_id> --deep     # recompute outcomes root and Brier, and the referenced commit batches
 pnpm verify all --since 2026-12-03 --committer <address>
 ```
 
-Options: `--rpc <url>` (default public mainnet RPC), `--base-url <PUBLIC_BASE_URL>`, `--committer <address>`,
-`--json`. Exit code 0 = verified, 1 = a check failed, 2 = error. Sample output: **TODO (paste real output from the
-first confirmed batch)**.
+Global options: `--rpc <url>` (default public mainnet RPC), `--base-url <PUBLIC_BASE_URL>`, `--committer <address>`,
+`--protocol-sig <signature>` (checks each commit's `p=` against the on-chain protocol memo), `--json`. Per-command
+`--sig <signature>` overrides the transaction looked up from the public manifest. Exit code 0 = verified, 1 = a
+check failed, 2 = error. Sample output: **TODO (paste real output from the first confirmed batch)**.
 
 ## Architecture
 
 ```text
 Cloudflare Worker "engine"                      Cloudflare Worker "web" (Vite + React SPA + Hono)
-  cron */15  collector -> Queue -> PoolJob        /api  /actions (Blink)  /og  /api/rpc proxy
-  cron hourly resolver                              |
+  cron */15  collector -> Queue -> PoolJob        /api  /actions (Blink)  /api/buy  /api/rpc proxy
+  cron hourly resolver (minute 7)                   |
+  cron daily 03:40 UTC stats, metrics, export       |
   CoinGeckoGate (Durable Object, credit budget)     |
   committer (Memo txs, the only server-side signer) |
         |                                           |
@@ -106,9 +188,9 @@ Cloudflare Worker "engine"                      Cloudflare Worker "web" (Vite + 
 
 | Path | Role |
 |---|---|
-| `apps/engine` | cron, queues, CoinGeckoGate DO, collector, pool-job consumer, committer, resolver |
-| `apps/web` | SPA and Hono Worker: `/api`, `/actions` (Blink), `/og`, `/api/rpc` proxy |
-| `packages/core` | pure TypeScript: features, scope, labels, model inference, sizing, slippage, merkle, JCS, metrics |
+| `apps/engine` | cron, queues, CoinGeckoGate DO, collector, pool-job consumer, predictor, committer, resolver, backfill workflow (descriptive) |
+| `apps/web` | SPA and Hono Worker: `/api`, `/actions` (Blink), `/api/buy`, `/api/rpc` proxy |
+| `packages/core` | pure TypeScript: features, scope, labels, model inference, sizing, slippage, merkle, JCS, metrics, confirmatory test |
 | `packages/coingecko` | the only CoinGecko client |
 | `packages/solana` | memo, transaction assembly (`@solana/kit`), actions, verification |
 | `packages/db` | Drizzle schema |
@@ -120,31 +202,38 @@ Full spec: `docs/BUILD_SPEC.md`. Decisions: `docs/decisions/`.
 
 ## How CoinGecko API is used
 
-All calls go through one client and one rate/credit gate. Endpoints (BUILD_SPEC section 6.2):
+All calls go through one client (`packages/coingecko`) and one rate and credit gate (`CoinGeckoGate`, a Durable
+Object). A CI check (`pnpm check:cg-direct`) fails if anything else calls the API. The endpoints the engine calls
+today:
 
 | Endpoint | What it powers |
 |---|---|
-| `megafilterPools` | discovery of new PumpSwap and Meteora DAMM v2 pools (`sort=pool_created_at_desc`) |
+| `megafilterPools` | discovery of new PumpSwap and Meteora DAMM v2 pools (`sort=pool_created_at_desc`, plus a `rwa_stock` pass) |
 | `poolsMulti` | decision-point snapshots (reserve, price, volume) and the end-of-window pool observation |
-| `poolTradesRange` | point-in-time features, activity scope check, `price_t0` |
+| `poolTradesRange` | point-in-time features, the activity scope check, `price_t0` |
 | `poolOhlcv` | outcome labels (price path, inactivity) with forward-fill after the last trade |
-| `tokenInfo` | developer address, launchpad signals, GT Score at `t0` (baseline C) |
-| `liquidityEvents` | LP add/remove features |
-| `dexesList` | DEX ids (`pumpswap`, `meteora-damm-v2`), verified in ADR 001 |
-| `simplePriceSol`, `onchainTokenPrice` | USD to SOL for sizing; batch prices |
+| `tokenInfo` | developer address, launchpad fields, GT Score at `t0` (baseline C) |
+| `liquidityEvents` | LP add and remove features |
+| `simplePriceSol` | SOL/USD, one call per collector tick, stored in D1 as the cross-check for the buy's SOL price |
 
-Credits are budgeted per category (probe, collector, resolver, ui) with a hard cap and a reserve kept for judging;
-live usage is shown on `/status` (TODO: real usage figures at submission). The collector's credit estimate is in
-ADR 002.
+The client registry has more entries (pool, top holders, wallet balances, `onchainTokenPrice`, `dexesList`); they
+are defined and tested but not called by the engine, and spend no credits.
+
+Budgets: credits are budgeted per category (probe, collector, resolver, ui, backfill) with a hard cap
+(`CG_CREDIT_HARD_CAP` 400,000), a daily soft cap (`CG_DAILY_SOFT_CAP` 30,000), a per-minute limit and a reserve kept
+for judging. Observed collector spend on 3 Dec is about 650 credits per day; it will rise once decision points are
+predicted and resolved at full load (the pre-launch estimate in ADR 002 is about 7,100 per day, with wide
+uncertainty). Live figures are on `/status`; **TODO: record the figure at submission**.
 
 ## How Solana is used
 
 - Mainnet Memo commitments for the protocol, model hashes, forecast batches and outcome batches (formats above),
-  sent by a dedicated committer key through `@solana/kit`.
+  sent by a dedicated committer key through `@solana/kit`. The committer is the only server-side signer.
 - A public verifier CLI that recomputes roots from public batch files and checks them against the transaction.
-- Planned (status in the checklist): a Solana Action (Blink) and an in-app button that build **unsigned** Jupiter
-  swap transactions capped at the computed maximum size; wallet connect via `@solana/react`. The server never
-  signs user transactions.
+- A Solana Action (Blink) and an in-app button that build **unsigned** Jupiter swap transactions capped at the
+  computed maximum size; wallet connect through `@solana/kit-plugin-wallet` and `@solana/react`. A `RA1|buy|...`
+  memo in the transaction records the estimate and the cap. The server never signs a user transaction.
+- No `@solana/web3.js` v1 and no wallet-adapter.
 
 ## Method in brief
 
@@ -156,12 +245,23 @@ test are described in `docs/methodology.md`; the binding text is `docs/protocol.
 **TODO.** To be generated from `report.json` and the committed batches, per head and per model hash, with
 baselines A, B and C shown next to the model. Until then no accuracy or calibration result is claimed anywhere.
 
+| Head | Model hash | Rows | Pools | Deaths | Brier | Brier A | Brier B | Brier C | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| 24 h | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| 72 h (primary) | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
+| 168 h | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | not yet evaluable before 15 Dec |
+
+Confirmatory test (15 Dec 00:00 UTC): **TODO, not run yet.** If the model does not beat baseline A, this README
+says so, with the interval and the sample size.
+
 ## Limitations
 
 - **M0 is a placeholder predictor.** M0 is baseline A (frozen base rates). Its 24 h head comes from a pilot cohort;
   its 72 h and 7-day heads are copies of the 24 h table and are expected, not guaranteed, to understate those rates
   (protocol section 5). The 7-day number is not an estimate of the 7-day rate until a model trained on 7-day labels
   exists.
+- **No sizing or buy with a base-rate model.** A rates model has no loss-given-death tail table, so the page shows
+  "sizing available with the first trained model" and the Blink has no buy buttons until a trained model is active.
 - **The 7-day head cannot be validated out of sample before 15 Dec.** Collection started on 3 Dec, so 7-day
   windows only begin to close around 10 Dec. A head with fewer than 100 validation pools is reported as "not yet
   evaluable".
@@ -170,14 +270,19 @@ baselines A, B and C shown next to the model. Until then no accuracy or calibrat
 - **Pilot deviations.** The M0 24 h table was estimated on a pilot cohort with declared deviations from L1
   (protocol section 5): narrower activity screen, `price_ref` from the latest price at capture, no majors
   denylist, one OHLCV attempt.
-- **Out-of-sample status:** **TODO** (the confirmatory test runs on 15 Dec 00:00 UTC; see methodology). If the model
-  does not beat baseline A, this README will say so.
+- **Out-of-sample status:** **TODO** (the confirmatory test runs on 15 Dec 00:00 UTC). If the model does not beat
+  baseline A, this README will say so.
 - **Population.** Only pools that megafilter lists at creation, on two DEXes, with reserve >= $25,000 and >= 20
   trades in 6 h. No Raydium or Orca. Out-of-scope tokens get no probability.
 - **Soft death is not a scam label.** Price, liquidity and inactivity rules only. A pool can die for benign reasons
   and a rug can stay alive.
 - **No reserve reconstruction.** Reserves are observed forward only; the trade-flow reconstruction missed its
   target (median absolute error 83%, ADR 001).
+- **Sizing assumptions.** Slippage is constant-product at the reserve at `t0`, split half and half between the two
+  sides; the buy drift check can read price but not live reserve in the web Worker.
+- **Residual buy-guard risks** (ADR 008): daily caps are check-then-count, and only the owner field of token
+  accounts is checked on swap accounts.
+- **Not submitted to the Dialect registry yet.** Wallet view not built.
 - Not financial advice.
 
 ## Built during the hackathon
@@ -187,14 +292,14 @@ committer, verifier and web app.
 
 ## Full setup with keys
 
-Environment variables are documented in `.env.example` (names only). Local values go in `apps/<app>/` dev vars
-files (gitignored). Production secrets are set with `wrangler secret put`.
+Environment variables are documented in `.env.example` (names only). Local values go in `apps/<app>/.dev.vars`
+(gitignored). Production secrets are set with `wrangler secret put`.
 
 ```bash
 pnpm dev                 # web (Vite + Worker)
 pnpm dev:engine          # engine Worker with --test-scheduled
 pnpm lint && pnpm typecheck && pnpm test && pnpm test:workers
-pnpm e2e                 # Playwright against `pnpm demo`
+pnpm e2e                 # Playwright against the fixtures demo
 cd ml && uv run pytest   # offline ML
 ```
 
@@ -202,11 +307,11 @@ Cloudflare resources (D1, R2, Queues, Durable Object) and deploy steps: BUILD_SP
 
 ## Screenshots
 
-TODO: 2-4 screenshots or GIFs (token page, track record, verifier run).
+TODO: 2-4 screenshots or GIFs (token page, track record, Blink on dial.to, verifier run).
 
 ## Credits and attribution
 
 Data provided by [CoinGecko](https://www.coingecko.com/en/api). On-chain data provided by GeckoTerminal.
 Probabilities and sizing are **Rug Actuary estimates**, not CoinGecko data. Not financial advice.
 
-License: TODO (placeholder; MIT is the planned license, pending the owner's decision).
+License: TODO. No license file is committed yet; MIT is planned, pending the owner's decision.
