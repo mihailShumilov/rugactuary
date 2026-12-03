@@ -6,6 +6,8 @@ import {
   isCohortDisplayable,
   KM_HORIZON_S,
   kaplanMeier,
+  kmObservationsFromHeads,
+  longestResolvedHeads,
   reserveTier,
   type SurvivalObservation,
   survivalAt,
@@ -74,11 +76,41 @@ describe("Kaplan–Meier (hand-computed)", () => {
     expect(c.steps[1]?.survival).toBeCloseTo(1 / 3, 15);
   });
 
-  it("observation from death_time − s, censored at 7 d", () => {
-    expect(survivalObservation(1_000, null)).toEqual({ duration: KM_HORIZON_S, event: false });
-    expect(survivalObservation(1_000, 4_600)).toEqual({ duration: 3_600, event: true });
-    expect(survivalObservation(0, KM_HORIZON_S + 1)).toEqual({ duration: KM_HORIZON_S, event: false });
-    expect(() => survivalObservation(1_000, 999)).toThrow(CohortError);
+  it("observation from death_time − s; alive censored at min(e − s, horizon)", () => {
+    // 24 h head: s = 1,000, e = 1,000 + 86,400. Alive → censored at 86,400 (not at 7 d).
+    expect(survivalObservation(1_000, 87_400, null)).toEqual({ duration: 86_400, event: false });
+    expect(survivalObservation(0, KM_HORIZON_S + 3_600, null)).toEqual({ duration: KM_HORIZON_S, event: false });
+    expect(survivalObservation(1_000, 87_400, 4_600)).toEqual({ duration: 3_600, event: true });
+    // Reserve / delisted deaths are dated at e.
+    expect(survivalObservation(1_000, 87_400, 87_400)).toEqual({ duration: 86_400, event: true });
+    expect(survivalObservation(0, KM_HORIZON_S + 3_600, KM_HORIZON_S + 1)).toEqual({
+      duration: KM_HORIZON_S,
+      event: false,
+    });
+    expect(() => survivalObservation(1_000, 87_400, 999)).toThrow(CohortError);
+    expect(() => survivalObservation(1_000, 87_400, 87_401)).toThrow(CohortError);
+    expect(() => survivalObservation(1_000, 1_000, null)).toThrow(CohortError);
+  });
+
+  it("one row per (pool, offset): the longest resolved head", () => {
+    const H = 3_600;
+    const rows = [
+      { pool: "A", offsetH: 1 as const, h: 24, s: 0, e: 24 * H, deathTime: 24 * H }, // dead at 24 h
+      { pool: "A", offsetH: 1 as const, h: 72, s: 0, e: 72 * H, deathTime: null }, // alive at 72 h (recovered)
+      { pool: "A", offsetH: 6 as const, h: 24, s: 0, e: 24 * H, deathTime: 10 * H },
+      { pool: "B", offsetH: 1 as const, h: 168, s: 0, e: 168 * H, deathTime: 100 * H },
+      { pool: "B", offsetH: 1 as const, h: 24, s: 0, e: 24 * H, deathTime: null },
+    ];
+    const kept = longestResolvedHeads(rows);
+    expect(kept.map((r) => `${r.pool}|${r.offsetH}|${r.h}`).sort()).toEqual(["A|1|72", "A|6|24", "B|1|168"]);
+    expect(kmObservationsFromHeads(rows)).toEqual(
+      expect.arrayContaining([
+        { duration: 72 * H, event: false },
+        { duration: 10 * H, event: true },
+        { duration: 100 * H, event: true },
+      ]),
+    );
+    expect(kmObservationsFromHeads(rows)).toHaveLength(3);
   });
 
   it("empty input and bad durations", () => {
@@ -128,8 +160,8 @@ describe("Kaplan–Meier (properties)", () => {
 
 describe("cohort keys", () => {
   it("reserve tiers, lower bound inclusive", () => {
-    expect(reserveTier(9_999.99)).toBeNull();
-    expect(reserveTier(10_000)).toBe("10-25k");
+    expect(reserveTier(10_000)).toBeNull();
+    expect(reserveTier(24_999.99)).toBeNull();
     expect(reserveTier(25_000)).toBe("25-100k");
     expect(reserveTier(99_999)).toBe("25-100k");
     expect(reserveTier(100_000)).toBe("100k+");
