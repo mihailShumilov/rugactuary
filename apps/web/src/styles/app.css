@@ -245,7 +245,10 @@
   background-clip: text;
   -webkit-background-clip: text;
   color: transparent;
-  animation: foil-text 7s linear infinite;
+  /* background-clip:text paints only inside the box; extend it so the right edge of "%" is not cut */
+  padding-inline-end: 0.1em;
+  margin-inline-end: -0.1em;
+  animation: foil-text 3.5s ease-out 1 both;
 }
 
 @utility holo-fill {
@@ -278,10 +281,28 @@
     mix-blend-mode: soft-light;
     opacity: 0.55;
     pointer-events: none;
-    animation: shimmer 7s ease-in-out infinite;
+    animation: shimmer 2s ease-out 1 both;
   }
   &:hover::after {
     opacity: 0.9;
+    animation: shimmer-hover 2s ease-out 1 both;
+  }
+}
+
+@keyframes shimmer-hover {
+  from {
+    background-position: 130% 0;
+  }
+  to {
+    background-position: -30% 0;
+  }
+}
+
+@keyframes foil-text-hover {
+  to {
+    background-position:
+      -120% 0,
+      200% 0;
   }
 }
 
@@ -314,15 +335,14 @@
     conic-gradient(from var(--foil-angle), var(--holo-1), var(--holo-2), var(--holo-3), var(--holo-4), var(--holo-1));
   background-origin: border-box;
   background-clip: padding-box, border-box;
-  animation: foil-spin 9s linear infinite;
+  animation: none;
 }
 
 @keyframes shimmer {
-  0%,
-  55% {
+  from {
     background-position: 130% 0;
   }
-  100% {
+  to {
     background-position: -30% 0;
   }
 }
@@ -360,5 +380,15 @@
   }
   .tilt {
     transform: none;
+  }
+}
+
+/* Continuous loops only where there is a pointer to enjoy them (touch devices do not repaint forever). */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .foil-border {
+    animation: foil-spin 24s linear infinite;
+  }
+  .holo-text:hover {
+    animation: foil-text-hover 3.5s ease-out 1 both;
   }
 }

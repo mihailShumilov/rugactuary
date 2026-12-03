@@ -104,9 +104,11 @@ export default function SlippageCurve({ report }: { report: OkReport }) {
             </text>
             <text
               x={x(last.size_usd) - 12}
-              y={y(last.buy) + 5}
+              y={y(last.buy) - 14}
               textAnchor="end"
-              className="fill-risk-low text-xs font-bold"
+              paintOrder="stroke"
+              strokeWidth={4}
+              className="fill-risk-low stroke-surface text-xs font-bold"
             >
               in or out, pool alive
             </text>

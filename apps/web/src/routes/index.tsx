@@ -1,17 +1,11 @@
-import { formatUsd } from "@rug-actuary/core";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { MintSearch } from "@/components/token/mint-search";
-import { Card, Sticker } from "@/components/token/ui";
+import { SampleHero } from "@/components/token/sample-hero";
+import { Sticker } from "@/components/token/ui";
 import { fetchHealth } from "@/lib/api";
 
 export const Route = createFileRoute("/")({ component: Landing });
-
-const riskScale = [
-  { token: "bg-risk-low", label: "lower rug risk" },
-  { token: "bg-risk-mid", label: "medium rug risk" },
-  { token: "bg-risk-high", label: "high rug risk" },
-] as const;
 
 function Landing() {
   const health = useQuery({ queryKey: ["health"], queryFn: fetchHealth });
@@ -32,31 +26,7 @@ function Landing() {
         <MintSearch />
       </div>
 
-      <section aria-labelledby="preview-title" className="mt-16 grid gap-6 md:grid-cols-3">
-        <h2 id="preview-title" className="sr-only">
-          Report preview
-        </h2>
-        <Card tone="ink" shadow="pink" className="md:col-span-2">
-          <p className="text-sm text-on-ink/80">chance it's dead at hour 72</p>
-          <p className="holo-text mt-3 font-extrabold leading-[0.9] tracking-[-0.05em] text-[96px]">
-            <span aria-hidden>—%</span>
-            <span className="sr-only">No estimate yet</span>
-          </p>
-          <p className="mt-4 font-mono text-xs text-on-ink/80">Rug Actuary estimate · paste a token to see one</p>
-        </Card>
-        <Card shadow="cyan">
-          <p className="text-sm text-muted">max size for a {formatUsd(50)} risk budget</p>
-          <p className="mt-3 font-mono text-xl">—</p>
-          <ul className="mt-6 space-y-2 text-sm">
-            {riskScale.map((r) => (
-              <li key={r.label} className="flex items-center gap-2">
-                <span aria-hidden className={`inline-block size-3 rounded-sm border-2 border-border ${r.token}`} />
-                {r.label}
-              </li>
-            ))}
-          </ul>
-        </Card>
-      </section>
+      <SampleHero />
 
       <p className="mt-10 font-mono text-xs text-muted" aria-live="polite">
         {health.isPending && "api: checking…"}

@@ -128,6 +128,13 @@ function TokenPage() {
 
 /** Two columns from lg (hero + flags | sizing + slippage), so neither column leaves a dead gap; mobile reads in `order`. */
 function Report({ report, xray }: { report: OkReport; xray: boolean }) {
+  // Base-rate / insufficient models have a short red-flags card: the graveyard fills the left column instead of a gap.
+  const compact = report.drivers.kind !== "features";
+  const survival = (
+    <Suspense fallback={<ChartSkeleton label="Loading cohort chart" size="h-[33.5rem] md:h-[29.5rem]" />}>
+      <SurvivalCurve cohort={report.cohort} />
+    </Suspense>
+  );
   return (
     <div className="grid items-start gap-6 md:gap-8 lg:grid-cols-12">
       <div className="contents lg:col-span-7 lg:flex lg:flex-col lg:gap-8">
@@ -137,6 +144,7 @@ function Report({ report, xray }: { report: OkReport; xray: boolean }) {
         <div className="order-4">
           <DriverList drivers={report.drivers} />
         </div>
+        {compact ? <div className="order-5">{survival}</div> : null}
       </div>
       <div className="contents lg:col-span-5 lg:flex lg:flex-col lg:gap-8">
         <div className="order-2">
@@ -148,11 +156,7 @@ function Report({ report, xray }: { report: OkReport; xray: boolean }) {
           </Suspense>
         </div>
       </div>
-      <div className="order-5 lg:col-span-12">
-        <Suspense fallback={<ChartSkeleton label="Loading cohort chart" size="h-[33.5rem] md:h-[29.5rem]" />}>
-          <SurvivalCurve cohort={report.cohort} />
-        </Suspense>
-      </div>
+      {compact ? null : <div className="order-5 lg:col-span-12">{survival}</div>}
       <div className="order-6 lg:col-span-12">
         <DataXray report={report} open={xray} />
       </div>
