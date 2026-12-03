@@ -232,7 +232,7 @@ head.
 
 - **24 h head:** rates estimated on the pilot rows whose 24 h label had resolved when M0 was frozen. The pilot
   captured pools in waves from 2 Dec 2026 19:16 UTC until 3 Dec 2026 14:00 UTC at the latest. M0's model card
-  (covered by its hash) lists the last wave used and the numbers of rows, distinct pools and deaths per cell.
+  (covered by its hash) lists the last wave used and the labelling time, and the numbers of rows, distinct pools and deaths per cell.
   Cells with fewer than 30 rows fall back as in §6. The §2 scope (quotes wSOL/USDC only) and the L1 label for
   H = 24 h apply, with `s` = capture time. Declared pilot deviations: `price_ref` is CoinGecko's latest
   base-token USD price at capture (megafilter `base_token_price_usd`); a pool absent from `pools/multi` in
@@ -243,21 +243,20 @@ head.
   so the pilot population is narrower than the forward population; rows are unique per (pool, offset bucket),
   keeping the first wave. Pilot rows are not committed forecasts and never enter the track record. Script:
   `tools/probe/scripts/m0-pilot.ts`; data: `docs/decisions/data/m0-pilot-*.json`.
-- **72 h head:** rates from pools listed by megafilter whose decision point satisfies `t0 + 72 h ≤` estimation
-  time, with pool age ≤ 156 h at estimation. Megafilter still lists drained pools at these ages (measured
-  2 Dec 2026: 75–96% of pools aged 4–6 d had zero 24 h volume), so selection is not by survival; most such
-  pools fail the activity rule. Pools are sampled per creation hour (one megafilter page per DEX for every
-  creation hour in the sampled age range, so that offsets 1, 6, 24 and 72 are all represented). Two deviations from P1 are declared: (i) no reserve scope filter,
-  because the reserve at t0 is not observable; (ii) the label uses conditions 1 and 3 only. The current
-  reserve, or any field observed after t0, is never used to select or label these rows. For these rows
-  `s = t0 = pool_created_at + offset`. `price_ref` is the price of the last non-anomalous trade at or before `t0`
-  from `trades/range`. The activity rule (§2 item 4) is applied from those trades. `e = floor_to_hour(t0 + 72 h)`.
-  Further declared deviations: one OHLCV attempt at estimation time; quotes wSOL/USDC only (no rwa_stock
-  pass); rows whose trades could not be fetched are excluded and counted in the model card. Script and data
-  paths, data file hashes and the sampling scheme are listed in M0's model card, which is part of `model.json`
-  and therefore covered by `model_hash`.
-- **7-day head:** M0 publishes the 72 h head's rate as a placeholder. It is not an estimate of the 7-day rate
-  and is expected (not guaranteed) to be too low.
+- **72 h and 7-day heads:** M0 publishes the 24 h head's rate table (same cells, same §6 fallbacks) for both
+  heads as a placeholder. It is not an estimate of the 72 h or 7-day rate and is expected (not guaranteed) to be
+  too low. A megafilter-based 72 h estimate (pools listed by megafilter with pool age ≤ 156 h, sampled per
+  creation hour; activity and `price_ref` from `trades/range` at or before `t0`; label conditions 1 and 3 only; no
+  reserve filter, because the reserve at `t0` is not observable) was run before the freeze. Its cells,
+  exclusions and data hash are in M0's model card as descriptive evidence only. It is not used: about 98% of its
+  rows died, almost all of them by inactivity (zero volume over the last 24 h), in a population dominated by
+  pools far below the $25,000 reserve scope. Its rates therefore do not describe the in-scope population.
+- **M0.1 (pre-specified):** when every pilot row has a 72 h label, or at 2026-12-06 16:00 UTC (whichever comes
+  first), M0.1 is built from the pilot rows resolved at that time. Its 24 h table is built as in M0, using every
+  resolved pilot 24 h row. Its 72 h table is built in the same way from the pilot's 72 h labels (L1 for H = 72 h,
+  with the pilot deviations listed above). Its 7-day head is a placeholder copy of its 72 h table. Nothing else
+  changes. M0.1 is committed in an `RA1|model` memo and replaces M0 for new records. M0's records stay
+  attributed to M0 and are reported like any other hash (§8).
 - **Replacements:** when L1-exact 72 h and 7-day rows resolve, M0 may be replaced by a new model hash (§8).
   M0's committed record is reported like any other hash.
 
