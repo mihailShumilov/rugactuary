@@ -1,0 +1,357 @@
+{
+ "format": "rug-actuary-model/v1",
+ "model_id": "M0",
+ "kind": "rates",
+ "feature_version": "F1",
+ "label_version": "L1",
+ "features": [],
+ "rates": {
+  "24": {
+   "p": 0.888889,
+   "n": 36
+  },
+  "72": {
+   "p": 0.888889,
+   "n": 36
+  },
+  "168": {
+   "p": 0.888889,
+   "n": 36
+  },
+  "24|meteora-damm-v2": {
+   "p": 1,
+   "n": 5
+  },
+  "24|meteora-damm-v2|1": {
+   "p": 1,
+   "n": 1
+  },
+  "24|meteora-damm-v2|6": {
+   "p": 1,
+   "n": 4
+  },
+  "24|pumpswap": {
+   "p": 0.870968,
+   "n": 31
+  },
+  "24|pumpswap|1": {
+   "p": 0.947368,
+   "n": 19
+  },
+  "24|pumpswap|6": {
+   "p": 1,
+   "n": 8
+  },
+  "24|pumpswap|72": {
+   "p": 0.25,
+   "n": 4
+  },
+  "72|meteora-damm-v2": {
+   "p": 1,
+   "n": 5
+  },
+  "72|meteora-damm-v2|1": {
+   "p": 1,
+   "n": 1
+  },
+  "72|meteora-damm-v2|6": {
+   "p": 1,
+   "n": 4
+  },
+  "72|pumpswap": {
+   "p": 0.870968,
+   "n": 31
+  },
+  "72|pumpswap|1": {
+   "p": 0.947368,
+   "n": 19
+  },
+  "72|pumpswap|6": {
+   "p": 1,
+   "n": 8
+  },
+  "72|pumpswap|72": {
+   "p": 0.25,
+   "n": 4
+  },
+  "168|meteora-damm-v2": {
+   "p": 1,
+   "n": 5
+  },
+  "168|meteora-damm-v2|1": {
+   "p": 1,
+   "n": 1
+  },
+  "168|meteora-damm-v2|6": {
+   "p": 1,
+   "n": 4
+  },
+  "168|pumpswap": {
+   "p": 0.870968,
+   "n": 31
+  },
+  "168|pumpswap|1": {
+   "p": 0.947368,
+   "n": 19
+  },
+  "168|pumpswap|6": {
+   "p": 1,
+   "n": 8
+  },
+  "168|pumpswap|72": {
+   "p": 0.25,
+   "n": 4
+  }
+ },
+ "lgd": {
+  "by_cohort": {},
+  "default": 0.243698
+ },
+ "survivor_loss": {
+  "by_cohort": {},
+  "default": 0
+ },
+ "card": {
+  "cells": {
+   "24": {
+    "n": 36,
+    "pools": 36,
+    "deaths": 32
+   },
+   "72": {
+    "n": 36,
+    "pools": 36,
+    "deaths": 32
+   },
+   "168": {
+    "n": 36,
+    "pools": 36,
+    "deaths": 32
+   },
+   "24|meteora-damm-v2": {
+    "n": 5,
+    "pools": 5,
+    "deaths": 5
+   },
+   "24|meteora-damm-v2|1": {
+    "n": 1,
+    "pools": 1,
+    "deaths": 1
+   },
+   "24|meteora-damm-v2|6": {
+    "n": 4,
+    "pools": 4,
+    "deaths": 4
+   },
+   "24|pumpswap": {
+    "n": 31,
+    "pools": 31,
+    "deaths": 27
+   },
+   "24|pumpswap|1": {
+    "n": 19,
+    "pools": 19,
+    "deaths": 18
+   },
+   "24|pumpswap|6": {
+    "n": 8,
+    "pools": 8,
+    "deaths": 8
+   },
+   "24|pumpswap|72": {
+    "n": 4,
+    "pools": 4,
+    "deaths": 1
+   },
+   "72|meteora-damm-v2": {
+    "n": 5,
+    "pools": 5,
+    "deaths": 5
+   },
+   "72|meteora-damm-v2|1": {
+    "n": 1,
+    "pools": 1,
+    "deaths": 1
+   },
+   "72|meteora-damm-v2|6": {
+    "n": 4,
+    "pools": 4,
+    "deaths": 4
+   },
+   "72|pumpswap": {
+    "n": 31,
+    "pools": 31,
+    "deaths": 27
+   },
+   "72|pumpswap|1": {
+    "n": 19,
+    "pools": 19,
+    "deaths": 18
+   },
+   "72|pumpswap|6": {
+    "n": 8,
+    "pools": 8,
+    "deaths": 8
+   },
+   "72|pumpswap|72": {
+    "n": 4,
+    "pools": 4,
+    "deaths": 1
+   },
+   "168|meteora-damm-v2": {
+    "n": 5,
+    "pools": 5,
+    "deaths": 5
+   },
+   "168|meteora-damm-v2|1": {
+    "n": 1,
+    "pools": 1,
+    "deaths": 1
+   },
+   "168|meteora-damm-v2|6": {
+    "n": 4,
+    "pools": 4,
+    "deaths": 4
+   },
+   "168|pumpswap": {
+    "n": 31,
+    "pools": 31,
+    "deaths": 27
+   },
+   "168|pumpswap|1": {
+    "n": 19,
+    "pools": 19,
+    "deaths": 18
+   },
+   "168|pumpswap|6": {
+    "n": 8,
+    "pools": 8,
+    "deaths": 8
+   },
+   "168|pumpswap|72": {
+    "n": 4,
+    "pools": 4,
+    "deaths": 1
+   }
+  },
+  "pilot_last_wave": "2026-12-02T19:16:17.118Z",
+  "pilot_waves_used": 1,
+  "pilot_waves_captured": 9,
+  "pilot_s_window": {
+   "from": "2026-12-02T19:16:10.000Z",
+   "to": "2026-12-02T19:16:15.000Z"
+  },
+  "h24": {
+   "source": "M0 pilot cohort (m0-pilot.ts; deviations listed in that script)",
+   "labelled_at": "2026-12-03T20:08:32.547Z"
+  },
+  "placeholder_72h": "copy of the 24 h table (protocol §5)",
+  "placeholder_168h": "copy of the 24 h table (protocol §5)",
+  "descriptive_72h_megafilter": {
+   "cells": {
+    "72": {
+     "n": 1503,
+     "pools": 772,
+     "deaths": 1475
+    },
+    "72|meteora-damm-v2": {
+     "n": 702,
+     "pools": 367,
+     "deaths": 700
+    },
+    "72|meteora-damm-v2|1": {
+     "n": 364,
+     "pools": 364,
+     "deaths": 363
+    },
+    "72|meteora-damm-v2|6": {
+     "n": 338,
+     "pools": 338,
+     "deaths": 337
+    },
+    "72|pumpswap": {
+     "n": 801,
+     "pools": 405,
+     "deaths": 775
+    },
+    "72|pumpswap|1": {
+     "n": 405,
+     "pools": 405,
+     "deaths": 396
+    },
+    "72|pumpswap|24": {
+     "n": 16,
+     "pools": 16,
+     "deaths": 7
+    },
+    "72|pumpswap|6": {
+     "n": 380,
+     "pools": 380,
+     "deaths": 372
+    }
+   },
+   "excluded": {
+    "72h_megafilter:excluded:activity": 781,
+    "72h_megafilter:pool:quote": 11
+   },
+   "sampling": {
+    "scheme": "per creation hour k in [73, 155] and DEX: megafilter page 1 (20 pools, youngest first), first `slice` pools kept; offsets with age >= 72 + o h; seeded shuffle",
+    "hours": [
+     73,
+     155
+    ],
+    "dexes": [
+     "pumpswap",
+     "meteora-damm-v2"
+    ],
+    "slice": 5,
+    "offsets": [
+     1,
+     6,
+     24,
+     72
+    ],
+    "seed": 72,
+    "min_trades_6h": 20,
+    "max_pages_per_fetch": 10,
+    "first_fetch_pages": 2
+   },
+   "estimated_at": "2026-12-02T21:10:36.000Z",
+   "stopped_by_cap": false,
+   "credits": 1877,
+   "deviations": [
+    "no reserve scope filter (reserve at t0 not observable)",
+    "label conditions 1 (price) and 3 (inactivity) only",
+    "one OHLCV attempt at estimation time",
+    "quotes wSOL/USDC only (no rwa_stock pass)",
+    "rows whose trades could not be fetched are excluded and counted"
+   ],
+   "note": "not used for any rate; trades_6h is a lower bound (early-stop paging)"
+  },
+  "scripts": [
+   "tools/probe/scripts/m0-pilot.ts",
+   "tools/probe/scripts/m0-72h.ts",
+   "tools/probe/scripts/m0-export.ts"
+  ],
+  "data": {
+   "backfill_rows": 0,
+   "files": [
+    "docs/decisions/data/m0-pilot-cohort.json",
+    "docs/decisions/data/m0-pilot-obs-24h.json",
+    "docs/decisions/data/m0-pilot-labels-24h.json",
+    "docs/decisions/data/m0-72h-labels.json"
+   ]
+  },
+  "data_sha256": {
+   "docs/decisions/data/m0-pilot-cohort.json": "fa38eccf289d733a9fbfb48d4b607f6878c7ac9d26c7d41c1201c5d63bb3a1fe",
+   "docs/decisions/data/m0-pilot-obs-24h.json": "77a9307fe2ebbfea4250d0c8a4e0865a8c9d0406c07dcf2f83c33176d23bee5a",
+   "docs/decisions/data/m0-pilot-labels-24h.json": "6e27aa23501288dcaa065ea7eb9d298a132bc9c1b4944b6e02b352a73c9978a4",
+   "docs/decisions/data/m0-72h-labels.json": "c027364654c5cbea99d41f1e74901c18eded0efb5504b270c268e33d0f8225b7"
+  },
+  "excluded": {},
+  "small_head_cells": [],
+  "lgd_rows": 32,
+  "survivor_loss_rows": 4
+ },
+ "model_hash": "8d82a06770da9b090d4d0a5e517c76b94b9c4bd147c47cd16276c7a72091249f"
+}

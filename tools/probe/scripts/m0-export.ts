@@ -58,7 +58,10 @@ const read = (p: string): Json => {
 };
 const repoPath = (p: string) => relative(ROOT, p);
 
-const cohort = read(COHORT) as { waves: string[]; rows: Array<{ pool: string; offset_h: number; quote: string }> };
+const cohort = read(COHORT) as {
+  waves: string[];
+  rows: Array<{ pool: string; offset_h: number; quote: string; s: number }>;
+};
 const quoteOf = new Map(cohort.rows.map((r) => [`${r.pool}:${r.offset_h}`, r.quote]));
 type Labels = { labels: Json[]; labelled_at?: string };
 const l24 = read(LABELS24) as Labels;
@@ -183,10 +186,33 @@ if (r72) {
 }
 
 const dataPaths = [COHORT, OBS24, LABELS24, ...(l72 && LABELS72 ? [OBS72, LABELS72] : []), ...(r72 ? [RATES72] : [])];
+// P1 §5: the card lists the last wave USED, i.e. the latest capture wave that has a labelled 24 h row. A row belongs to
+// the latest wave captured at or before its s (+10 min for capture lag).
+const waveTs = cohort.waves.map((w) => Date.parse(w) / 1000);
+// Rows are keyed by pool:offset_h (a pool can be in the cohort at two offsets).
+const sOf = new Map(cohort.rows.map((r) => [`${r.pool}:${r.offset_h}`, r.s]));
+const labelKeys = (l24.labels as Array<{ pool: string; offset_h: number }>).map((l) => `${l.pool}:${l.offset_h}`);
+const usedWaves = new Set<number>();
+for (const k of labelKeys) {
+  const sv = sOf.get(k);
+  if (sv === undefined) continue;
+  let idx = -1;
+  waveTs.forEach((t, i) => {
+    if (t <= sv + 600) idx = i;
+  });
+  if (idx >= 0) usedWaves.add(idx);
+}
+const usedIdx = [...usedWaves].sort((a, b) => a - b);
+const usedS = labelKeys.map((k) => sOf.get(k)).filter((x): x is number => x !== undefined);
 const PLACEHOLDER_24 = "copy of the 24 h table (protocol §5)";
 const card = {
   cells: { ...a24.card, ...t72.card, ...t168.card },
-  pilot_last_wave: cohort.waves.at(-1) ?? null,
+  pilot_last_wave: usedIdx.length ? (cohort.waves[usedIdx.at(-1) ?? 0] ?? null) : null,
+  pilot_waves_used: usedIdx.length,
+  pilot_waves_captured: cohort.waves.length,
+  pilot_s_window: usedS.length
+    ? { from: new Date(Math.min(...usedS) * 1000).toISOString(), to: new Date(Math.max(...usedS) * 1000).toISOString() }
+    : null,
   h24: { source: "M0 pilot cohort (m0-pilot.ts; deviations listed in that script)", labelled_at: l24.labelled_at ?? null },
   ...(l72
     ? { h72: { source: "M0 pilot 72 h labels (protocol §5 M0.1)", labelled_at: l72.labelled_at ?? null } }
@@ -198,7 +224,7 @@ const card = {
     ...(r72 ? ["tools/probe/scripts/m0-72h.ts"] : []),
     "tools/probe/scripts/m0-export.ts",
   ],
-  data: dataPaths.map(repoPath),
+  data: { backfill_rows: 0, files: dataPaths.map(repoPath) },
   data_sha256: Object.fromEntries(
     dataPaths.map((p) => [repoPath(p), createHash("sha256").update(bytesOf.get(p) ?? Buffer.alloc(0)).digest("hex")]),
   ),
@@ -257,7 +283,7 @@ This file renders the \`card\` object inside \`model.json\`; that object is cove
 
 - model_hash: \`${model.model_hash}\`
 - kind: rates (base rate per head × DEX × offset bucket; protocol P1 §5–§6), feature version F1, label version L1
-- 24 h head: M0 pilot, last wave used ${card.pilot_last_wave ?? "n/a"}; labelled at ${card.h24.labelled_at ?? "n/a"}
+- 24 h head: M0 pilot, last wave used ${card.pilot_last_wave ?? "n/a"} (${card.pilot_waves_used} of ${card.pilot_waves_captured} captured waves; prediction times ${card.pilot_s_window?.from ?? "n/a"} to ${card.pilot_s_window?.to ?? "n/a"}, so the rows are strongly correlated); labelled at ${card.h24.labelled_at ?? "n/a"}
 ${headLine("72")}
 ${headLine("168")}
 - Cells with n < ${MIN_N} fall back (head × DEX, then head). Head cells with n < ${MIN_N}: ${
