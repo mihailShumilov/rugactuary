@@ -18,6 +18,9 @@ export default defineConfig(async () => {
             // Never a real CoinGecko key in tests: every test uses a fake fetch.
             COINGECKO_API_KEY: "",
             COMMITTER_SECRET_KEY: "",
+            // Production pins the frozen hashes in wrangler.jsonc vars; tests start with none configured.
+            PROTOCOL_HASH: "",
+            MODEL_HASH: "",
           },
         },
       }),
