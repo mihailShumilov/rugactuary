@@ -12,10 +12,12 @@ uv run pytest && uv run ruff check && uv run mypy
 ```bash
 uv run rugml synth    --out artifacts/rows.jsonl                       # synthetic rows (tests / fixtures only)
 uv run rugml train    --data artifacts/rows.jsonl --out artifacts/fitted.json [--cuts cuts.json]
-uv run rugml export   --fitted artifacts/fitted.json --loss loss.json --model-id M1 \
+uv run rugml losses   --data artifacts/rows.jsonl --fitted artifacts/fitted.json --out artifacts/loss.json
+uv run rugml export   --fitted artifacts/fitted.json --loss artifacts/loss.json --model-id M1 \
                       --trained-at 2026-12-10T00:00:00Z --out artifacts/model.json [--kind logistic]
 uv run rugml golden   --model artifacts/model.json --data artifacts/rows.jsonl --out artifacts/golden.json
-uv run rugml evaluate --model artifacts/model.json --data artifacts/rows.jsonl --out artifacts/report.json
+uv run rugml evaluate --model artifacts/model.json --data artifacts/rows.jsonl --out artifacts/report.json \
+                      --model-memo-sig <RA1|model memo tx signature>
 uv run rugml pull     # stub: download datasets/F1/L1 from R2
 ```
 
@@ -25,7 +27,8 @@ uv run rugml pull     # stub: download datasets/F1/L1 from R2
   `train` proposes cuts from pool-creation quantiles. The cuts are written into model.json.
 - **Config**: `config/main-f1.json` (hyper-parameters, ≤ 400 trees, ≤ 31 leaves) and `config/monotone-f1.json`
   (monotone constraints with rationale, copied into the model card). Both are drafts until frozen.
-- **Evaluate** scores the validation fold once per model hash; `artifacts/validation-ledger.json` refuses a rerun.
+- **Evaluate** scores the validation fold once per model hash, only for a hash already committed on-chain; the
+  committed ledger `docs/decisions/data/validation-ledger.json` refuses a rerun. Decisions: ADR 004.
 - **Parity fixture**: `./scripts/parity-fixture.sh` rebuilds `packages/core/fixtures/{model-synthetic,
   model-synthetic-logistic,golden-synthetic}.json` from synthetic data. Deterministic.
 - **JCS**: `src/rugml/jcs.py` is checked against core on `packages/core/fixtures/jcs-vectors.json`

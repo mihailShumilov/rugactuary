@@ -127,6 +127,8 @@ def generate(
                 dead = rng.random() < p
                 unresolvable = rng.random() < unresolvable_rate
                 status = "unresolvable" if unresolvable else ("dead" if dead else "alive")
+                delisted = status == "dead" and rng.random() < 0.1
+                loss = float(rng.beta(8, 1.5)) if dead else float(rng.beta(1, 6))
                 rows.append(
                     {
                         "prediction_id": f"{pool}:{offset_h}:{h}",
@@ -140,11 +142,12 @@ def generate(
                         "s": s,
                         "e": window_end(s, h),
                         "status": status,
-                        "death_reason": ("price" if status == "dead" else None),
+                        "death_reason": ("delisted" if delisted else "price") if status == "dead" else None,
                         "model": None,
                         "p_death": None,
                         "p_a": None,
                         "p_b": None,
+                        "loss_frac": None if delisted or status == "unresolvable" else round(loss, 6),
                         "features": features,
                     }
                 )

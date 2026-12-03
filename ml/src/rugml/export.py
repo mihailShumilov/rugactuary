@@ -36,6 +36,7 @@ def build_model(
     fitted: dict[str, Any], losses: dict[str, Any], model_id: str, trained_at: str, kind: str = "lightgbm"
 ) -> dict[str, Any]:
     _check_loss("lgd", losses.get("lgd"))
+    _check_loss("lgd_p90", losses.get("lgd_p90"))
     _check_loss("survivor_loss", losses.get("survivor_loss"))
     if kind == "lightgbm":
         heads = fitted["heads"]
@@ -60,10 +61,16 @@ def build_model(
         **extra,
         "splits": fitted["splits"],
         "lgd": losses["lgd"],
+        "lgd_p90": losses["lgd_p90"],
         "survivor_loss": losses["survivor_loss"],
         **({"allow_small_head_cells": True} if fitted.get("allow_small_head_cells") else {}),
         "trained_at": trained_at,
-        "card": {**fitted["card"], "model_id": model_id, "kind": kind, "losses_note": losses.get("note", "")},
+        "card": {
+            **fitted["card"],
+            "model_id": model_id,
+            "kind": kind,
+            "losses": {"note": losses.get("note", ""), **losses.get("card", {})},
+        },
     }
     canonicalize(body)  # raises on any non-JSON value before hashing
     return {**body, "model_hash": model_hash(body)}
@@ -76,7 +83,9 @@ def write_model(model: dict[str, Any], path: Path) -> None:
 
 def add_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--fitted", type=Path, required=True)
-    p.add_argument("--loss", type=Path, required=True, help="JSON {lgd, survivor_loss[, note]}")
+    p.add_argument(
+        "--loss", type=Path, required=True, help="`rugml losses` output: {lgd, lgd_p90, survivor_loss[, note, card]}"
+    )
     p.add_argument("--model-id", required=True)
     p.add_argument("--trained-at", required=True, help="ISO-8601 time written into model.json")
     p.add_argument("--kind", choices=["lightgbm", "logistic"], default="lightgbm")

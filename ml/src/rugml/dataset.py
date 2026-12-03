@@ -8,6 +8,8 @@ feature vector (§4, `features_sha256`). Fields:
 - dex: "pumpswap" | "meteora-damm-v2"; quote: str; offset_h: 1 | 6 | 24 | 72
 - t0, s, e: int (unix s); h: 24 | 72 | 168 (hours); e = floor_to_hour(s + h·3600) (§3)
 - status: "dead" | "alive" | "unresolvable"; death_reason: str | null
+- loss_frac: number in [0, 1] | null — outcome `loss_frac` = clip(1 − end_price_ratio, 0, 1) (§3); null when there
+  is no end price (e.g. delisted). Used only for LGD / survivor-loss estimation (losses.py), never as a feature.
 - model: str — model hash the record was committed under (null for non-committed rows, e.g. synthetic)
 - p_death, p_a, p_b: committed probabilities or null (track-record scoring only; never training inputs)
 - features: {F1 name: number | null}, exactly the 39 F1 names; null = NaN (§4)
@@ -91,6 +93,7 @@ META_COLUMNS: dict[str, Any] = {
     "p_death": pl.Float64,
     "p_a": pl.Float64,
     "p_b": pl.Float64,
+    "loss_frac": pl.Float64,
 }
 
 
@@ -117,7 +120,7 @@ def _check_row(r: Any, line: int) -> dict[str, Any]:
     for k in ("pool_created_at", "offset_h", "t0", "h", "s", "e"):
         if not isinstance(r[k], int) or isinstance(r[k], bool):
             raise SchemaMismatch(f"{where}: {k} must be an integer")
-    for k in ("p_death", "p_a", "p_b"):
+    for k in ("p_death", "p_a", "p_b", "loss_frac"):
         v = r[k]
         if v is not None and not (isinstance(v, int | float) and not isinstance(v, bool) and 0 <= v <= 1):
             raise SchemaMismatch(f"{where}: {k} must be a probability or null")

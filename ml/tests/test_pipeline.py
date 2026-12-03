@@ -1,5 +1,6 @@
 """End-to-end on synthetic data: train → export → golden → evaluate, and the committed core parity fixtures."""
 
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -19,7 +20,6 @@ from rugml.synth import true_logit
 
 ML = Path(__file__).resolve().parents[1]
 CORE_FIXTURES = ML.parent / "packages" / "core" / "fixtures"
-LOSS = ML / "tests" / "fixtures" / "loss-synthetic.json"
 
 
 @pytest.fixture(scope="module")
@@ -29,24 +29,10 @@ def run(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
     p["rows"] = d / "rows.jsonl"
     assert main(["synth", "--out", str(p["rows"]), "--pools", "1500", "--days", "60"]) == 0
     assert main(["train", "--data", str(p["rows"]), "--out", str(p["fitted"]), "--synthetic"]) == 0
-    assert (
-        main(
-            [
-                "export",
-                "--fitted",
-                str(p["fitted"]),
-                "--loss",
-                str(LOSS),
-                "--model-id",
-                "T",
-                "--trained-at",
-                "2026-12-03T00:00:00Z",
-                "--out",
-                str(p["model"]),
-            ]
-        )
-        == 0
-    )
+    p["loss"] = d / "loss.json"
+    assert main(["losses", "--data", str(p["rows"]), "--fitted", str(p["fitted"]), "--out", str(p["loss"])]) == 0
+    export = ["export", "--fitted", str(p["fitted"]), "--loss", str(p["loss"]), "--model-id", "T"]
+    assert main([*export, "--trained-at", "2026-12-03T00:00:00Z", "--out", str(p["model"])]) == 0
     assert main(["golden", "--model", str(p["model"]), "--data", str(p["rows"]), "--out", str(p["golden"])]) == 0
     return p
 
@@ -64,6 +50,26 @@ def test_model_json_shape_and_hash(run: dict[str, Path]) -> None:
     assert s["T_a"] < s["T_cut"] <= s["T_end"]
     assert m["card"]["monotone_constraints"]["dev_sold_frac"] == 1
     assert set(m["baseline_b"]["heads"]) == {"24", "72", "168"}
+    cfg_sha = m["card"]["config_sha256"]
+    for name in ("main-f1.json", "monotone-f1.json"):
+        assert cfg_sha[name] == hashlib.sha256((ML / "config" / name).read_bytes()).hexdigest()
+    assert m["card"]["config_status"] == {"main": "frozen", "monotone": "frozen"}
+
+
+def test_losses_count_delisted_as_total_loss(run: dict[str, Path]) -> None:
+    m = load_model(run["model"])
+    lo = json.loads(run["loss"].read_text())
+    assert m["lgd"] == lo["lgd"] and m["lgd_p90"] == lo["lgd_p90"]
+    assert lo["card"]["dead_delisted_as_total_loss"] > 0  # synthetic delisted rows have loss_frac null
+    assert lo["lgd_p90"]["default"] >= lo["lgd"]["default"]
+    assert all(c in lo["lgd_p90"]["by_cohort"] for c in lo["lgd"]["by_cohort"])
+    assert m["card"]["losses"]["head"] == 72
+    df = load_rows(run["rows"])
+    s = m["splits"]
+    tr = fold(df.filter(pl.col("h") == 72), Cuts(s["T_a"], s["T_cut"], s["T_end"]), "train")
+    dead = tr.filter(pl.col("status") == "dead")
+    losses = [1.0 if r == "delisted" else v for r, v in zip(dead["death_reason"], dead["loss_frac"], strict=True)]
+    assert lo["lgd"]["default"] == round(float(np.mean(losses)), 6)
 
 
 def test_main_learns_the_known_signal(run: dict[str, Path]) -> None:
@@ -111,7 +117,15 @@ def test_evaluate_once_per_hash(run: dict[str, Path]) -> None:
         "--ledger",
         str(run["ledger"]),
     ]
+    with pytest.raises(SystemExit):  # the RA1|model memo signature is required
+        main(args)
+    with pytest.raises(ValueError, match="base58"):
+        main([*args, "--model-memo-sig", "not-a-signature"])
+    sig = "5" * 87
+    args = [*args, "--model-memo-sig", sig]
     assert main(args) == 0
+    ledger = json.loads(run["ledger"].read_text())
+    assert ledger[load_model(run["model"])["model_hash"]]["model_memo_sig"] == sig
     rep = json.loads(run["report"].read_text())
     h72 = rep["heads"]["72"]
     assert h72["status"] == "evaluated"

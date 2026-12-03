@@ -83,6 +83,7 @@ describe("model.json", () => {
       features: [...F1_FEATURES],
       heads: { "24": head, "72": head, "168": { kind: "baseline_a" } },
       splits: { T_a: 1, T_cut: 2, T_end: 3 },
+      lgd_p90: { by_cohort: { "pumpswap|SOL": 0.99 }, default: 0.97 },
     });
     delete body.rates;
     await expect(loadModel(await withHash(body))).rejects.toThrow(ModelError);
@@ -96,7 +97,7 @@ describe("model.json", () => {
     // NaN → median 0, indicator 1: z = −1 + 2 = 1; sigmoid(1) ≈ 0.731 → isotonic 0.2 + (0.731 − 0.1)·0.75.
     const r = predictHead(m, { h: 24, dex: "pumpswap", quote: "SOL", offsetH: 1, features: x });
     expect(r.p).toBeCloseTo(0.2 + (1 / (1 + Math.exp(-1)) - 0.1) * 0.75, 12);
-    expect(r).toMatchObject({ pA: 0.3, cell: null });
+    expect(r).toMatchObject({ pA: 0.3, cell: null, lgdP90: 0.99 });
     expect(r.pB).toBe(r.p);
     const a = predictHead(m, { h: 168, dex: "pumpswap", quote: "SOL", offsetH: 1, features: x });
     expect(a).toMatchObject({ p: 0.3, pA: 0.3, pB: null, cell: "168" });
@@ -120,7 +121,7 @@ describe("baseline A lookup (protocol §6 fallbacks)", () => {
   it("clips p, sets p_a = p and p_b = null, el_frac = p·LGD + (1 − p)·Ls", async () => {
     const model = await loadModel(await withHash(m0Body({ rates: { "24": c(1), "72": c(0), "168": c(0.5) } })));
     const hi = predictHead(model, { h: 24, dex: "pumpswap", quote: "SOL", offsetH: 1, features: [] });
-    expect(hi).toMatchObject({ p: 0.999, pA: 0.999, pB: null, lgd: 0.9 });
+    expect(hi).toMatchObject({ p: 0.999, pA: 0.999, pB: null, lgd: 0.9, lgdP90: null });
     expect(hi.elFrac).toBeCloseTo(0.999 * 0.9 + 0.001 * 0.1, 12);
     const lo = predictHead(model, { h: 72, dex: "meteora-damm-v2", quote: "SOL", offsetH: 1, features: [] });
     expect(lo.p).toBe(0.001);

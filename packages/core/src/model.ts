@@ -136,6 +136,8 @@ const Common = {
 const Trained = {
   ...Common,
   baseline_a: z.strictObject({ rates: RatesTable }),
+  /** 90th percentile of loss given death by cohort (Tail(S), BUILD_SPEC §7.8); same dead rows as `lgd`. */
+  lgd_p90: CohortTable,
   splits: Splits,
 };
 
@@ -339,6 +341,8 @@ export type HeadPrediction = {
   pA: number | null;
   pB: number | null;
   lgd: number;
+  /** LGD 90th percentile for Tail(S); null for a rates model (M0 has no p90 table). */
+  lgdP90: number | null;
   survivorLoss: number;
   /** p·LGD + (1 − p)·Ls (BUILD_SPEC §7.8 without slippage). */
   elFrac: number;
@@ -370,12 +374,14 @@ function finiteP(p: number): number {
 
 export function predictHead(model: Model, x: HeadPredictionInput): HeadPrediction {
   const lgd = cohortValue(model.lgd, x.dex, x.quote);
+  const lgdP90 = model.kind === "rates" ? null : cohortValue(model.lgd_p90, x.dex, x.quote);
   const survivorLoss = cohortValue(model.survivor_loss, x.dex, x.quote);
   const out = (p: number, pA: number | null, pB: number | null, cell: string | null): HeadPrediction => ({
     p,
     pA,
     pB,
     lgd,
+    lgdP90,
     survivorLoss,
     elFrac: p * lgd + (1 - p) * survivorLoss,
     cell,
