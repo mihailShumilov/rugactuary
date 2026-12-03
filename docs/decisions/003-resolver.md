@@ -165,9 +165,12 @@ pool absent at `end` waits for the re-check (or for the re-check window to close
    intervals; these choices are stated in the report.
 10. §7 minimum sample for comparisons: checked on the paired rows that carry `p_a` / `p_b`
    (`sufficient_sample_a/b`), not only on all resolved rows.
-11. §7 "non-M0 model hash" means **non-rates**: every hash whose verified model.json has `kind = "rates"` is
+11. §7 rows (protocol wording since 3 Dec, before the protocol memo) are **non-rates** hashes: every hash whose verified model.json has `kind = "rates"` is
    excluded. Those are M0 and the pre-specified M0.1 (§5), both of which publish baseline A itself, plus any later
-   rates model. Pooling such a hash with baseline A would only add ΔBrier = 0 rows.
+   rates model. Pooling such a hash with baseline A would only add ΔBrier = 0 rows. Rows of a head that is
+   `baseline_a` inside a non-rates model are excluded too (protocol §7 (a)). The 24 h fallback, the
+   e ≤ analysis − 30 h eligibility rule and the no-revert-to-rates rule were added to §7 on 3 Dec, before the
+   protocol memo.
 
 ## Known gaps
 
