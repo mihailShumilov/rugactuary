@@ -140,7 +140,7 @@ RA1|model|<model_hash>|<prev_model_hash_12>
 The evaluation protocol (`docs/protocol.md`, frozen text) is committed on-chain by its SHA-256 before any scored
 forecast.
 
-- Protocol commit transaction: <!-- PROTOCOL_TX -->**TBD** (filled after the protocol memo is sent).
+- Protocol commit transaction: <!-- PROTOCOL_TX -->[`3SQB1FSC…`](https://solscan.io/tx/3SQB1FSCw7wwm48GEigbePpMBFt48FNB9dKSpmpjQFBSLNVw2SdQwWMs4rY3MqqCtf16YRseDzvMaQbv89Xy9wR8) (slot 477103145, 3 Dec 2026 20:21 UTC; memo `RA1|protocol|7b0d0bd9…|8d82a067…`, M0 model hash `8d82a06770da9b090d4d0a5e517c76b94b9c4bd147c47cd16276c7a72091249f`)
 - Protocol sha256: `sha256sum docs/protocol.md` (recorded with the transaction above).
 - **One confirmatory test**, at **2026-12-15 00:00 UTC**: delta-Brier of the model against baseline A (the committed
   `p_a`) on the same rows, primary head 72 h with a fixed 24 h fallback if the 72 h rows miss the minimum sample.

@@ -27,7 +27,7 @@ points, collector credits recorded on `/status`. So nothing is committed on-chai
 
 | Item | Status | Evidence / next step |
 |---|---|---|
-| Protocol P1 committed on mainnet (`RA1\|protocol\|...`) with the M0 model hash | missing | Planned for the evening of 3 Dec. Put the transaction in `README.md`, `docs/methodology.md` at the `<!-- PROTOCOL_TX -->` markers and in the post. `docs/protocol.md` must not be edited after the hash is taken (`sha256sum docs/protocol.md`). |
+| Protocol P1 committed on mainnet (`RA1\|protocol\|...`) with the M0 model hash | done | Sent 3 Dec 2026 20:21 UTC, [`3SQB1FSC…`](https://solscan.io/tx/3SQB1FSCw7wwm48GEigbePpMBFt48FNB9dKSpmpjQFBSLNVw2SdQwWMs4rY3MqqCtf16YRseDzvMaQbv89Xy9wR8) (slot 477103145, 3 Dec 2026 20:21 UTC; memo `RA1|protocol|7b0d0bd9…|8d82a067…`, M0 model hash `8d82a06770da9b090d4d0a5e517c76b94b9c4bd147c47cd16276c7a72091249f`). Transaction filled in `README.md`, `docs/methodology.md` at the `<!-- PROTOCOL_TX -->` markers and in the post. `docs/protocol.md` must not be edited after the hash is taken (`sha256sum docs/protocol.md`). |
 | M0 model hash frozen (base rates, about 20:05 UTC on 3 Dec) and published | missing | Needs the model.json in public storage and the memo above. No predictions are built under a hash until a confirmed memo names it (ADR 009); `/status` shows `model_hash: null` today. |
 | M0.1 decision (6 Dec 16:00 UTC rule) | missing | Record the outcome and, if built, its `RA1\|model` memo (committed only while M0 is still active). |
 | First trained model (targeted about 5 to 10 Dec) | missing | Must be committed in an `RA1\|model` memo before its validation fold is scored; model card rendered from `docs/model-card-template.md`. |

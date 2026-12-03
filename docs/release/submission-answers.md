@@ -24,7 +24,7 @@ Rug Actuary
 - Video: TODO (public link, 3:00 or less)
 - Live site: https://rugactuary.com (production, live mode)
 - Demo (synthetic fixtures, labelled): https://rug-actuary-web-fixtures.mschumilow.workers.dev
-- Protocol commit transaction: <!-- PROTOCOL_TX -->TBD
+- Protocol commit transaction: <!-- PROTOCOL_TX -->[`3SQB1FSC…`](https://solscan.io/tx/3SQB1FSCw7wwm48GEigbePpMBFt48FNB9dKSpmpjQFBSLNVw2SdQwWMs4rY3MqqCtf16YRseDzvMaQbv89Xy9wR8) (slot 477103145, 3 Dec 2026 20:21 UTC; memo `RA1|protocol|7b0d0bd9…|8d82a067…`, M0 model hash `8d82a06770da9b090d4d0a5e517c76b94b9c4bd147c47cd16276c7a72091249f`)
 
 ## What it is (short description)
 

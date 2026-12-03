@@ -13,7 +13,7 @@ estimate. Add the card to the `RA1|model` memo flow: the hash is committed befor
 - Previous hash (for the `RA1|model` memo): **TODO**
 - Protocol version / label version / feature version: P1 / L1 / F1
 - Frozen at (UTC): **TODO**
-- Commit transaction of the `RA1|model` memo (for M0: the `RA1|protocol` memo, <!-- PROTOCOL_TX -->**TBD**): **TODO**
+- Commit transaction of the `RA1|model` memo (for M0: the `RA1|protocol` memo, <!-- PROTOCOL_TX -->[`3SQB1FSC…`](https://solscan.io/tx/3SQB1FSCw7wwm48GEigbePpMBFt48FNB9dKSpmpjQFBSLNVw2SdQwWMs4rY3MqqCtf16YRseDzvMaQbv89Xy9wR8) (slot 477103145, 3 Dec 2026 20:21 UTC; memo `RA1|protocol|7b0d0bd9…|8d82a067…`, M0 model hash `8d82a06770da9b090d4d0a5e517c76b94b9c4bd147c47cd16276c7a72091249f`)): **TODO**
 - `model.json` published at `public/models/<hash>.json` and verified against its hash: **TODO**
 - Sizing support: does the model carry a 90th-percentile loss-given-death table (`lgdP90`)? A rates model does not,
   so it gets no sizing and no buy (ADR 005, ADR 008): **TODO**

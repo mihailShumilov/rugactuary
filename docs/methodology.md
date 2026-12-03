@@ -3,7 +3,7 @@
 Source for a future `/method` page (the web app has no such route yet; this file is the public text). This page
 summarises `docs/protocol.md` (version P1). If the two ever differ, the
 protocol wins. The protocol file's SHA-256 is committed on Solana mainnet (`RA1|protocol|...`). Transaction:
-<!-- PROTOCOL_TX -->**TBD** (filled after the protocol memo is sent). Protocol sha256: `sha256sum docs/protocol.md`.
+<!-- PROTOCOL_TX -->[`3SQB1FSC…`](https://solscan.io/tx/3SQB1FSCw7wwm48GEigbePpMBFt48FNB9dKSpmpjQFBSLNVw2SdQwWMs4rY3MqqCtf16YRseDzvMaQbv89Xy9wR8) (slot 477103145, 3 Dec 2026 20:21 UTC; memo `RA1|protocol|7b0d0bd9…|8d82a067…`, M0 model hash `8d82a06770da9b090d4d0a5e517c76b94b9c4bd147c47cd16276c7a72091249f`) Protocol sha256: `sha256sum docs/protocol.md`.
 
 Probabilities on this site are **Rug Actuary estimates**. Data provided by CoinGecko. On-chain data provided by
 GeckoTerminal.
