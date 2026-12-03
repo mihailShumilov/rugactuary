@@ -5,6 +5,7 @@ export const CRON_NIGHTLY = "40 3 * * *";
 import { collectDeps, collectTick } from "./collector/collect";
 import { runCommitter } from "./committer/committer";
 import { committerConfigured, committerDeps, jsonLog, redact } from "./committer/runtime";
+import { exportDataset } from "./dataset/export";
 import { recordGateUsage } from "./gate/usage-snapshot";
 import { pilotTick } from "./pilot/m0-pilot";
 import { runNightlyMetrics, runResolveCron } from "./resolver/runtime";
@@ -75,6 +76,22 @@ export async function handleScheduled(controller: ScheduledController, env: Env)
     // Resolver (BUILD_SPEC §6.6 B): outcomes, resolve batches, hourly metrics. Budget refusals wait for the next hour.
     await runResolveCron(env, jsonLog);
   }
-  if (job === "nightly" && env.MODE === "live") await runNightlyMetrics(env, jsonLog);
+  if (job === "nightly" && env.MODE === "live") {
+    await runNightlyMetrics(env, jsonLog);
+    try {
+      // Dataset export for ml/ (BUILD_SPEC §6.6 D, ADR 007): D1 only, no CoinGecko call.
+      const out = await exportDataset(env.DB, env.RAW, Math.floor(Date.now() / 1000));
+      jsonLog("info", "dataset.exported", {
+        forward: out.forward.key,
+        backfill: out.backfill.key,
+        skipped: JSON.stringify(out.skipped),
+      });
+    } catch (err) {
+      jsonLog("error", "dataset.export_failed", {
+        error: err instanceof Error ? err.name : "unknown",
+        message: err instanceof Error ? redact(err.message).slice(0, 200) : null,
+      });
+    }
+  }
   return job;
 }

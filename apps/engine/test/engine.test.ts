@@ -30,6 +30,15 @@ describe("CoinGeckoGate", () => {
     expect((await gate.usage()).total).toBe(451);
   });
 
+  it("caps the backfill category at half the RPM, leaving the rest to the forward categories", async () => {
+    const gate = env.CG_GATE.get(env.CG_GATE.idFromName("test-share"));
+    const t = Date.UTC(2026, 11, 3);
+    for (let i = 0; i < 225; i++) expect(await gate.acquire("backfill", 1, t)).toEqual({ ok: true });
+    expect(await gate.acquire("backfill", 1, t)).toMatchObject({ ok: false, retryAfterMs: expect.any(Number) });
+    for (let i = 0; i < 225; i++) expect(await gate.acquire("collector", 1, t)).toEqual({ ok: true });
+    expect((await gate.acquire("collector", 1, t)).ok).toBe(false);
+  });
+
   it("refuses beyond the daily soft cap", async () => {
     const gate = env.CG_GATE.get(env.CG_GATE.idFromName("test-cap"));
     expect(await gate.acquire("backfill", 30_001, Date.UTC(2026, 11, 3))).toEqual({

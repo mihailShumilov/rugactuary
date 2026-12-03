@@ -1,6 +1,12 @@
 import { DurableObject } from "cloudflare:workers";
 import { CG_CATEGORIES, type CgCategory } from "@rug-actuary/coingecko";
 
+/**
+ * Share of CG_RPM_LIMIT a category may use (its own token bucket, checked in addition to the global one). The
+ * backfill is capped at half the rate so the forward collector and resolver always keep the other half (ADR 007).
+ */
+export const CATEGORY_RPM_SHARE: Partial<Record<CgCategory, number>> = { backfill: 0.5 };
+
 export type AcquireResult = { ok: true } | { ok: false; retryAfterMs: number } | { ok: false; budgetExceeded: string };
 
 /**
@@ -17,7 +23,8 @@ export class CoinGeckoGate extends DurableObject<Env> {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS bucket (id INTEGER PRIMARY KEY CHECK (id = 1), tokens REAL NOT NULL, updated_ms INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS ledger (day TEXT NOT NULL, category TEXT NOT NULL, credits INTEGER NOT NULL DEFAULT 0,
         calls INTEGER NOT NULL DEFAULT 0, errors INTEGER NOT NULL DEFAULT 0, latency_ms INTEGER NOT NULL DEFAULT 0,
-        PRIMARY KEY (day, category));`);
+        PRIMARY KEY (day, category));
+      CREATE TABLE IF NOT EXISTS cat_bucket (category TEXT PRIMARY KEY, tokens REAL NOT NULL, updated_ms INTEGER NOT NULL);`);
   }
 
   async acquire(
@@ -44,12 +51,33 @@ export class CoinGeckoGate extends DurableObject<Env> {
     const refillPerMs = rpm / 60_000;
     const tokens = row ? Math.min(rpm, row.tokens + (nowMs - row.updated_ms) * refillPerMs) : rpm;
     if (tokens < 1) return { ok: false, retryAfterMs: Math.ceil((1 - tokens) / refillPerMs) };
+    const share = CATEGORY_RPM_SHARE[category];
+    let catTokens: number | null = null;
+    if (share !== undefined) {
+      const catRpm = Math.max(1, Math.floor(rpm * share));
+      const catRefill = catRpm / 60_000;
+      const c = this.sql
+        .exec<{ tokens: number; updated_ms: number }>(
+          "SELECT tokens, updated_ms FROM cat_bucket WHERE category = ?",
+          category,
+        )
+        .toArray()[0];
+      catTokens = c ? Math.min(catRpm, c.tokens + (nowMs - c.updated_ms) * catRefill) : catRpm;
+      if (catTokens < 1) return { ok: false, retryAfterMs: Math.ceil((1 - catTokens) / catRefill) };
+    }
 
     this.sql.exec(
       "INSERT INTO bucket (id, tokens, updated_ms) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET tokens = excluded.tokens, updated_ms = excluded.updated_ms",
       tokens - 1,
       nowMs,
     );
+    if (catTokens !== null)
+      this.sql.exec(
+        "INSERT INTO cat_bucket (category, tokens, updated_ms) VALUES (?, ?, ?) ON CONFLICT(category) DO UPDATE SET tokens = excluded.tokens, updated_ms = excluded.updated_ms",
+        category,
+        catTokens - 1,
+        nowMs,
+      );
     this.sql.exec(
       "INSERT INTO ledger (day, category, credits) VALUES (?, ?, ?) ON CONFLICT(day, category) DO UPDATE SET credits = credits + excluded.credits",
       day,
