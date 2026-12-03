@@ -4,7 +4,7 @@
  * → the user presses the capped CTA → wallet signs → send via /api/rpc → poll status.
  * Same-origin only (/api/buy/build, /api/rpc), so it runs under the strict CSP (connect-src 'self', no inline styles).
  */
-import { formatPctInt, formatUsdCents, shortAddress } from "@rug-actuary/core";
+import { formatPctInt, formatUsd, formatUsdCents, shortAddress } from "@rug-actuary/core";
 import { address } from "@solana/kit";
 import {
   useConnect,
@@ -33,11 +33,14 @@ import { getWalletClient } from "./wallet-client";
 
 export type CappedBuyProps = {
   mint: string;
-  /** Controlled risk budget (the token page's sizing calculator). When set, the panel has no budget input. */
-  budgetUsd?: number;
-  /** Budget for the panel's own input when uncontrolled. */
-  defaultBudgetUsd?: number;
-  /** S* the page shows for this budget; the panel says so if the server's cap differs. */
+  /**
+   * Controlled limits (the token page's sizing calculator): T = max loss if it dies, B = optional average loss.
+   * When set, the panel has no input of its own.
+   */
+  limits?: { maxLossUsd: number; avgLossUsd: number | null };
+  /** T for the panel's own input when uncontrolled (B is not set there). */
+  defaultMaxLossUsd?: number;
+  /** S* the page shows for these limits; the panel says so if the server's cap differs. */
   expectedSStar?: number;
   /** "inline" drops the card frame and heading (inside the sizing calculator). */
   variant?: "card" | "inline";
@@ -55,8 +58,8 @@ type Sent = { signature: string; status: Confirmation };
 
 export default function CappedBuyPanel({
   mint,
-  budgetUsd,
-  defaultBudgetUsd = 25,
+  limits,
+  defaultMaxLossUsd = 25,
   expectedSStar,
   variant = "card",
 }: CappedBuyProps) {
@@ -66,19 +69,20 @@ export default function CappedBuyPanel({
   const connected = useConnectedWallet(client);
   const connect = useConnect(client);
   const disconnect = useDisconnect(client);
-  const [draft, setDraft] = useState(String(defaultBudgetUsd));
+  const [draft, setDraft] = useState(String(defaultMaxLossUsd));
   const budgetId = useId();
   const titleId = useId();
 
-  const controlled = budgetUsd !== undefined;
-  const budget = controlled ? budgetUsd : Number(draft);
-  const budgetValid = Number.isFinite(budget) && budget >= 1 && budget <= 1000;
+  const controlled = limits !== undefined;
+  const maxLoss = controlled ? limits.maxLossUsd : Number(draft);
+  const avgLoss = controlled ? limits.avgLossUsd : null;
+  const budgetValid = Number.isFinite(maxLoss) && maxLoss >= 1 && maxLoss <= 1000;
   const account = connected ? address(connected.account.address) : null;
   const canV0 = connected?.supportedTransactionVersions.has(0) ?? false;
 
-  const prepare = useAction(async (_signal: AbortSignal, b: number): Promise<Prepared> => {
+  const prepare = useAction(async (_signal: AbortSignal, t: number, b: number | null): Promise<Prepared> => {
     if (!account) throw new BuyFlowError("connect a wallet first");
-    const built = await requestBuild({ mint, account, budgetUsd: b });
+    const built = await requestBuild({ mint, account, maxLossUsd: t, avgLossUsd: b });
     await decodeUnsigned(built.transaction, account);
     const sim = await simulate(client.rpc, built.transaction as Parameters<typeof simulate>[1]);
     return { built, sim };
@@ -94,8 +98,13 @@ export default function CappedBuyPanel({
     return { signature, status };
   });
 
-  // A quote for another budget is stale: hide it once the page's budget changes.
-  const prepared = prepare.data && prepare.data.built.summary.budget_usd === budget ? prepare.data : undefined;
+  // A quote for other limits is stale: hide it once the page's limits change.
+  const prepared =
+    prepare.data &&
+    prepare.data.built.summary.max_loss_usd === maxLoss &&
+    prepare.data.built.summary.avg_loss_usd === avgLoss
+      ? prepare.data
+      : undefined;
   const s = prepared?.built.summary;
   const capMismatch = s !== undefined && expectedSStar !== undefined && Math.abs(s.s_star_usd - expectedSStar) >= 0.01;
 
@@ -110,7 +119,7 @@ export default function CappedBuyPanel({
       </h2>
       {variant === "card" ? (
         <p className="mt-1 text-sm text-muted">
-          we never build a buy above the max size for your risk budget. you sign in your own wallet.
+          we never build a buy above the max size for your max loss if it dies. you sign in your own wallet.
         </p>
       ) : null}
 
@@ -164,12 +173,12 @@ export default function CappedBuyPanel({
             className="flex flex-wrap items-end gap-3"
             onSubmit={(e) => {
               e.preventDefault();
-              if (budgetValid) prepare.dispatch(budget);
+              if (budgetValid) prepare.dispatch(maxLoss, avgLoss);
             }}
           >
             {controlled ? null : (
               <label htmlFor={budgetId} className="flex flex-col gap-1 text-sm">
-                risk budget (usd, 1–1000)
+                max I can lose if it dies (usd, 1–1000)
                 <input
                   id={budgetId}
                   inputMode="decimal"
@@ -185,7 +194,7 @@ export default function CappedBuyPanel({
               </label>
             )}
             <Button type="submit" variant="outline" disabled={!budgetValid || !canV0 || prepare.isRunning}>
-              {prepare.isRunning ? "pricing…" : `get a capped quote for $${budget} risk`}
+              {prepare.isRunning ? "pricing…" : `get a capped quote for ${formatUsd(maxLoss)} max loss if it dies`}
             </Button>
           </form>
 
@@ -204,10 +213,15 @@ export default function CappedBuyPanel({
                   <dd className="font-mono">
                     {formatUsdCents(s.amount_usd)} ≈ {(Number(s.in_lamports) / 1e9).toFixed(4)} SOL
                   </dd>
+                  <dt className="text-muted">bad death (90th pct)</dt>
+                  <dd className="font-mono">
+                    ≈ {formatUsdCents(s.tail_usd)} (limit {formatUsdCents(s.max_loss_usd)})
+                  </dd>
                   <dt className="text-muted">expected loss</dt>
-                  <dd className="font-mono">{formatUsdCents(s.el_usd)}</dd>
-                  <dt className="text-muted">if it dies</dt>
-                  <dd className="font-mono">≈ {formatUsdCents(s.tail_usd)}</dd>
+                  <dd className="font-mono">
+                    {formatUsdCents(s.el_usd)}
+                    {s.avg_loss_usd === null ? "" : ` (limit ${formatUsdCents(s.avg_loss_usd)})`}
+                  </dd>
                   <dt className="text-muted">P(death), loss head</dt>
                   <dd className="font-mono">{formatPctInt(s.p_death)}</dd>
                   <dt className="text-muted">slippage bound</dt>

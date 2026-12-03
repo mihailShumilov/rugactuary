@@ -94,7 +94,7 @@ test("capped buy panel: mocked wallet connects, fixtures build is refused, no CS
   await expect(panel.getByText(/^connected/)).toBeVisible();
 
   const build = page.waitForResponse((r) => r.url().endsWith("/api/buy/build"));
-  await panel.getByRole("button", { name: /^get a capped quote for \$\d+ risk$/ }).click();
+  await panel.getByRole("button", { name: /^get a capped quote for \$\d+ max loss if it dies$/ }).click();
   expect((await build).status()).toBe(422);
   await expect(panel.getByRole("alert")).toContainText("fixtures: no transaction");
   await expect(panel.getByRole("button", { name: /^ape .* \(capped\)$/ })).toHaveCount(0);

@@ -1,17 +1,20 @@
 /**
  * Shared capped-buy pipeline for the Blink POST and POST /api/buy/build (BUILD_SPEC §10.1–10.2, ADR 008):
  *   quote → decideBuy (S* via sizeFromPrediction) → amount = S* (or a requested amount ≤ S*) → lamports (rounded down)
- *   → Jupiter /build → validate → assemble v0 + Memo → simulate → UNSIGNED base64.
+ *   → Jupiter /build → validate → live drift check (price vs price_t0) → assemble v0 + Memo → simulate
+ *   → UNSIGNED base64.
  * Never signs. Never builds above S*. Refuses when no S* exists (M0 models, out of scope, p ≥ 0.95).
  */
 import {
   BUY_SLIPPAGE_BPS,
   type BuyDecision,
+  type BuyLimits,
   type BuyQuote,
   buyConfirmMessage,
   capAmount,
   decideBuy,
   lamportsToUsd,
+  marketDrift,
   usdToLamports,
 } from "@rug-actuary/core";
 import {
@@ -24,6 +27,7 @@ import {
   type JupiterBuildResponse,
   type JupiterClient,
   JupiterError,
+  readMintDecimals,
   type SolPrice,
   TransactionTooLarge,
 } from "@rug-actuary/solana";
@@ -176,10 +180,10 @@ export type CappedBuyOutcome = {
 export async function prepareCappedBuy(
   env: BuyBindings,
   deps: BuyDeps,
-  req: { mint: string; account: Address; budgetUsd: number; amountUsd?: number; clientIp?: string },
+  req: { mint: string; account: Address; limits: BuyLimits; amountUsd?: number; clientIp?: string },
 ): Promise<CappedBuyOutcome> {
   const quote = await deps.quotes(env).quote(req.mint, deps.now());
-  const decision = decideBuy(quote, req.budgetUsd);
+  const decision = decideBuy(quote, req.limits);
   if (!decision.ok) throw new BuyFailure(REFUSAL_STATUS[decision.code] ?? 422, decision.code, decision.message);
   const amount = capAmount(decision.sStar, req.amountUsd);
   if (!amount.ok) throw new BuyFailure(422, amount.code, amount.message);
@@ -234,7 +238,35 @@ export async function prepareCappedBuy(
       capUsd: decision.sStar,
       batchId: quote.prediction?.batchId ?? null,
     });
+    const market = quote.market;
+    if (!market) throw new BuyFailure(500, "bad_state", "no market for a sized quote.");
     const built = await buildCappedBuy({
+      // Model-critic: S* was sized on reserve_t0 / price_t0; refuse when the live route says the pool has collapsed.
+      checkBuild: async (b) => {
+        const decimals = await readMintDecimals(rpc, req.mint);
+        if (decimals === null)
+          throw new BuyFailure(
+            422,
+            "market_unverified",
+            "could not read the token's mint, so the live price could not be checked. no transaction was built.",
+          );
+        const drift = marketDrift({
+          priceT0Usd: market.priceT0Usd,
+          reserveT0Usd: market.reserveT0Usd,
+          inLamports: BigInt(b.inAmount),
+          outAmount: BigInt(b.outAmount),
+          decimals,
+          solPriceUsd,
+          // No live reserve source in the web Worker (no CoinGecko key; Jupiter's route has no reserve).
+          liveReserveUsd: null,
+        });
+        if (!drift.ok) {
+          console.warn(
+            JSON.stringify({ level: "warn", event: "buy.market_moved", ratio: Number(drift.priceRatio.toFixed(4)) }),
+          );
+          throw new BuyFailure(422, "market_moved", drift.message);
+        }
+      },
       jupiter,
       rpc,
       taker: req.account,

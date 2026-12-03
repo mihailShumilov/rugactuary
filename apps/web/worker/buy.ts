@@ -63,7 +63,7 @@ export function buyRoutes(deps: BuyDeps = defaultDeps) {
     const out = await prepareCappedBuy(c.env, deps, {
       mint: parseMint(req.mint),
       account: parseAccount(req.account),
-      budgetUsd: req.budget_usd,
+      limits: { maxLossUsd: req.max_loss_usd, avgLossUsd: req.avg_loss_usd ?? null },
       clientIp: clientIp((n) => c.req.header(n)),
       ...(req.amount_usd === undefined ? {} : { amountUsd: req.amount_usd }),
     });
@@ -73,7 +73,9 @@ export function buyRoutes(deps: BuyDeps = defaultDeps) {
       summary: {
         mint: req.mint,
         fee_payer: req.account,
-        budget_usd: out.decision.budgetUsd,
+        max_loss_usd: out.decision.maxLossUsd,
+        avg_loss_usd: out.decision.avgLossUsd,
+        binding: out.decision.binding,
         s_star_usd: out.decision.sStar,
         amount_usd: out.amountUsd,
         in_lamports: out.lamports.toString(),

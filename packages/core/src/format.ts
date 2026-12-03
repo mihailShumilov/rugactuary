@@ -24,6 +24,12 @@ export function formatPct1(p: number): string {
   return `${(p * 100).toFixed(1)}%`;
 }
 
+/** Pool fees: up to 2 decimals, trailing zeros dropped (`0.25%`, `0.3%`, `1%`); formatPct1 would round 0.25% up. */
+export function formatFeePct(fee: number): string {
+  if (!Number.isFinite(fee)) return "—";
+  return `${(Math.round(fee * 10_000) / 100).toFixed(2).replace(/\.?0+$/, "")}%`;
+}
+
 /** `Ab12…xY9z` */
 export function shortAddress(address: string, head = 4, tail = 4): string {
   if (address.length <= head + tail + 1) return address;

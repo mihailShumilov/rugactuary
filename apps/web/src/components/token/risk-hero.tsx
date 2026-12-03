@@ -100,7 +100,7 @@ export function RiskHero({ report, xray }: { report: OkReport; xray: boolean }) 
               <p className="font-mono text-4xl font-bold leading-tight">{usd2(s.tail_at_s_star)}</p>
               <p className="mt-1 text-sm font-bold">expected loss {usd2(s.el_at_s_star)}</p>
               <p className="mt-1 text-sm">
-                at max size {usd2(s.s_star)} for a {usd2(s.budget_usd)} budget · {ESTIMATE_LABEL}
+                at max size {usd2(s.s_star)} for a {usd2(s.tail_limit_usd)} max loss · {ESTIMATE_LABEL}
               </p>
             </div>
           ) : null}

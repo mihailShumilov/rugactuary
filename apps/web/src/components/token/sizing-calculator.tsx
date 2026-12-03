@@ -1,4 +1,12 @@
-import { ESTIMATE_LABEL, formatPct1, formatUsd, MAX_BUDGET_USD } from "@rug-actuary/core";
+import {
+  ESTIMATE_LABEL,
+  formatFeePct,
+  formatPctInt,
+  formatUsd,
+  MAX_BUDGET_USD,
+  MAX_ESTIMATE_AGE_S,
+  type SizingView,
+} from "@rug-actuary/core";
 import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -7,8 +15,12 @@ import { type OkReport, sizeQuery } from "@/lib/token-api";
 import { ShareCardPreview } from "./share-card";
 import { Card, CardTitle, InfoPop } from "./ui";
 
+/** Presets for T, the max loss if it dies. */
 const PRESETS = [10, 25, 50] as const;
 const usd2 = (x: number) => (x >= 10_000 ? formatUsd(x) : `$${x.toFixed(2)}`);
+const MAX_AGE_H = MAX_ESTIMATE_AGE_S / 3600;
+
+type Avail = Extract<SizingView, { available: true }>;
 
 function shareUrl(report: OkReport): string {
   const h = report.heads.find((x) => x.h === report.primary_h);
@@ -17,57 +29,100 @@ function shareUrl(report: OkReport): string {
   return `https://x.com/intent/post?text=${encodeURIComponent(text)}&url=${encodeURIComponent(`${window.location.origin}/t/${report.mint}`)}`;
 }
 
-/** "how much should I ape?" Budget in, S* out, EL always next to the tail loss. */
+/** Valid T: a number in [1, MAX]. Valid B: empty (not set) or a number in [1, MAX]. */
+const inRange = (v: string) => v.trim() !== "" && Number(v) >= 1 && Number(v) <= MAX_BUDGET_USD;
+
+/**
+ * Which limit sets S*, said plainly (ADR 005 rev. 2). A position can lose at most itself, so under the max-loss rule
+ * S* = T whatever P(death) is: the odds show in the expected loss, not in the size.
+ */
+function bindingNote(s: Avail): string {
+  if (s.s_star === 0) return "no size fits these limits, so the answer is $0.";
+  if (s.binding === "cap")
+    return `the pool cap sets this size (2% of the pool, ${usd2(s.s_cap)}): your limits would allow more.`;
+  if (s.binding === "el") return "your average-loss limit sets this size: it is tighter than your max loss if it dies.";
+  const share = formatPctInt(s.tail_at_s_star / s.s_star);
+  return (
+    "your max loss sets this size: the most you can lose is what you put in, so the size equals your max loss " +
+    `whatever the odds. a bad death (90th pct) takes about ${share} of it. the odds of death show in the expected ` +
+    "loss, not in the size."
+  );
+}
+
+/** "how much should I ape?" Max loss if it dies in (plus an optional average-loss limit), S* out, EL next to Tail. */
 export function SizingCalculator({ report, xray }: { report: OkReport; xray: boolean }) {
-  const inputId = useId();
-  const [draft, setDraft] = useState(String(report.sizing.budget_usd));
-  const [budget, setBudget] = useState(report.sizing.budget_usd);
-  const valid = Number(draft) >= 1 && Number(draft) <= MAX_BUDGET_USD;
+  const tId = useId();
+  const bId = useId();
+  const [tDraft, setTDraft] = useState(String(report.sizing.tail_limit_usd));
+  const [bDraft, setBDraft] = useState(report.sizing.el_limit_usd === null ? "" : String(report.sizing.el_limit_usd));
+  const [limits, setLimits] = useState({ t: report.sizing.tail_limit_usd, b: report.sizing.el_limit_usd });
+  const tValid = inRange(tDraft);
+  const bValid = bDraft.trim() === "" || inRange(bDraft);
+  const initial = limits.t === report.sizing.tail_limit_usd && limits.b === report.sizing.el_limit_usd;
   const q = useQuery({
-    ...sizeQuery(report.mint, budget),
-    ...(budget === report.sizing.budget_usd ? { initialData: report.sizing } : {}),
+    ...sizeQuery(report.mint, limits.t, limits.b),
+    ...(initial ? { initialData: report.sizing } : {}),
   });
   const s = q.data;
 
-  const apply = (n: number) => {
-    setDraft(String(n));
-    setBudget(n);
+  const applyT = (n: number) => {
+    setTDraft(String(n));
+    setLimits((l) => ({ ...l, t: n }));
   };
 
   return (
     <Card shadow="cyan" aria-labelledby="size-title">
       <CardTitle id="size-title">how much should I ape?</CardTitle>
       <form
-        className="mt-4 flex flex-wrap items-end gap-3"
+        className="mt-4 grid gap-4"
         onSubmit={(e) => {
           e.preventDefault();
-          if (valid) setBudget(Number(draft));
+          if (tValid && bValid) setLimits({ t: Number(tDraft), b: bDraft.trim() === "" ? null : Number(bDraft) });
         }}
       >
-        <div className="grow">
-          <label htmlFor={inputId} className="text-sm font-bold">
-            risk budget (usd I can lose)
+        <div>
+          <label htmlFor={tId} className="text-sm font-bold">
+            max I can lose if it dies (usd)
           </label>
           <input
-            id={inputId}
+            id={tId}
             inputMode="decimal"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            aria-invalid={!valid}
-            aria-describedby={`${inputId}-hint`}
+            value={tDraft}
+            onChange={(e) => setTDraft(e.target.value)}
+            aria-invalid={!tValid}
+            aria-describedby={`${tId}-hint`}
             className="mt-1 h-12 w-full rounded-md border-2 border-border bg-surface px-4 font-mono text-base"
           />
-          <p id={`${inputId}-hint`} className="mt-1 text-xs text-muted">
-            between $1 and {formatUsd(MAX_BUDGET_USD)}
+          <p id={`${tId}-hint`} className="mt-1 text-xs text-muted">
+            between $1 and {formatUsd(MAX_BUDGET_USD)}. this sets the size.
           </p>
         </div>
-        <Button type="submit" size="lg" disabled={!valid}>
+        <div>
+          <label htmlFor={bId} className="text-sm font-bold">
+            average loss I'm ok with (optional)
+          </label>
+          <input
+            id={bId}
+            inputMode="decimal"
+            value={bDraft}
+            placeholder="not set"
+            onChange={(e) => setBDraft(e.target.value)}
+            aria-invalid={!bValid}
+            aria-describedby={`${bId}-hint`}
+            className="mt-1 h-12 w-full rounded-md border-2 border-border bg-surface px-4 font-mono text-base"
+          />
+          <p id={`${bId}-hint`} className="mt-1 text-xs text-muted">
+            leave empty to size on max loss only. if set, expected loss stays under it too.
+          </p>
+        </div>
+        <Button type="submit" size="lg" disabled={!tValid || !bValid} className="sm:justify-self-start">
           size it
         </Button>
       </form>
-      <div className="mt-3 flex flex-wrap gap-2">
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <span className="text-xs text-muted">max loss:</span>
         {PRESETS.map((n) => (
-          <Button key={n} type="button" variant="secondary" size="sm" onClick={() => apply(n)}>
+          <Button key={n} type="button" variant="secondary" size="sm" onClick={() => applyT(n)}>
             ${n}
           </Button>
         ))}
@@ -75,11 +130,17 @@ export function SizingCalculator({ report, xray }: { report: OkReport; xray: boo
 
       <div aria-live="polite" className="mt-6">
         {q.isError ? (
-          <p role="alert">couldn't size that budget. {q.error.message} Try again.</p>
+          <p role="alert">couldn't size those limits. {q.error.message} try again.</p>
         ) : !s ? (
           <div role="status" aria-label="Sizing loading" className="h-40 animate-pulse rounded-md bg-surface-2" />
         ) : s.available ? (
           <div>
+            {s.stale ? (
+              <p role="status" className="mb-4 rounded-md border-2 border-dashed border-border p-3 text-sm font-bold">
+                stale: the latest {ESTIMATE_LABEL} is {Math.floor(s.age_s / 3600)} h old (limit {MAX_AGE_H} h). these
+                numbers are as of t0, for reference only; no capped buy until a fresh one is committed.
+              </p>
+            ) : null}
             <dl className="grid gap-4 sm:grid-cols-3">
               <div>
                 <dt className="text-sm text-muted">max size</dt>
@@ -88,8 +149,10 @@ export function SizingCalculator({ report, xray }: { report: OkReport; xray: boo
                   <span className="ml-2 align-middle">
                     <InfoPop label="Max size (S*)">
                       <p>
-                        Largest position whose expected loss stays within your budget, capped at {usd2(s.s_cap)} (2% of
-                        the pool).
+                        Largest position up to your max loss of {usd2(s.tail_limit_usd)} (you can never lose more than
+                        you put in)
+                        {s.el_limit_usd === null ? "" : ` and whose expected loss stays within ${usd2(s.el_limit_usd)}`}
+                        , capped at {usd2(s.s_cap)} (2% of the pool).
                       </p>
                       <p>Reserve at t0: {formatUsd(s.reserve_t0)} (CoinGecko pools/multi snapshot).</p>
                     </InfoPop>
@@ -97,35 +160,52 @@ export function SizingCalculator({ report, xray }: { report: OkReport; xray: boo
                 </dd>
               </div>
               <div>
-                <dt className="text-sm text-muted">expected loss</dt>
-                <dd className="font-mono text-xl font-medium">{usd2(s.el_at_s_star)}</dd>
+                <dt className="text-sm text-muted">in a bad death (90th pct) you lose ≈</dt>
+                <dd className="font-mono text-xl font-medium">{usd2(s.tail_at_s_star)}</dd>
+                <dd className="text-xs text-muted">limit {usd2(s.tail_limit_usd)}</dd>
               </div>
               <div>
-                <dt className="text-sm text-muted">if it dies you lose ≈</dt>
-                <dd className="font-mono text-xl font-medium">{usd2(s.tail_at_s_star)}</dd>
+                <dt className="text-sm text-muted">expected loss</dt>
+                <dd className="font-mono text-xl font-medium">{usd2(s.el_at_s_star)}</dd>
+                <dd className="text-xs text-muted">
+                  {s.el_limit_usd === null ? "no limit set" : `limit ${usd2(s.el_limit_usd)}`} · uses the {s.head} h
+                  odds
+                </dd>
               </div>
             </dl>
             <p className="mt-3 text-sm">
-              Expected loss {usd2(s.el_at_s_star)} · If it dies you lose ≈ {usd2(s.tail_at_s_star)} ({ESTIMATE_LABEL})
+              expected loss {usd2(s.el_at_s_star)} · in a bad death (90th pct) you lose ≈ {usd2(s.tail_at_s_star)} (
+              {ESTIMATE_LABEL})
+            </p>
+            <p className="mt-2 text-sm" data-testid="sizing-binding">
+              {bindingNote(s)}
             </p>
             <ul className="mt-3 list-disc space-y-1 pl-5 text-xs text-muted">
               <li>
-                {s.method}: slippage from the pool reserve, fee {formatPct1(s.fee)}
-                {s.fee_assumed ? " (assumed: the pool's fee is not in our data)" : ""}. Exit priced {s.exit_at_death}{" "}
-                when it dies.
+                {s.method}: slippage from the pool reserve, fee {formatFeePct(s.fee)}
+                {s.fee_assumed ? " (assumed: the pool's fee is not in our data, so the dex default is used)" : ""}. exit
+                priced {s.exit_at_death} when it dies.
               </li>
-              <li>Probability used: the {s.head} h head.</li>
-              {s.s_star === 0 ? <li>No size fits this budget, so the answer is $0.</li> : null}
+              <li>probability used: the {s.head} h head.</li>
               {s.losses_adjusted ? (
-                <li>Loss estimates were adjusted so the loss given death is never below a survivor's loss.</li>
+                <li>loss estimates were adjusted so the loss given death is never below a survivor's loss.</li>
               ) : null}
             </ul>
-            {/* Stable slot for the capped buy (ADR 008): the lazy wallet panel, or a disabled button when S* is $0. */}
+            {/* Stable slot for the capped buy (ADR 008): the lazy wallet panel, or a disabled button. */}
             <div data-slot="buy" className="mt-5 border-t-2 border-dashed border-border pt-4">
-              {s.s_star > 0 ? (
-                <CappedBuy mint={report.mint} budgetUsd={budget} expectedSStar={s.s_star} variant="inline" />
+              {s.stale ? (
+                <Button type="button" disabled title="The estimate is stale, so no capped buy">
+                  ape (capped), estimate is stale
+                </Button>
+              ) : s.s_star > 0 ? (
+                <CappedBuy
+                  mint={report.mint}
+                  limits={{ maxLossUsd: limits.t, avgLossUsd: limits.b }}
+                  expectedSStar={s.s_star}
+                  variant="inline"
+                />
               ) : (
-                <Button type="button" disabled title="No size fits this budget, so no capped buy">
+                <Button type="button" disabled title="No size fits these limits, so no capped buy">
                   ape (capped), no size fits
                 </Button>
               )}
@@ -151,7 +231,8 @@ export function SizingCalculator({ report, xray }: { report: OkReport; xray: boo
       {xray ? (
         <p className="mt-4 rounded-md border-2 border-dashed border-border p-2 font-mono text-xs text-muted">
           x-ray: sizing is computed by core sizeFromPrediction from the committed p of the {report.model.loss_head} h
-          head, the model's loss tables ({report.model.hash.slice(0, 12)}…) and the reserve at t0.
+          head, the model's loss tables ({report.model.hash.slice(0, 12)}…) and the reserve at t0. size = largest S with
+          Tail(S) ≤ max loss{limits.b === null ? "" : " and EL(S) ≤ average loss"}, at most S_cap.
         </p>
       ) : null}
     </Card>

@@ -39,10 +39,15 @@ export const tokenQuery = (mint: string) =>
     staleTime: 60_000,
   });
 
-export const sizeQuery = (mint: string, budget: number) =>
+/** T = max loss if it dies, B = optional average loss (null = not set). ADR 005 rev. 2. */
+export const sizeQuery = (mint: string, maxLoss: number, avgLoss: number | null) =>
   queryOptions({
-    queryKey: ["token-size", mint, budget],
-    queryFn: () => getJson(`/api/token/${encodeURIComponent(mint)}/size?budget=${budget}`, SizeResponse),
+    queryKey: ["token-size", mint, maxLoss, avgLoss],
+    queryFn: () =>
+      getJson(
+        `/api/token/${encodeURIComponent(mint)}/size?max_loss=${maxLoss}${avgLoss === null ? "" : `&avg_loss=${avgLoss}`}`,
+        SizeResponse,
+      ),
     staleTime: 30_000,
   });
 

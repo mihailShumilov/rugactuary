@@ -41,7 +41,10 @@ describe("requestBuild", () => {
         }),
     );
     await expect(
-      requestBuild({ mint: MINT, account: testAddress(1), budgetUsd: 25 }, fetchFn as unknown as typeof fetch),
+      requestBuild(
+        { mint: MINT, account: testAddress(1), maxLossUsd: 25, avgLossUsd: null },
+        fetchFn as unknown as typeof fetch,
+      ),
     ).rejects.toThrow("Sizing available later");
   });
 });

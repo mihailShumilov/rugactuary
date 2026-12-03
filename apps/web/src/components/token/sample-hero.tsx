@@ -12,12 +12,13 @@ import { usePointerTilt } from "./use-tilt";
  */
 const SAMPLE = {
   ticker: "$EXAMPLE",
-  budget: 50,
-  // From core sizePosition with p 0.44, LGD 0.85, LGD_p90 0.97, Ls 0.15, reserve_t0 $40k, fee 0.25%, B $50,
-  // so the sample obeys the real sizing rule (EL at max size = budget).
-  maxSize: 107.28,
-  el: 50,
-  tail: 104.1,
+  maxLoss: 50,
+  // From core sizePosition with p 0.44, LGD 0.85, LGD_p90 0.97, Ls 0.15, reserve_t0 $40k, fee 0.25%, T $50, B not
+  // set (ADR 005 rev. 2), so the sample obeys the real sizing rule: max size = max loss (S ≤ T), and EL and the
+  // bad-death (90th pct) loss are core's EL(50) and Tail(50).
+  maxSize: 50,
+  el: 23.16,
+  tail: 48.51,
   heads: [
     { h: 24, label: "24 h", p: 0.21 },
     { h: 72, label: "72 h", p: 0.44 },
@@ -73,11 +74,11 @@ export function SampleHero() {
               </span>
             </p>
             <div className="mb-2 w-full max-w-[22rem] rotate-2 rounded-md border-2 border-sticker-ink bg-sticker-pink p-4 text-ink sm:w-auto">
-              <p className="text-base font-extrabold">if it dies you lose ≈</p>
+              <p className="text-base font-extrabold">in a bad death (90th pct) you lose ≈</p>
               <p className="font-mono text-4xl font-bold leading-tight">{usd(SAMPLE.tail)}</p>
               <p className="mt-1 text-sm font-bold">expected loss {usd(SAMPLE.el)}</p>
               <p className="mt-1 text-sm">
-                at max size {usd(SAMPLE.maxSize)} for a {usd(SAMPLE.budget)} budget · {ESTIMATE_LABEL}
+                at max size {usd(SAMPLE.maxSize)} for a {usd(SAMPLE.maxLoss)} max loss if it dies · {ESTIMATE_LABEL}
               </p>
             </div>
           </div>

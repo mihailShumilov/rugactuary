@@ -14,21 +14,47 @@ address-lookup-table}` and the Jupiter CPI crate (`jup-ag/jupiter-cpi`). Product
 **No S\*, no buy.** Sizing comes only from `sizeFromPrediction` (ADR 005). When it returns null (M0 rates models
 have no LGD_p90), when the token is out of scope, when there is no current estimate, or when p ≥ 0.95, the Blink is
 `disabled: true` with an `error` that says why ("sizing available with the first trained model. without a size cap
-no buy is offered."), and POST returns 422. A forecast older than its own horizon (`asOf − t0 > h`) is refused the
-same way (`stale_estimate`); in fixtures `asOf` is the frozen pack's `now`. Without S\* there is no cap, and the server never builds an uncapped
+no buy is offered."), and POST returns 422. **Staleness:** an estimate older than 6 h (`asOf − t0 >
+MAX_ESTIMATE_AGE_S`, a constant in `packages/core/src/sizing.ts`) is refused the same way (`stale_estimate`: "the
+latest Rug Actuary estimate is N h old (limit 6 h): the pool has moved since, so no capped buy."). This replaced the
+earlier `asOf − t0 ≤ h` rule (revision 3 Dec, judge review): S* is computed from reserve_t0 and p at t0, and a
+long-tail pool can lose most of its reserve within hours, so a 72 h-old reserve must not size a buy now. The token
+page applies the same rule: its sizing carries `stale` and `age_s`, shows the numbers for reference with a "stale"
+notice, and offers no buy. In fixtures `asOf` is the frozen pack's `now`. Consequence: a token gets a buy only within
+6 h of its latest committed forecast. Without S\* there is no cap, and the server never builds an uncapped
 buy. With the M0 model in production, the live Blink therefore shows P(dead at hour N) for the loss head but no buy
 buttons, and the token page shows a disabled "ape (capped), unavailable". This is intended, not a bug.
+
+**Two limits (ADR 005 rev. 2).** S\* is the largest size whose loss if it dies stays within T ("max I can lose if it
+dies") and, when set, whose expected loss stays within B ("average loss I'm ok with"). The Blink's `budget` query
+param keeps its name and means T, so old links still work; an optional `avg_loss` param is B (empty = not set). Blink
+buttons read "$50 max loss if it dies · ape $X (capped)". S\* ≤ T always (ADR 005 rev. 2), and the Tail figure is
+labelled "in a bad death (90th pct)" in the Blink description, the confirm message and the buy panel. `POST /api/buy/build` takes `max_loss_usd` and optional
+`avg_loss_usd` (strict schema: the old `budget_usd` is refused, not silently reinterpreted).
+
+**Live drift check** (model-critic, 3 Dec). S\* is sized on reserve_t0 and price_t0; the 6 h staleness rule bounds
+their age but a long-tail pool can collapse within minutes. After Jupiter's route is validated and before any further
+RPC work, the server reads the token's mint decimals (one `getMultipleAccounts`; owner must be Token or Token-2022)
+and computes the live price the route implies: (lamports in × SOL/USD) / (tokens out). That price includes the
+route's slippage and fees, so it reads slightly high, which only makes the check more lenient. When it is ≤ 0.5 ×
+price_t0 (`MARKET_DRIFT_MIN_RATIO`, `marketDrift` in core) the build is refused with 422 `market_moved` ("the live
+price is N% of the price at the Rug Actuary estimate's t0, so the max size, sized on the t0 numbers, no longer
+applies. no capped buy."). An unreadable mint fails closed (422 `market_unverified`). `marketDrift` also refuses a
+live reserve < 0.5 × reserve_t0, but the web Worker has no live reserve source (no CoinGecko key, golden rule 1;
+Jupiter's route carries no reserve), so only the price check runs in production. The quote carries `priceT0Usd` from
+the committed record.
 
 **One S\* everywhere.** The quote behind the Blink and `/api/buy/build` is `buyQuoteFor` in `worker/token.ts`: the
 same context (`resolveContext`) and the same `sizeFromPrediction` inputs as the token page's sizing (`sizingOf`,
 both through `sizingInputsOf`): p is the committed `p_death` of the model's loss head (ADR 004 rule S1, 72 h for
 the current models), LGD / LGD_p90 / survivor loss come from `predictHead`, and the market is reserve_t0 plus the
-pool fee. So for a given budget the page's S\*, the Blink button's S\* and the buy cap are the same number (route
-test `one S* for page, Blink and buy cap`). The Blink copy names the loss head's horizon ("P(dead at hour 72)"),
+pool fee. So for given limits (T, B) the page's S\*, the Blink button's S\* and the buy cap are the same number
+(route tests `one S* for page, Blink and buy cap`, with and without B). The Blink copy names the loss head's horizon ("P(dead at hour 72)"),
 not a fixed "day 7". When the page cannot size (no feature vector, non-scope DEX, missing loss-head record) the buy
 is refused with the page's reason.
 
-**Amount.** The Blink buys exactly S\*(B) for the chosen risk budget B ($10 / $25 / $50 / custom 1–1,000).
+**Amount.** The Blink buys exactly S\*(T, B) for the chosen max loss T ($10 / $25 / $50 / custom 1–1,000) and
+optional B.
 `POST /api/buy/build` accepts an optional `amount_usd`; above S\* it is refused (`above_cap`), never clamped
 silently. Lamports = floor(amount / SOL price) in integer micro-USD, so the lamports are worth at most S\*; the
 Worker re-checks this before calling Jupiter, and `validateSwapBuild` requires Jupiter's `inAmount` to equal those
