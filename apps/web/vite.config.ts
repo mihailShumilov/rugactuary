@@ -8,5 +8,6 @@ import { defineConfig } from "vite";
 export default defineConfig({
   plugins: [tanstackRouter({ target: "react", autoCodeSplitting: true }), react(), tailwindcss(), cloudflare()],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
-  server: { port: 5173, strictPort: true },
+  // cors: false lets the Worker answer Actions preflights (OPTIONS /api/actions/*) in dev exactly as in production.
+  server: { port: 5173, strictPort: true, cors: false },
 });

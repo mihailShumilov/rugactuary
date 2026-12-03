@@ -69,8 +69,8 @@ const NoQuery = z.strictObject({});
 const BudgetQuery = z.strictObject({ budget: BudgetUsd });
 
 function headline(d: BuyDecision): string | null {
-  if (d.ok) return buySummary(d);
-  return d.p === null ? null : `P(dead at day 7) ${formatPctInt(d.p)}`;
+  if (d.ok) return `${buySummary(d)}.`;
+  return d.p === null ? null : `P(dead at day 7) ${formatPctInt(d.p)}.`;
 }
 
 /** GET metadata from a quote. Pure given the decisions; exported for tests. */
