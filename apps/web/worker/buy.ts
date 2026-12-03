@@ -1,0 +1,91 @@
+/**
+ * POST /api/buy/build (BUILD_SPEC §10.2, §12): the in-app capped buy. Same pipeline as the Blink POST.
+ * Body: BuyBuildRequest (strict). Response: BuyBuildResponse with the UNSIGNED base64 v0 transaction and a summary
+ * the UI shows before asking the wallet to sign. Errors: `{ error: { code, message } }`. Same-origin only (no CORS).
+ */
+import { BuyBuildRequest, BuyBuildResponse } from "@rug-actuary/core";
+import { type Context, Hono } from "hono";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { z } from "zod";
+import { BUY_RATE_LIMIT } from "./actions";
+import {
+  allowedByLimiter,
+  type BuyBindings,
+  type BuyDeps,
+  BuyFailure,
+  clientIp,
+  defaultDeps,
+  parseAccount,
+  parseMint,
+  prepareCappedBuy,
+} from "./buy-service";
+
+type Env = { Bindings: BuyBindings };
+
+const MAX_BODY_BYTES = 4 * 1024;
+
+function fail(c: Context<Env>, status: ContentfulStatusCode, code: string, message: string) {
+  c.header("cache-control", "no-store");
+  return c.json({ error: { code, message } }, status);
+}
+
+export function buyRoutes(deps: BuyDeps = defaultDeps) {
+  const app = new Hono<Env>();
+
+  app.onError((err, c) => {
+    if (err instanceof BuyFailure) return fail(c, err.status, err.code, err.message);
+    console.error(JSON.stringify({ level: "error", event: "buy.error", error: err.name }));
+    return fail(c, 500, "internal", "Internal error");
+  });
+
+  app.post("/api/buy/build", async (c) => {
+    if (!(await allowedByLimiter(c.env.BUY_LIMITER, `buy:${clientIp((n) => c.req.header(n))}`))) {
+      c.header("retry-after", String(BUY_RATE_LIMIT.periodS));
+      return fail(c, 429, "rate_limited", `Too many requests: ${BUY_RATE_LIMIT.limit} per ${BUY_RATE_LIMIT.periodS} s`);
+    }
+    const text = await c.req.text();
+    if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) return fail(c, 413, "too_large", "Body too large");
+    let raw: unknown;
+    try {
+      raw = JSON.parse(text);
+    } catch {
+      return fail(c, 400, "bad_request", "Body must be JSON");
+    }
+    const parsed = BuyBuildRequest.safeParse(raw);
+    if (!parsed.success) return fail(c, 400, "bad_request", `Invalid request: ${z.prettifyError(parsed.error)}`);
+    const req = parsed.data;
+    const out = await prepareCappedBuy(c.env, deps, {
+      mint: parseMint(req.mint),
+      account: parseAccount(req.account),
+      budgetUsd: req.budget_usd,
+      ...(req.amount_usd === undefined ? {} : { amountUsd: req.amount_usd }),
+    });
+    const body = BuyBuildResponse.parse({
+      transaction: out.transaction,
+      message: out.message,
+      summary: {
+        mint: req.mint,
+        fee_payer: req.account,
+        budget_usd: out.decision.budgetUsd,
+        s_star_usd: out.decision.sStar,
+        amount_usd: out.amountUsd,
+        in_lamports: out.lamports.toString(),
+        sol_price_usd: out.solPriceUsd,
+        expected_out: out.build.outAmount,
+        min_out: out.build.otherAmountThreshold,
+        slippage_bps: out.build.slippageBps,
+        p_death: out.decision.p,
+        el_usd: out.decision.el,
+        tail_usd: out.decision.tail,
+        memo: out.memo,
+        compute_unit_limit: out.computeUnitLimit,
+        simulated_units: out.simulatedUnits === null ? null : Number(out.simulatedUnits),
+        last_valid_block_height: out.lastValidBlockHeight.toString(),
+      },
+    });
+    c.header("cache-control", "no-store");
+    return c.json(body);
+  });
+
+  return app;
+}

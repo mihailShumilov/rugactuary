@@ -1,0 +1,238 @@
+/**
+ * Shared capped-buy pipeline for the Blink POST and POST /api/buy/build (BUILD_SPEC §10.1–10.2, ADR 006):
+ *   quote → decideBuy (S* via sizeFromPrediction) → amount = S* (or a requested amount ≤ S*) → lamports (rounded down)
+ *   → Jupiter /build → validate → assemble v0 + Memo → simulate → UNSIGNED base64.
+ * Never signs. Never builds above S*. Refuses when no S* exists (M0 models, out of scope, p ≥ 0.95).
+ */
+import {
+  BUY_SLIPPAGE_BPS,
+  type BuyDecision,
+  type BuyQuote,
+  buyConfirmMessage,
+  capAmount,
+  decideBuy,
+  lamportsToUsd,
+  usdToLamports,
+} from "@rug-actuary/core";
+import {
+  type BuyRpc,
+  BuySimulationFailed,
+  buildCappedBuy,
+  buyMemo,
+  createJupiterClient,
+  InvalidSwapBuild,
+  type JupiterBuildResponse,
+  type JupiterClient,
+  JupiterError,
+  TransactionTooLarge,
+} from "@rug-actuary/solana";
+import { type Address, address, createSolanaRpc, isAddress } from "@solana/kit";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { type BuyQuoteSource, d1QuoteSource, fixtureQuoteSource } from "./buy-quote";
+
+/** Bindings the M5 routes need. Secrets come from `wrangler secret put`; never echoed. */
+export type BuyBindings = {
+  MODE: string;
+  MODEL_HASH?: string;
+  PUBLIC_BASE_URL?: string;
+  HELIUS_RPC_URL?: string;
+  JUPITER_API_KEY?: string;
+  DB?: D1Database;
+  /** Per-IP limit for tx building (Blink POST, /api/buy/build). Absent in fixtures/tests. */
+  BUY_LIMITER?: RateLimit;
+  /** Per-IP limit for the /api/rpc proxy. Absent in fixtures/tests. */
+  RPC_LIMITER?: RateLimit;
+};
+
+export class BuyFailure extends Error {
+  override name = "BuyFailure";
+  constructor(
+    readonly status: ContentfulStatusCode,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export type BuyDeps = {
+  quotes(env: BuyBindings): BuyQuoteSource;
+  jupiter(env: BuyBindings): JupiterClient;
+  rpc(env: BuyBindings): BuyRpc;
+  now(): number;
+};
+
+export const isFixtures = (env: BuyBindings) => env.MODE === "fixtures";
+
+export const defaultDeps: BuyDeps = {
+  quotes(env) {
+    if (isFixtures(env)) return fixtureQuoteSource;
+    if (!env.DB) throw new BuyFailure(503, "unavailable", "Risk data is not configured");
+    return d1QuoteSource(env.DB);
+  },
+  jupiter(env) {
+    if (!env.JUPITER_API_KEY) throw new BuyFailure(503, "unavailable", "Swap building is not configured");
+    return cachedJupiter(env.JUPITER_API_KEY);
+  },
+  rpc(env) {
+    if (!env.HELIUS_RPC_URL) throw new BuyFailure(503, "unavailable", "RPC is not configured");
+    return createSolanaRpc(env.HELIUS_RPC_URL);
+  },
+  now: () => Math.floor(Date.now() / 1000),
+};
+
+// Jupiter free key ≈ 1 RPS: SOL price cached 30 s, builds 15 s per (mint, lamports, taker) (solana-actions skill).
+const PRICE_TTL_MS = 30_000;
+const BUILD_TTL_MS = 15_000;
+let priceCache: { at: number; px: number } | null = null;
+const buildCache = new Map<string, { at: number; build: JupiterBuildResponse }>();
+
+function cachedJupiter(apiKey: string): JupiterClient {
+  const c = createJupiterClient({ apiKey });
+  return {
+    async solPriceUsd() {
+      const now = Date.now();
+      if (priceCache && now - priceCache.at < PRICE_TTL_MS) return priceCache.px;
+      const px = await c.solPriceUsd();
+      priceCache = { at: now, px };
+      return px;
+    },
+    async build(p) {
+      const key = `${p.outputMint}|${p.amount}|${p.taker}|${p.slippageBps}|${p.maxBytes ?? ""}`;
+      const now = Date.now();
+      const hit = buildCache.get(key);
+      if (hit && now - hit.at < BUILD_TTL_MS) return hit.build;
+      const build = await c.build(p);
+      if (buildCache.size >= 256) buildCache.delete(buildCache.keys().next().value as string);
+      buildCache.set(key, { at: now, build });
+      return build;
+    },
+  };
+}
+
+export function parseAccount(raw: unknown): Address {
+  if (typeof raw !== "string" || !isAddress(raw))
+    throw new BuyFailure(400, "bad_request", "account must be a base58 Solana address (32 bytes)");
+  return address(raw);
+}
+
+export function parseMint(raw: string): string {
+  if (!isAddress(raw)) throw new BuyFailure(400, "bad_request", "mint must be a base58 Solana address (32 bytes)");
+  return raw;
+}
+
+const REFUSAL_STATUS: Record<string, ContentfulStatusCode> = {
+  out_of_scope: 422,
+  no_estimate: 422,
+  too_risky: 422,
+  sizing_unavailable: 422,
+  no_size: 422,
+};
+
+export type CappedBuyOutcome = {
+  transaction: string;
+  message: string;
+  decision: Extract<BuyDecision, { ok: true }>;
+  quote: BuyQuote;
+  amountUsd: number;
+  lamports: bigint;
+  solPriceUsd: number;
+  memo: string;
+  build: JupiterBuildResponse;
+  computeUnitLimit: number;
+  simulatedUnits: bigint | null;
+  lastValidBlockHeight: bigint;
+};
+
+export async function prepareCappedBuy(
+  env: BuyBindings,
+  deps: BuyDeps,
+  req: { mint: string; account: Address; budgetUsd: number; amountUsd?: number },
+): Promise<CappedBuyOutcome> {
+  const quote = await deps.quotes(env).quote(req.mint, deps.now());
+  const decision = decideBuy(quote, req.budgetUsd);
+  if (!decision.ok) throw new BuyFailure(REFUSAL_STATUS[decision.code] ?? 422, decision.code, decision.message);
+  const amount = capAmount(decision.sStar, req.amountUsd);
+  if (!amount.ok) throw new BuyFailure(422, amount.code, amount.message);
+  if (isFixtures(env) || quote.synthetic)
+    throw new BuyFailure(
+      422,
+      "fixtures_no_transaction",
+      "fixtures: no transaction. This is synthetic offline data; a capped buy is built only in live mode.",
+    );
+
+  const jupiter = deps.jupiter(env);
+  const rpc = deps.rpc(env);
+  try {
+    const solPriceUsd = await jupiter.solPriceUsd();
+    const lamports = usdToLamports(amount.amountUsd, solPriceUsd);
+    // Defence in depth: the lamports are worth at most the capped amount, which is at most S*.
+    if (lamports <= 0n || lamportsToUsd(lamports, solPriceUsd) > decision.sStar)
+      throw new BuyFailure(500, "cap_violation", "Refusing to build above the cap");
+    const memo = buyMemo({
+      mint: req.mint,
+      p: decision.p,
+      capUsd: decision.sStar,
+      batchId: quote.prediction?.batchId ?? null,
+    });
+    const built = await buildCappedBuy({
+      jupiter,
+      rpc,
+      taker: req.account,
+      mint: req.mint,
+      lamports,
+      slippageBps: BUY_SLIPPAGE_BPS,
+      memo,
+    });
+    return {
+      transaction: built.wire,
+      message: buyConfirmMessage(decision, amount.amountUsd),
+      decision,
+      quote,
+      amountUsd: amount.amountUsd,
+      lamports,
+      solPriceUsd,
+      memo,
+      build: built.build,
+      computeUnitLimit: built.computeUnitLimit,
+      simulatedUnits: built.simulatedUnits,
+      lastValidBlockHeight: built.lastValidBlockHeight,
+    };
+  } catch (e) {
+    throw toBuyFailure(e);
+  }
+}
+
+function toBuyFailure(e: unknown): BuyFailure {
+  if (e instanceof BuyFailure) return e;
+  if (e instanceof JupiterError) return new BuyFailure(502, "jupiter", e.userMessage);
+  if (e instanceof BuySimulationFailed) return new BuyFailure(422, "simulation_failed", e.userMessage);
+  if (e instanceof InvalidSwapBuild)
+    return new BuyFailure(502, "invalid_route", "Jupiter returned a route we do not accept; no transaction was built");
+  if (e instanceof TransactionTooLarge)
+    return new BuyFailure(502, "too_large", "The route does not fit in one transaction; try a smaller budget");
+  console.error(
+    JSON.stringify({ level: "error", event: "buy.build_failed", error: e instanceof Error ? e.name : "unknown" }),
+  );
+  return new BuyFailure(502, "upstream", "Could not build the transaction right now; try again shortly");
+}
+
+/** Per-IP limit; fails open (logged) if the limiter itself errors. Absent binding = no limit. */
+export async function allowedByLimiter(limiter: RateLimit | undefined, key: string): Promise<boolean> {
+  if (!limiter) return true;
+  try {
+    return (await limiter.limit({ key })).success;
+  } catch (e) {
+    console.error(
+      JSON.stringify({ level: "error", event: "ratelimit.failed", error: e instanceof Error ? e.name : "unknown" }),
+    );
+    return true;
+  }
+}
+
+export const clientIp = (h: (name: string) => string | undefined) => h("cf-connecting-ip") ?? "unknown";
+
+/** Absolute base URL: PUBLIC_BASE_URL, else the request origin. */
+export function baseUrlOf(env: BuyBindings, requestUrl: string): string {
+  return (env.PUBLIC_BASE_URL ?? new URL(requestUrl).origin).replace(/\/+$/, "");
+}

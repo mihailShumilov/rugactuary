@@ -20,13 +20,20 @@
     "bindings": [{ "name": "CG_GATE", "class_name": "CoinGeckoGate", "script_name": "rug-actuary-engine" }]
   },
   "vars": { "MODE": "live" },
+  // Per-IP limits (BUILD_SPEC §13): tx building (Blink POST, /api/buy/build) and the /api/rpc proxy.
+  // Must match BUY_RATE_LIMIT (worker/actions.ts) and RPC_RATE_LIMIT (worker/rpc-proxy.ts).
+  "ratelimits": [
+    { "name": "BUY_LIMITER", "namespace_id": "4202", "simple": { "limit": 10, "period": 60 } },
+    { "name": "RPC_LIMITER", "namespace_id": "4203", "simple": { "limit": 60, "period": 60 } }
+  ],
   // `pnpm demo`: CLOUDFLARE_ENV=fixtures. Offline, no D1/R2/DO, no keys.
   "env": {
     "fixtures": {
       "vars": { "MODE": "fixtures" },
       "d1_databases": [],
       "r2_buckets": [],
-      "durable_objects": { "bindings": [] }
+      "durable_objects": { "bindings": [] },
+      "ratelimits": []
     }
   }
   // routes / custom_domain: add when the domain is bought
