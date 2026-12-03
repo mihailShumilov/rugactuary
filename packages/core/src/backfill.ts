@@ -258,8 +258,8 @@ function median(xs: readonly number[]): number | null {
 /**
  * Data-driven reserve proxy (ADR 007), calibrated per decision offset on forward `pools/multi` snapshots, where
  * reserve, GeckoTerminal's h6 volume and h6 tx count are observed at the same t0. Threshold = lower empirical
- * `quantile` of vol_h6 among snapshots with reserve >= `minReserveUsd`. An offset is usable only if
- * (a) at least minN such snapshots exist, (b) precision >= minPrecision, and (c) on points with both measures the
+ * `quantile` of the trade-sum 6 h volume among joined points (snapshot + F1 vector) with reserve >= `minReserveUsd`.
+ * An offset is usable only if (a) at least minN such joined points exist, (b) precision >= minPrecision, and (c) on points with both measures the
  * trade-sum 6 h volume (what a backfill row can compute) agrees with vol_h6 (median ratio within maxRatio).
  */
 export function calibrateReserveProxy(
@@ -279,17 +279,22 @@ export function calibrateReserveProxy(
       medianRatio: median(ratios),
       within2x: ratios.length ? ratios.filter((r) => r >= 0.5 && r <= 2).length / ratios.length : null,
     };
-    const base = { offsetH, nAbove: above.length, nBelow: below.length, agreement };
-    if (above.length < o.minN)
+    // The threshold is calibrated on the measure a backfill row computes: the trade-sum 6 h volume (F1
+    // vol_last_6h) of joined forward points with reserve >= minReserveUsd.
+    const joined = above.filter((s) => finite(s.tradeVol6h));
+    const base = { offsetH, nAbove: joined.length, nBelow: below.length, agreement };
+    if (joined.length < o.minN)
       return { ...base, ok: false, failure: "n", minVol6hUsd: null, recall: null, precision: null, nPass: 0 };
-    const vols = above.map((s) => s.volH6 as number).sort((a, b) => a - b);
+    const vols = joined.map((s) => s.tradeVol6h as number).sort((a, b) => a - b);
     // Lower empirical quantile (type 1): an observed value, so the rule is reproducible from the data.
     const thr = vols[Math.max(0, Math.ceil(o.quantile * vols.length) - 1)] as number;
+    // Precision needs below-threshold reserves too, which only snapshots have: vol_h6 stands in for the trade sum
+    // there, which the agreement gate below checks.
     const passing = at.filter((s) => (s.volH6 as number) >= thr && (s.txH6 ?? 0) >= o.minTrades6h);
     const precision = passing.length
       ? passing.filter((s) => (s.reserveUsd as number) >= o.minReserveUsd).length / passing.length
       : 0;
-    const recall = above.filter((s) => (s.volH6 as number) >= thr).length / above.length;
+    const recall = joined.filter((s) => (s.tradeVol6h as number) >= thr).length / joined.length;
     const m = agreement.medianRatio;
     const failure: OffsetProxy["failure"] =
       precision < o.minPrecision

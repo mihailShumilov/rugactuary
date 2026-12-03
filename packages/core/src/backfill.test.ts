@@ -311,6 +311,18 @@ describe("calibrateReserveProxy", () => {
     expect(p6?.precision).toBeCloseTo(91 / 116);
   });
 
+  it("calibrates the threshold on the trade-sum volume of joined points, not on vol_h6", () => {
+    const [p] = calibrateReserveProxy(
+      snaps(1, (i) => i, 1.5),
+      [1],
+      opts,
+    );
+    expect(p).toMatchObject({ ok: true, minVol6hUsd: 1500, nAbove: 100 });
+    // Reserve-qualified snapshots without an F1 vector (no trade sum) do not count towards min_n.
+    const unjoined = snaps(1, (i) => i).map((s, i) => (i < 10 ? { ...s, tradeVol6h: null } : s));
+    expect(calibrateReserveProxy(unjoined, [1], opts)[0]).toMatchObject({ ok: false, failure: "n", nAbove: 90 });
+  });
+
   it("refuses an offset with too few snapshots, low precision or trade-sum disagreement", () => {
     expect(
       calibrateReserveProxy(

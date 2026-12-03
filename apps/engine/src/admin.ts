@@ -9,6 +9,7 @@ import {
   BackfillParams,
   estimateCredits,
   forwardCutoff,
+  pilotPreset,
   planRun,
   type RunRow,
   resolveProxy,
@@ -238,15 +239,65 @@ async function reconcileRun(env: Env, runId: string): Promise<string | null> {
   return status;
 }
 
+const OffsetSummary = z.array(
+  z.looseObject({
+    offsetH: z.number(),
+    ok: z.boolean(),
+    failure: z.string().nullable(),
+    precision: z.number().nullable(),
+    nAbove: z.number(),
+    minVol6hUsd: z.number().nullable(),
+  }),
+);
+
+/** One line per offset of an auto proxy: pass / fail and why (null for fixed / none). */
+function proxyOffsetSummary(proxy: Record<string, unknown>) {
+  const o = OffsetSummary.safeParse(proxy.offsets);
+  if (!o.success) return null;
+  return o.data.map((x) => ({
+    offset_h: x.offsetH,
+    status: x.ok ? "pass" : "fail",
+    failure: x.failure,
+    n: x.nAbove,
+    precision: x.precision,
+    min_vol_6h_usd: x.minVol6hUsd,
+  }));
+}
+
+/** The pilot preset (params.ts pilotPreset) with its plan, proxy and estimate, or why it cannot run now. */
+async function pilotPresetPlan(db: D1Database, now: number, cutoff: number | null) {
+  const params = pilotPreset(now, cutoff);
+  try {
+    const plan = planRun(params, now, cutoff);
+    const proxy = await resolveProxy(db, params);
+    return {
+      params,
+      plan: {
+        slices: plan.slices.length,
+        first_slice: plan.slices[0] ?? null,
+        last_slice: plan.slices.at(-1) ?? null,
+        probes: plan.probes,
+      },
+      proxy_offsets: proxyOffsetSummary(proxy.proxy),
+      proxy_error: "error" in proxy ? proxy.error : null,
+      estimate: estimateCredits(params, { slices: plan.slices.length, probes: plan.probes.length }),
+    };
+  } catch (e) {
+    if (e instanceof BackfillParamError) return { params, error: e.message };
+    throw e;
+  }
+}
+
 /** Start a BackfillWorkflow run. One run at a time; the run id is also the workflow instance id. */
 admin.post("/backfill", async (c) => {
   const body = StartBody.safeParse(await c.req.json().catch(() => null));
   if (!body.success) return c.json({ error: { code: "bad_request", message: z.prettifyError(body.error) } }, 400);
   const { dry_run, ...params } = body.data;
   const now = nowS();
+  const cutoff = await forwardCutoff(c.env.DB);
   let plan: ReturnType<typeof planRun>;
   try {
-    plan = planRun(params, now, await forwardCutoff(c.env.DB));
+    plan = planRun(params, now, cutoff);
   } catch (e) {
     if (e instanceof BackfillParamError) return c.json({ error: { code: "bad_request", message: e.message } }, 400);
     throw e;
@@ -273,8 +324,29 @@ admin.post("/backfill", async (c) => {
     forward_cutoff: plan.forwardCutoff,
     probe_hours: plan.probes,
   };
-  if ("error" in proxy) return c.json({ error: { code: "proxy_unavailable", message: proxy.error }, proxy }, 409);
-  if (dry_run) return c.json({ dry_run: true, params, plan: planOut, proxy, estimate });
+  // Dry run: per-offset proxy pass/fail and one concrete pilot plan the human can approve as is.
+  const proxyOffsets = proxyOffsetSummary(proxy.proxy);
+  const pilot = dry_run ? await pilotPresetPlan(c.env.DB, now, cutoff) : null;
+  if ("error" in proxy)
+    return c.json(
+      {
+        error: { code: "proxy_unavailable", message: proxy.error },
+        proxy,
+        proxy_offsets: proxyOffsets,
+        ...(pilot ? { pilot_preset: pilot } : {}),
+      },
+      409,
+    );
+  if (dry_run)
+    return c.json({
+      dry_run: true,
+      params,
+      plan: planOut,
+      proxy,
+      proxy_offsets: proxyOffsets,
+      estimate,
+      pilot_preset: pilot,
+    });
   if (!c.env.COINGECKO_API_KEY) return c.json({ error: { code: "not_configured", message: "no CoinGecko key" } }, 503);
   const stale = await c.env.DB.prepare(
     "SELECT run_id FROM backfill_runs WHERE status IN ('running', 'stopping') LIMIT 1",

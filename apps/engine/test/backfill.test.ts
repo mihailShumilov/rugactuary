@@ -13,6 +13,7 @@ import {
   windowEnd,
 } from "@rug-actuary/core";
 import { beforeEach, describe, expect, it } from "vitest";
+import { BASELINE_WINDOW, baselineHours, baselinePools } from "../src/backfill/baseline";
 import { runCappedGate } from "../src/backfill/budget";
 import { type BackfillDeps, discoverSlice, probeSlice } from "../src/backfill/discover";
 import {
@@ -20,6 +21,7 @@ import {
   estimateCredits,
   MAX_WORKFLOW_STEPS,
   offsetRules,
+  pilotPreset,
   plannedSteps,
   planRun,
 } from "../src/backfill/params";
@@ -259,7 +261,80 @@ describe("discoverSlice", () => {
     const row = await env.DB.prepare(
       "SELECT slice_key, kind, forward_n, forward_missing FROM backfill_progress",
     ).first();
-    expect(row).toEqual({ slice_key: `probe:${hour}:pumpswap`, kind: "probe", forward_n: 4, forward_missing: 1 });
+    expect(row).toEqual({
+      slice_key: `probe:bf-probe:forward:${hour}:pumpswap`,
+      kind: "probe",
+      forward_n: 4,
+      forward_missing: 1,
+    });
+    // Keyed by run: a later run probes the same hour again (loss grows with age).
+    await insertRun("bf-probe2");
+    const again = await probeSlice(
+      deps(() => ({ data: listed }), []),
+      "bf-probe2",
+      params(),
+      hour,
+      "pumpswap",
+    );
+    expect(again).toMatchObject({ kind: "probe", forwardMissing: 1 });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM backfill_progress").first()).toEqual({ n: 2 });
+  });
+
+  it("baseline_diff: re-lists the ADR 001 window and diffs against the frozen file; the pilot gate uses it", async () => {
+    await insertRun("bf-base");
+    const now = realNow();
+    const baseline = baselineHours();
+    expect(baseline).toHaveLength(5); // 09:00–13:00Z slices cover 09:40–13:40Z
+    const dropped = new Set(baselinePools("pumpswap", baseline[1] ?? 0).slice(0, 3));
+    // Megafilter fake: answers the hour the bracket asks for, 20 per page, minus three dropped pools.
+    const route: Route = (u) => {
+      const hourMax = Number(u.searchParams.get("pool_created_hour_max"));
+      const slice = Math.round((now - hourMax * H) / H) * H;
+      const dex = u.searchParams.get("dexes") ?? "";
+      const pools = baselinePools(dex, slice).filter((a) => !dropped.has(a));
+      const page = Number(u.searchParams.get("page"));
+      const created = Math.max(slice, BASELINE_WINDOW.from) + 1;
+      return {
+        data: pools.slice((page - 1) * 20, page * 20).map((a) => megaItem(a, created, SOL, addr("Base", 0), dex)),
+      };
+    };
+    let total = 0;
+    for (const t of baseline)
+      for (const dex of ["pumpswap", "meteora-damm-v2"]) {
+        const r = await probeSlice(
+          deps(route, [], okGate, () => now),
+          "bf-base",
+          params(),
+          t,
+          dex,
+          "baseline",
+        );
+        expect(r).toMatchObject({ kind: "probe", truncated: false });
+        total += r.kind === "probe" ? r.forwardN : 0;
+      }
+    expect(total).toBe(497 + 461);
+    const pilot = await pilotReport(env.DB, "bf-base");
+    expect(pilot?.gates.megafilter_loss).toMatchObject({ value: 3 / 958, n: 958, status: "pass" });
+    expect(pilot?.counts).toMatchObject({ probe_baseline_slices: 10, probe_baseline_missing: 3 });
+  });
+
+  it("a probe hour listing more than 200 pools is flagged truncated and left out of the loss gate", async () => {
+    await insertRun("bf-trunc");
+    const t = baselineHours()[2] ?? 0;
+    const many = Array.from({ length: 20 }, (_, i) => megaItem(addr("Pt", i), t + 60 * i));
+    // 11 full pages then an empty one: the listing completes (not page-truncated) but exceeds 200.
+    const r = await probeSlice(
+      deps((u) => ({ data: Number(u.searchParams.get("page")) <= 11 ? many : [] }), []),
+      "bf-trunc",
+      params({ max_slice_pages: 12 }),
+      t,
+      "pumpswap",
+      "baseline",
+    );
+    expect(r).toMatchObject({ kind: "probe", listed: 220, truncated: true });
+    const pilot = await pilotReport(env.DB, "bf-trunc");
+    expect(pilot?.gates.megafilter_loss).toMatchObject({ n: 0, status: "insufficient" });
+    expect(pilot?.counts.probe_baseline_truncated).toBe(1);
   });
 });
 
@@ -473,11 +548,13 @@ describe("processBackfillPool", () => {
     // Pilot report: measured gates from D1; the unmeasured ones (fixed proxy, no probe) fail.
     const pilot = await pilotReport(env.DB, "bf-p");
     expect(pilot?.counts).toMatchObject({ pools_processed: 1, pools_in_scope: 1, candidate_points: 3, labels: 6 });
-    expect(pilot?.gates.scope_share).toMatchObject({ value: 1, pass: true });
-    expect(pilot?.gates.trades_cap).toMatchObject({ value: 0, pass: true });
-    expect(pilot?.gates.unresolvable_ohlcv).toMatchObject({ value: 0, pass: true });
-    expect(pilot?.gates.proxy_precision).toMatchObject({ value: null, pass: false });
-    expect(pilot?.gates.megafilter_loss).toMatchObject({ value: null, pass: false });
+    // One pool is far below every minimum n: measured values, but no gate can pass.
+    expect(pilot?.gates.scope_share).toMatchObject({ value: 1, n: 1, min_n: 100, status: "insufficient" });
+    expect(pilot?.gates.trades_cap).toMatchObject({ value: 0, n: 3, min_n: 40, status: "insufficient" });
+    expect(pilot?.gates.unresolvable_ohlcv).toMatchObject({ value: 0, n: 6, status: "insufficient" });
+    expect(pilot?.gates.proxy_precision).toMatchObject({ value: null, status: "insufficient" });
+    expect(pilot?.gates.megafilter_loss).toMatchObject({ value: null, status: "insufficient" });
+    expect(pilot?.verdict).toBe("insufficient");
     expect(pilot?.pass).toBe(false);
     expect(pilot?.diagnostics.developer_null_share).toBe(0);
     const res = await exports.default.fetch("http://engine/admin/backfill/bf-p/pilot", { headers: ADMIN });
@@ -518,7 +595,7 @@ describe("processBackfillPool", () => {
       await env.DB.prepare("SELECT reason FROM backfill_pools WHERE pool_address = ?").bind(capped).first(),
     ).toEqual({ reason: "trades_cap_partial" });
     const pilot = await pilotReport(env.DB, "bf-p");
-    expect(pilot?.gates.trades_cap).toMatchObject({ value: 1 / 6, pass: false });
+    expect(pilot?.gates.trades_cap).toMatchObject({ value: 1 / 6, n: 6, status: "insufficient" });
   });
 
   it("records an empty OHLCV series, an unavailable proxy offset and capped liquidity paging", async () => {
@@ -780,8 +857,19 @@ describe("admin /backfill", () => {
         last_slice: number;
       };
       estimate: { pools: number; expected_credits: number; workflow_steps: number };
+      proxy_offsets: unknown;
+      pilot_preset: { params: { created_from: number; created_to: number }; plan: { probes: unknown[] } };
     };
-    expect(body.plan.forward_cutoff).toBe(now - 60 * H + 30);
+    // Cutoff = min(forward created_at, first_seen_at − 2 h): discovery lists pools up to 2 h old.
+    expect(body.plan.forward_cutoff).toBe(now - 62 * H + 30);
+    expect(body.proxy_offsets).toBeNull(); // fixed proxy: no per-offset calibration
+    expect(body.pilot_preset).toMatchObject({
+      params: { per_slice: 15, credit_cap: 1500, loss_probe_baseline: true },
+      plan: { slices: 16 },
+      proxy_error: expect.stringMatching(/no offset passes/),
+    });
+    expect(body.pilot_preset.params.created_to - body.pilot_preset.params.created_from).toBe(16 * H);
+    expect(body.pilot_preset.plan.probes).toHaveLength(5);
     expect(body.plan.last_slice + H).toBeLessThanOrEqual(body.plan.forward_cutoff);
     expect(body.plan.trimmed_slices).toBeGreaterThanOrEqual(19);
     expect(body.plan.probe_hours).toHaveLength(2);
@@ -856,6 +944,25 @@ describe("params", () => {
     expect(planRun(params({ mode: "label_only", credit_cap: 5 }), now, null).slices).toEqual([]);
     const e = estimateCredits(p, { slices: 60, probes: 0 });
     expect(e).toMatchObject({ hours: 60, pools: 60 * 2 * 15 });
+  });
+
+  it("rounds created_from up to the hour: no slice starts before the window", () => {
+    const p = params({ created_from: now - 90 * H + 1, created_to: now - 30 * H, credit_cap: 1 });
+    const plan = planRun(p, now, null);
+    expect(plan.slices[0]).toBe(now - 89 * H);
+    expect(plan.slices).toHaveLength(59);
+  });
+
+  it("pilot preset: oldest 16 hours, 15 per slice, cap 1,500, baseline probe hours", () => {
+    const p = pilotPreset(now, null);
+    expect(p).toMatchObject({ per_slice: 15, credit_cap: 1500, loss_probe_baseline: true, mode: "full" });
+    expect(p.created_from).toBe(now - 96 * H);
+    expect((p.created_to ?? 0) - (p.created_from ?? 0)).toBe(16 * H);
+    const plan = planRun(p, now, null);
+    expect(plan.slices).toHaveLength(16);
+    expect(plan.probes).toEqual(baselineHours().map((t) => ({ t, mode: "baseline" })));
+    // A forward cutoff inside the window shortens it.
+    expect(planRun(pilotPreset(now, now - 90 * H), now, now - 90 * H).slices).toHaveLength(6);
   });
 });
 
