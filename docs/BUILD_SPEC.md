@@ -897,16 +897,22 @@ All JSON. Errors use `{ error: { code, message } }` with proper HTTP codes. Ever
 | `GET /api/token/:mint` | `RiskReport { mint, symbol, pool, scope:{in,reason}, p_death, horizon_days:7, cohort, lgd, survivor_loss, sizing:{budgets:[{B,S,EL,Tail}]}, slippage:[{S,pct}], drivers:[…], features:{…}, commit?:{batch_id,tx_sig,proof_url}, sources:[DataSource], generated_at }` | 60 s edge, 5 min stale-while-revalidate |
 | `GET /api/token/:mint/size?budget=` | `{ B, S, EL, Tail, lamports }` | 30 s |
 | `GET /api/wallet/:address` | `{ holdings:[{mint, value_usd, report?|scope_reason}], totals:{EL, Tail} }` | 60 s |
-| `GET /api/track-record` | `{ batches:[…], metrics:{by_model:{…}}, reliability:{bins:[…]}, baselines:{…} }` | 5 min |
-| `GET /api/batches/:id` | batch meta + `public_url` + tx | immutable |
-| `GET /api/batches/:id/proof/:pool` | `{ leaf, proof:[…], root }` | immutable |
+| `GET /api/track-record` | `TrackRecord { protocol, latest_commit, totals, heads:[{h, label, caveat, pooled, by_model:[cell]}], validation, scope_unknown, out_of_scope, verify }`; a cell = live counts (due, committed, skipped by reason, resolved, dead, alive, unresolvable, delisted, pools) + `sample` + `incomplete` + `metrics` (from the latest `metrics_snapshots` row, null unless the protocol P1 §7 minimum sample is met); `empty:true` before the first commit | 5 min |
+| `GET /api/batches?kind=&limit=&cursor=` | `{ batches:[BatchSummary], next_cursor }` (confirmed only, newest first) | 60 s |
+| `GET /api/batches/:id` | batch meta + memo + `public_url` + `manifest_url` + tx (`explorer_url`) + `verify_command` | immutable |
+| `GET /api/batches/:id/proof/:pool/:h` | `{ id, leaf, record, proof:[…], root }`, recomputed from the public JSONL (commit batches) | immutable |
+| `GET /api/batches/:id/proof/:pool` | `{ proofs:[…] }` for every head of the pool | immutable |
+| `GET /api/predictions?pool=` | committed predictions of a pool with tx and proof links | 60 s |
+| `GET /api/models/:hash` | `model.json` (verified against its hash) + `card` | immutable |
 | `GET /api/cohorts` | KM curves + LGD tables | 1 h |
 | `GET /api/status` | ops info (no secrets) | no-store |
 | `POST /api/buy/build` | `{ transaction }` | no-store |
 | `POST /api/rpc` | JSON-RPC passthrough (allowlist) | no-store |
 | `GET /actions.json`, `GET/POST /api/actions/size/:mint` | Solana Actions spec | GET 60 s |
 | `GET /og/*.png` | image | 10 min |
-| `GET /public/batches/:id.jsonl` | R2 `PUBLIC` passthrough | immutable |
+| `GET /public/batches/:id.jsonl`, `GET /public/batches/:id.tx.json` | R2 `PUBLIC` passthrough, CORS `*` | immutable |
+
+Schemas live in `packages/core/src/api-types.ts` (also the `metrics_snapshots.json` format, `MetricsSnapshot`). In `MODE=fixtures` the same routes read the synthetic pack `fixtures/web/pack.json` (`pnpm fixtures:web`).
 
 `DataSource = { provider: "CoinGecko"|"GeckoTerminal"|"Jupiter"|"Helius"|"Rug Actuary", endpoint, params, fetched_at, cache, raw_key? }`.
 
