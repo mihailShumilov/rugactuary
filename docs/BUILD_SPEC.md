@@ -944,16 +944,30 @@ All JSON. Errors use `{ error: { code, message } }` with proper HTTP codes. Ever
 | `GET /api/token/:mint` | `RiskReport { mint, symbol, pool, scope:{in,reason}, p_death, horizon_days:7, cohort, lgd, survivor_loss, sizing:{budgets:[{B,S,EL,Tail}]}, slippage:[{S,pct}], drivers:[…], features:{…}, commit?:{batch_id,tx_sig,proof_url}, sources:[DataSource], generated_at }` | 60 s edge, 5 min stale-while-revalidate |
 | `GET /api/token/:mint/size?budget=` | `{ B, S, EL, Tail, lamports }` | 30 s |
 | `GET /api/wallet/:address` | `{ holdings:[{mint, value_usd, report?|scope_reason}], totals:{EL, Tail} }` | 60 s |
-| `GET /api/track-record` | `{ batches:[…], metrics:{by_model:{…}}, reliability:{bins:[…]}, baselines:{…} }` | 5 min |
-| `GET /api/batches/:id` | batch meta + `public_url` + tx | immutable |
-| `GET /api/batches/:id/proof/:pool` | `{ leaf, proof:[…], root }` | immutable |
+| `GET /api/track-record` | `TrackRecord { protocol, latest_commit, totals, snapshots:{nightly_at, hourly_at, metrics_from}, confirmatory:{analysis_at, head, result, verdict}, frozen_at, heads:[{h, label, caveat, pooled, by_model:[cell]}], validation:[per head × hash], scope_unknown, out_of_scope, verify }`; a cell = live counts (due, committed, skipped by reason, resolved, dead, alive, unresolvable, delisted, overdue, invalid, pools) + `sample` + `incomplete` + `metrics` (estimates from the latest nightly `metrics_snapshots` row, null unless the protocol P1 §7 minimum sample is met); `empty:true` before the first commit | 5 min (+ edge cache 300 s) |
+| `GET /api/batches?kind=&limit=&cursor=` | `{ batches:[BatchSummary], next_cursor }` (confirmed only, newest first) | 60 s |
+| `GET /api/batches/:id` | batch meta + memo + `public_url` + `manifest_url` + tx (`explorer_url`, null in fixtures mode) + `verify_command` | 1 h |
+| `GET /api/batches/:id/proof/:pool/:h` | `{ id, leaf, record, proof:[…], root }`, recomputed from the public JSONL (commit batches) | immutable |
+| `GET /api/batches/:id/proof/:pool` | `{ proofs:[…] }` for every head of the pool | immutable |
+| `GET /api/predictions?pool=` | committed predictions of a pool with tx and proof links | 60 s |
+| `GET /api/models/:hash` | `model.json` (verified against its hash) + `card` | immutable |
 | `GET /api/cohorts` | KM curves + LGD tables | 1 h |
-| `GET /api/status` | ops info (no secrets) | no-store |
+| `GET /api/status` | ops info (no secrets); gate usage from the latest `gate_usage_snapshots` row the engine writes on each collect tick, with `as_of` | no-store |
 | `POST /api/buy/build` | `{ transaction }` | no-store |
 | `POST /api/rpc` | JSON-RPC passthrough (allowlist) | no-store |
 | `GET /actions.json`, `GET/POST /api/actions/size/:mint` | Solana Actions spec | GET 60 s |
 | `GET /og/*.png` | image | 10 min |
-| `GET /public/batches/:id.jsonl` | R2 `PUBLIC` passthrough | immutable |
+| `GET /public/batches/:id.jsonl`, `GET /public/batches/:id.tx.json` | R2 `PUBLIC` passthrough for **confirmed** commit/resolve batches only (404 otherwise), CORS `*` | immutable (+ edge cache) |
+
+Schemas live in `packages/core/src/api-types.ts`. That includes the single `metrics_snapshots.json` format, `MetricsSnapshot`, which is built by core `buildMetricsSnapshot` (`evaluation.ts`). The resolver writes it after validating it, and `/api/track-record` reads it. The API publishes a cell's metrics (`PublishedMetrics`: estimates with nightly pool-bootstrap CIs, per-bin reliability CIs, unresolvable bounds, delisted-as-alive Brier, baseline A) only when both the live D1 counts and the snapshot cell meet the protocol P1 §7 minimum sample. Below the minimum it shows only n and events with "insufficient sample", with no Brier and no bounds. Baseline A appears only when its paired rows meet the minimum. Two things are derived from D1 rather than the snapshot: the scope-unknown and out-of-scope counts (`decision_points`). Only outcomes in confirmed resolve batches count. Baseline A comparisons exclude rates (M0) models and list the hashes they include. ECE is a point estimate only, and the UTC-day bootstrap is a published sensitivity check. The one confirmatory test is stored by the engine in the append-only `confirmatory_results` table (migration 0006) and published separately, with its §9 verdict sentence. Out-of-sample validation comes from hash-checked reports in R2 `public/validation/`. ADR 003 records all of these. Only confirmed batches are public. In `MODE=replay`, `frozen_at` (the latest commit time) drives a banner.
+
+**Bindings.** The web Worker has `DB`, `PUBLIC`, `API_LIMITER` and vars. It has no `RAW` and no `CG_GATE`: gate usage reaches `/api/status` through D1.
+
+**Caching.** In live mode `caches.default` holds `/api/track-record` (300 s) and confirmed public files. Error responses and `MODE=fixtures` are never cached.
+
+**Headers.** `apps/web/public/_headers` sets a strict CSP on pages and assets: `default-src 'self'; connect-src 'self'; img-src 'self' data:; font-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'`. It also sets `X-Content-Type-Options` and `Referrer-Policy`. The theme script is an external file (`/theme-init.js`). The client runs Zod with `jitless` so that it needs no `eval`. The Playwright project `csp` checks the production build under `vite preview` for the header and for zero `securitypolicyviolation` events. HTML that the Worker renders itself (`/t/*`, `/w/*`) is outside `_headers` and must set its own CSP. In `MODE=fixtures` the same routes read the synthetic pack `fixtures/web/pack.json` (`pnpm fixtures:web`), whose snapshot comes from the same builder.
+
+**Rate limit.** `/api/*` is limited per client IP (`CF-Connecting-IP`) by the Workers Rate Limiting binding `API_LIMITER`: 120 requests per 60 s per Cloudflare location. The limit is approximate, and the binding fails open if it errors. Over the limit, the API returns `429 { error: { code: "rate_limited" } }` with `Retry-After: 60` and `no-store`. `/public/*`, pages and assets are not limited. `MODE=fixtures` has no limiter. `COMMITTER_ADDRESS` (the public fee payer, used in the verify one-liner) is a plain var in `apps/web/wrangler.jsonc`.
 
 `DataSource = { provider: "CoinGecko"|"GeckoTerminal"|"Jupiter"|"Helius"|"Rug Actuary", endpoint, params, fetched_at, cache, raw_key? }`.
 

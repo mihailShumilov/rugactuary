@@ -1,0 +1,218 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { BatchList, ProofResponse, StatusResponse, TrackRecord } from "@rug-actuary/core";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { app } from "../app";
+import { memoryR2, publicFiles, seed, sqliteD1 } from "../test/sqlite-d1";
+import { d1Source } from "./d1-source";
+import { buildWebFixtures } from "./fixture-gen";
+import { FixturePack } from "./fixture-pack";
+import { type FixtureTables, fixtureSource, loadFixtureTables } from "./fixture-source";
+import type { DataSource } from "./source";
+
+let t: FixtureTables;
+let d1: DataSource;
+let fx: DataSource;
+let liveEnv: Record<string, unknown>;
+
+beforeAll(async () => {
+  t = await loadFixtureTables();
+  const { db, raw } = sqliteD1();
+  await seed(raw, t);
+  const bucket = memoryR2(publicFiles(t));
+  d1 = d1Source(db, bucket);
+  fx = fixtureSource(async () => t);
+  liveEnv = { MODE: "live", DB: db, PUBLIC: bucket };
+});
+
+const canon = (rows: readonly unknown[]) => rows.map((r) => JSON.stringify(r)).sort();
+
+describe("d1Source agrees with the fixture source on the same world", () => {
+  it.each(["predictionCounts", "outcomeCounts", "resolvedPools", "decisionPointStatus", "batchTotals"] as const)(
+    "%s",
+    async (m) => {
+      expect(canon(await d1[m]())).toEqual(canon(await fx[m]()));
+    },
+  );
+
+  it("decisionPointSkips, latestSnapshot", async () => {
+    expect(canon(await d1.decisionPointSkips())).toEqual(canon(await fx.decisionPointSkips()));
+    expect(await d1.latestSnapshot()).toEqual(await fx.latestSnapshot());
+    expect(await d1.latestSnapshot("nightly")).toEqual(await fx.latestSnapshot("nightly"));
+    expect((await d1.latestSnapshot("nightly"))?.computed_at).toBeLessThan(
+      (await d1.latestSnapshot())?.computed_at ?? 0,
+    );
+    expect(await d1.confirmatoryResult(1797292800)).toBeNull();
+    expect(await d1.latestGateUsage()).toBeNull();
+  });
+
+  it("listBatches pages identically and hides failed batches", async () => {
+    for (const kind of [null, "commit", "resolve"] as const) {
+      const a = await d1.listBatches({ kind, limit: 500, after: null });
+      expect(a).toEqual(await fx.listBatches({ kind, limit: 500, after: null }));
+      expect(a.some((b) => b.batch_id === "c-failed")).toBe(false);
+      const mid = a[3];
+      if (mid) {
+        const after = { created_at: mid.created_at, batch_id: mid.batch_id };
+        expect(await d1.listBatches({ kind, limit: 5, after })).toEqual(
+          await fx.listBatches({ kind, limit: 5, after }),
+        );
+      }
+    }
+    expect(await d1.getBatch("c-failed")).toBeNull();
+  });
+
+  it("predictionsForPool", async () => {
+    const pool = t.predictions[5]?.record.pool as string;
+    expect(await d1.predictionsForPool(pool)).toEqual(await fx.predictionsForPool(pool));
+  });
+});
+
+describe("routes in live mode over D1 + R2", () => {
+  it("track record equals the fixtures response (except mode)", async () => {
+    const live = TrackRecord.parse(await (await app.request("/api/track-record", {}, liveEnv)).json());
+    const fixtures = TrackRecord.parse(await (await app.request("/api/track-record", {}, { MODE: "fixtures" })).json());
+    // Live links its real signatures to an explorer; fixtures mode does not.
+    const strip = (tr: TrackRecord) => ({
+      ...tr,
+      generated_at: 0,
+      verify: null,
+      protocol: tr.protocol && { ...tr.protocol, explorer_url: null },
+      latest_commit: tr.latest_commit && { ...tr.latest_commit, explorer_url: null },
+    });
+    expect(live.protocol?.explorer_url).toMatch(/^https:\/\/solscan\.io\/tx\//);
+    expect({ ...strip(live), mode: "fixtures" }).toEqual(strip(fixtures));
+    expect(live.verify.base_url).toBeNull();
+  });
+
+  it("proofs are recomputed from the R2 JSONL and match the stored root", async () => {
+    const b = t.batches.find((x) => x.kind === "commit");
+    const r = t.predictions.find((p) => p.record.batch === b?.batch_id)?.record;
+    const res = await app.request(`/api/batches/${b?.batch_id}/proof/${r?.pool}/${r?.h}`, {}, liveEnv);
+    expect(res.status).toBe(200);
+    expect(ProofResponse.parse(await res.json()).root).toBe(b?.merkle_root);
+  });
+
+  it("streams public files from R2 with an etag", async () => {
+    const b = t.batches.find((x) => x.kind === "resolve");
+    const res = await app.request(`/public/batches/${b?.batch_id}.jsonl`, {}, liveEnv);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("etag")).toBeTruthy();
+    expect(await res.text()).toBe(t.pack.files[`public/batches/${b?.batch_id}.jsonl`]);
+  });
+
+  it("serves public files only for confirmed batches (a sent / built batch's file stays private)", async () => {
+    const { db, raw } = sqliteD1();
+    await seed(raw, t);
+    const b = t.batches.find((x) => x.kind === "commit");
+    if (!b) throw new Error("no commit batch");
+    raw.prepare("UPDATE batches SET status = 'sent' WHERE batch_id = ?").run(b.batch_id);
+    const e = { MODE: "live", DB: db, PUBLIC: memoryR2(publicFiles(t)) };
+    expect((await app.request(`/public/batches/${b.batch_id}.jsonl`, {}, e)).status).toBe(404);
+    expect((await app.request(`/public/batches/${b.batch_id}.tx.json`, {}, e)).status).toBe(404);
+    const other = t.batches.find((x) => x.kind === "commit" && x.batch_id !== b.batch_id);
+    expect((await app.request(`/public/batches/${other?.batch_id}.jsonl`, {}, e)).status).toBe(200);
+  });
+
+  it("/api/status reads gate usage the engine recorded in D1; the confirmatory result is read from D1", async () => {
+    const { db, raw } = sqliteD1();
+    await seed(raw, t);
+    const e = { MODE: "live", DB: db, PUBLIC: memoryR2(publicFiles(t)) };
+    const none = StatusResponse.parse(await (await app.request("/api/status", {}, e)).json());
+    expect(none.gate).toEqual({ available: false, reason: "no gate usage recorded yet" });
+    const usage = {
+      v: 1,
+      computed_at: 1796700000,
+      credits_total: 1234,
+      by_day: [{ day: "2026-12-07", category: "collector", credits: 1200, calls: 1200, errors: 3 }],
+    };
+    raw
+      .prepare("INSERT INTO gate_usage_snapshots (computed_at, json) VALUES (?, ?)")
+      .run(usage.computed_at, JSON.stringify(usage));
+    const s = StatusResponse.parse(await (await app.request("/api/status", {}, e)).json());
+    expect(s.gate).toEqual({ available: true, as_of: 1796700000, credits_total: 1234, by_day: usage.by_day });
+
+    const result = {
+      v: 1,
+      computed_at: 1797306000,
+      status: "not_evaluable",
+      analysis_at: 1797292800,
+      head: 72,
+      hashes: [],
+      n: 0,
+      pools: 0,
+      deaths: 0,
+      unresolvable: 0,
+      brier_model: null,
+      brier_a: null,
+      delta_brier: null,
+      ci_pool: null,
+      ci_day: null,
+      ci_used: null,
+      resamples: 1000,
+      seed: 20261203,
+    };
+    raw
+      .prepare("INSERT INTO confirmatory_results (analysis_at, computed_at, json) VALUES (?, ?, ?)")
+      .run(result.analysis_at, result.computed_at, JSON.stringify(result));
+    const tr = TrackRecord.parse(await (await app.request("/api/track-record", {}, e)).json());
+    expect(tr.confirmatory.result).toEqual(result);
+    expect(tr.confirmatory.verdict).toMatch(/^Not evaluable/);
+  });
+
+  it("caches the track record and public files at the edge (caches.default) in live mode", async () => {
+    const store = new Map<string, Response>();
+    const puts: string[] = [];
+    vi.stubGlobal("caches", {
+      default: {
+        match: async (req: Request) => store.get(req.url)?.clone(),
+        put: async (req: Request, res: Response) => {
+          puts.push(req.url);
+          store.set(req.url, res);
+        },
+      },
+    });
+    try {
+      const first = await app.request("/api/track-record", {}, liveEnv);
+      expect(first.status).toBe(200);
+      expect(puts).toEqual(["http://localhost/api/track-record"]);
+      const second = await app.request("/api/track-record", {}, liveEnv);
+      expect(await second.json()).toEqual(await first.json());
+      expect(puts).toHaveLength(1); // served from the cache
+      const b = t.batches.find((x) => x.kind === "commit");
+      await app.request(`/public/batches/${b?.batch_id}.jsonl`, {}, liveEnv);
+      expect(puts).toHaveLength(2);
+      // errors are not cached; fixtures mode never touches the cache
+      await app.request("/public/batches/nope.jsonl", {}, liveEnv);
+      await app.request("/api/track-record", {}, { MODE: "fixtures" });
+      expect(puts).toHaveLength(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("an empty database yields an explicit empty track record", async () => {
+    const { db } = sqliteD1();
+    const env = { MODE: "live", DB: db, PUBLIC: memoryR2({}) };
+    const tr = TrackRecord.parse(await (await app.request("/api/track-record", {}, env)).json());
+    expect(tr.empty).toBe(true);
+    expect(tr.protocol).toBeNull();
+    expect(tr.snapshots).toEqual({ nightly_at: null, hourly_at: null, metrics_from: null });
+    expect(tr.confirmatory.result).toBeNull();
+    expect(tr.heads.every((h) => h.pooled.sample === "no_data" && h.by_model.length === 0)).toBe(true);
+    const list = BatchList.parse(await (await app.request("/api/batches", {}, env)).json());
+    expect(list).toEqual({ batches: [], next_cursor: null });
+  });
+});
+
+describe("fixtures/web/pack.json", () => {
+  it("is valid and up to date with the generator (run `pnpm fixtures:web` after changing it)", async () => {
+    const committed = FixturePack.parse(
+      JSON.parse(
+        readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../../../fixtures/web/pack.json"), "utf8"),
+      ),
+    );
+    expect(committed).toEqual(await buildWebFixtures());
+  }, 30_000);
+});

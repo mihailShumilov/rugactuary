@@ -5,6 +5,7 @@ export const CRON_NIGHTLY = "40 3 * * *";
 import { collectDeps, collectTick } from "./collector/collect";
 import { runCommitter } from "./committer/committer";
 import { committerConfigured, committerDeps, jsonLog, redact } from "./committer/runtime";
+import { recordGateUsage } from "./gate/usage-snapshot";
 import { pilotTick } from "./pilot/m0-pilot";
 import { runNightlyMetrics, runResolveCron } from "./resolver/runtime";
 
@@ -59,6 +60,15 @@ export async function handleScheduled(controller: ScheduledController, env: Env)
         error: err instanceof Error ? err.name : "unknown",
         message: err instanceof Error ? redact(err.message) : null,
       });
+    }
+  }
+  if (job === "collect" && env.MODE === "live") {
+    try {
+      // Gate ledger to D1 for the web /api/status (the web Worker has no gate binding).
+      const gate = env.CG_GATE.get(env.CG_GATE.idFromName("global"));
+      await recordGateUsage(env.DB, gate, Math.floor(Date.now() / 1000));
+    } catch (err) {
+      jsonLog("error", "gate.usage_snapshot_failed", { error: err instanceof Error ? err.name : "unknown" });
     }
   }
   if (job === "resolve" && env.MODE === "live") {

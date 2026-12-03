@@ -1,5 +1,7 @@
 import { env, exports } from "cloudflare:workers";
+import { GateUsageSnapshot } from "@rug-actuary/core";
 import { describe, expect, it } from "vitest";
+import { GATE_USAGE_RETENTION_S, recordGateUsage } from "../src/gate/usage-snapshot";
 
 describe("admin", () => {
   it("rejects requests without a bearer token", async () => {
@@ -45,5 +47,25 @@ describe("CoinGeckoGate", () => {
       budgetExceeded: "daily_reserved",
     });
     expect(await gate.acquire("collector", 1, t + 2)).toEqual({ ok: true });
+  });
+});
+
+describe("gate usage snapshot (for the web /api/status)", () => {
+  it("records the gate ledger to D1, validated, and prunes snapshots older than the retention", async () => {
+    const gate = env.CG_GATE.get(env.CG_GATE.idFromName("test-usage"));
+    expect(await gate.acquire("collector", 7, Date.UTC(2026, 11, 3))).toEqual({ ok: true });
+    const now = 1_796_300_000;
+    await env.DB.prepare("INSERT INTO gate_usage_snapshots (computed_at, json) VALUES (?, '{}')")
+      .bind(now - GATE_USAGE_RETENTION_S - 1)
+      .run();
+    const snap = await recordGateUsage(env.DB, gate, now);
+    expect(snap).toMatchObject({ v: 1, computed_at: now, credits_total: 7 });
+    expect(snap.by_day[0]).toMatchObject({ category: "collector", credits: 7 });
+    const rows = await env.DB.prepare("SELECT computed_at, json FROM gate_usage_snapshots ORDER BY computed_at").all<{
+      computed_at: number;
+      json: string;
+    }>();
+    expect(rows.results.map((r) => r.computed_at)).toEqual([now]);
+    expect(GateUsageSnapshot.parse(JSON.parse(rows.results[0]?.json ?? "{}"))).toEqual(snap);
   });
 });

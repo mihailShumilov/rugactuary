@@ -46,7 +46,64 @@ pool absent at `end` waits for the re-check (or for the re-check window to close
   "incomplete" flag, skipped-record counts, and `overdue` (pending records past `e + 27 h`: stuck or invalid rows
   stay visible instead of disappearing). The
   nightly cron (`40 3 * * *`) adds percentile bootstrap CIs (1,000 resamples, seed 20261203) grouped by pool and by
-  UTC commit day. Math in `packages/core/src/evaluation.ts`.
+  UTC commit day, plus per-reliability-bin CIs of the observed rate (pool bootstrap, bin membership fixed). Math
+  and the snapshot builder (`buildMetricsSnapshot`) are in `packages/core/src/evaluation.ts`. The JSON format is
+  the single Zod schema `MetricsSnapshot` in `packages/core/src/api-types.ts`. The resolver validates against it
+  before writing, and `/api/track-record` reads it.
+- Only outcomes recorded in a **confirmed** resolve batch count (`batches.kind = 'resolve' AND status = 'confirmed'`).
+  An outcome whose resolve batch is built, sent or failed counts as pending, so no metric rests on an outcome that is
+  not on-chain.
+- Baseline A comparisons exclude rates models. M0 and M0.1 (`model.json` `kind = "rates"` at R2
+  `public/models/<hash>.json`) commit `p = p_a`, so pairing them with baseline A would add rows with ΔBrier = 0 and
+  pull the pooled difference towards zero. Their rows still count in every other metric. Each cell lists the hashes
+  that feed its paired comparison (`baseline_a_hashes`). A hash whose model.json cannot be read is treated as
+  non-rates and logged.
+- Published estimates come from the latest **nightly** snapshot, which carries the intervals. The hourly snapshot
+  supplies only the counts it owns (overdue, invalid). The API exposes both timestamps
+  (`snapshots.nightly_at / hourly_at / metrics_from`) and falls back to the hourly snapshot (point estimates, no
+  intervals) only until the first nightly run.
+- The pool bootstrap is the primary interval. The UTC-day bootstrap is published next to it as a sensitivity check
+  (`brier_day_ci`, `delta_brier_day_ci`) and is not used for claims. Baseline B is published only when its own paired
+  rows meet the minimum sample (`sufficient_sample_b`). Baseline C is not computed; the page says so.
+- ECE is published as a point estimate only. Binned ECE is biased upwards under the bootstrap: resampling adds noise
+  to every bin, and |mean p − mean y| cannot go below zero. The fixture pool's 24 h ECE was 0.046 with a percentile
+  CI of 0.058–0.139, which excludes the point estimate. A bias-corrected interval would add a method that is not in
+  the protocol, so the page shows "Binned ECE is bootstrap-biased; interval not shown." The snapshot keeps the
+  bootstrap values for audit.
+- The "incomplete" flag uses the denominator **outcome rows**: unresolvable / (resolved + unresolvable). Pending
+  (unresolved, not yet due or overdue) rows are excluded, so an early cell is not flagged only because its windows are
+  still open. The published `n` is resolved rows. Unresolvable rows are reported separately and enter only the
+  Brier bounds.
+- **Confirmatory test** (protocol P1 §7): `confirmatoryTest` in core runs on the following rows:
+  - rows of the 72 h head;
+  - from non-rates hashes;
+  - whose outcome is in a confirmed resolve batch with `resolved_at ≤ analysis_at`, where `analysis_at` = 1797292800,
+    2026-12-15 00:00 UTC;
+  - paired, that is, carrying a committed `p_a`.
+
+  The test works as follows:
+  - Below the §7 minimum sample (checked on the paired rows) the status is `not_evaluable`.
+  - Otherwise ΔBrier gets a pool bootstrap CI and a day bootstrap CI (1,000 resamples, seed 20261203), and the wider
+    of the two decides.
+  - The status is `beats_a` iff its upper bound is below 0, and `does_not_beat_a` otherwise.
+
+  The nightly cron calls `runConfirmatoryOnce` after `analysis_at`, and the call is idempotent. It writes one row to
+  `confirmatory_results` (migration 0006). Triggers make that table append-only, rejecting UPDATE and DELETE.
+  `/api/track-record` publishes that row as `confirmatory.result` with the §9 verdict sentence, including the negative
+  and the not-evaluable cases. Nothing else is ever labelled confirmatory: there is no switch on time, and every
+  other number is descriptive.
+- Out-of-sample validation (§6, §8) is reported per (head, model hash) from stored scorings, as follows:
+  - The operator publishes the `rugml evaluate` report to R2 `PUBLIC` at `public/validation/<hash>.json`, and the
+    ledger `docs/decisions/data/validation-ledger.json` to `public/validation/ledger.json`. The upload uses
+    `wrangler r2 object put` and is done by hand when a model is scored.
+  - The API reads both and checks the report's SHA-256 against `report_sha256` in the ledger.
+  - The report's head status decides what is published: `reported` (Brier with CI, ΔBrier vs A),
+    `insufficient_sample`, or `not_yet_evaluable`, with n and pools where the report has them.
+  - Other states: `not_scored` when there is no ledger entry or report, or the hash does not match; `not_applicable`
+    for rates models, which have no validation fold of their own.
+  - The scores are never pooled with the committed track record.
+  - R2 was chosen over a D1 table because the report is already a public, hash-pinned file that a verifier can
+    download.
 
 ## Interpretations of the protocol text
 
@@ -82,9 +139,9 @@ pool absent at `end` waits for the re-check (or for the re-check window to close
 
 ## Known gaps
 
-- The confirmatory test (§7, run once at 2026-12-15 00:00 UTC, pooled non-M0 72 h rows) is not automated; the
-  snapshot has the per-hash cells it needs.
-- §8 counts of due/skipped decision points before the scope check are not in the snapshot yet (only skipped
-  prediction records).
+- `confirmatory_results` is append-only in D1, but the result itself is not committed on-chain. A Memo that
+  carries the result's hash would make it as tamper-evident as the batches.
+- §8 counts of due/skipped decision points before the scope check are not in the snapshot (only skipped
+  prediction records). `/api/track-record` derives them live from `decision_points`.
 - Credit estimate: about one OHLCV call per resolved record (up to three on failures). At ~650 in-scope jobs/day
   × 3 heads (ADR 002) that is ~2,000 calls/day, above the 10k resolver line of BUILD_SPEC §6.3 over 13 days.
