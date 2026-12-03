@@ -2,6 +2,8 @@ import {
   type BatchSummary,
   confirmatoryHeadLabel,
   MIN_SAMPLE,
+  SCOPE_REASON_TEXT,
+  skipReasonText,
   type TrackRecord,
   type TrackRecordCell,
   type TrackRecordHead,
@@ -677,7 +679,8 @@ function SkipsSection({ data }: { data: TrackRecord }) {
         Decision points without a committed forecast
       </h2>
       <p className="mt-1 text-sm text-muted">
-        Every skipped point is counted.
+        Every skipped point is counted. Points skipped because no model was committed yet came before the track record
+        started (protocol P1 §2) and are shown for completeness.
         {perModel
           ? " In-scope skips (for example a commit that could not confirm within an hour of t0) are listed per model above."
           : ""}
@@ -686,26 +689,44 @@ function SkipsSection({ data }: { data: TrackRecord }) {
         <ReasonList
           title="Scope unknown (skipped before the scope check)"
           rows={data.scope_unknown}
+          label={skipReasonText}
           empty="None recorded."
         />
-        <ReasonList title="Out of scope" rows={data.out_of_scope} empty="None recorded." />
+        <ReasonList
+          title="Out of scope"
+          rows={data.out_of_scope}
+          label={(r) => (SCOPE_REASON_TEXT as Record<string, string | undefined>)[r] ?? r}
+          empty="None recorded."
+        />
       </div>
     </section>
   );
 }
 
-function ReasonList({ title, rows, empty }: { title: string; rows: { reason: string; n: number }[]; empty: string }) {
+function ReasonList({
+  title,
+  rows,
+  label,
+  empty,
+}: {
+  title: string;
+  rows: { reason: string; n: number }[];
+  label: (reason: string) => string;
+  empty: string;
+}) {
   return (
     <div className="rounded-lg border-2 bg-surface p-4">
       <h3 className="text-sm font-medium">{title}</h3>
       {rows.length === 0 ? (
         <p className="mt-2 text-sm text-muted">{empty}</p>
       ) : (
-        <dl className="mt-2 grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 font-mono text-xs">
+        <dl className="mt-2 grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 text-sm">
           {rows.map((r) => (
             <div key={r.reason} className="contents">
-              <dt>{r.reason}</dt>
-              <dd className="text-right">{fmtInt(r.n)}</dd>
+              <dt>
+                {label(r.reason)} <span className="font-mono text-xs text-muted">({r.reason})</span>
+              </dt>
+              <dd className="text-right font-mono">{fmtInt(r.n)}</dd>
             </div>
           ))}
         </dl>
