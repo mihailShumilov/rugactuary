@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { sha256Hex } from "./hash";
 import { canonicalize, JcsError, roundFloats } from "./jcs";
 
 describe("JCS (RFC 8785)", () => {
@@ -62,5 +64,18 @@ describe("roundFloats", () => {
       n: 12,
       a: [1.234568, 0],
     });
+  });
+});
+describe("JCS vectors shared with ml/ (Python JCS parity)", () => {
+  it("core still produces every committed canonical form and sha256", async () => {
+    const data = JSON.parse(readFileSync(new URL("../fixtures/jcs-vectors.json", import.meta.url), "utf8")) as {
+      vectors: { input: string; canonical: string; sha256: string }[];
+    };
+    expect(data.vectors.length).toBeGreaterThan(700);
+    for (const v of data.vectors) {
+      const c = canonicalize(JSON.parse(v.input));
+      expect(c).toBe(v.canonical);
+      expect(await sha256Hex(c)).toBe(v.sha256);
+    }
   });
 });

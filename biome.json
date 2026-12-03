@@ -18,7 +18,8 @@
       "!!.agents",
       "!!**/migrations/meta",
       "!!docs",
-      "!!tools/probe/scripts"
+      "!!tools/probe/scripts",
+      "!!packages/core/fixtures"
     ]
   },
   "formatter": {
