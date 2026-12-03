@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "afdb1540-5772-47cf-a9bb-2f5803ab86ca",
+  "id": "faf2e4a5-a80d-4db6-bd67-cf2b35282427",
   "prevId": "71bf7178-4bcc-4c5e-8df5-5ba5822fae60",
   "tables": {
     "api_usage": {
@@ -270,6 +270,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "proxy_json": {
+          "name": "proxy_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "computed_at": {
           "name": "computed_at",
           "type": "integer",
@@ -395,6 +402,13 @@
           "autoincrement": false,
           "default": 0
         },
+        "liq_complete": {
+          "name": "liq_complete",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "raw_keys_json": {
           "name": "raw_keys_json",
           "type": "text",
@@ -492,6 +506,34 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "invalid": {
+          "name": "invalid",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "forward_n": {
+          "name": "forward_n",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "forward_missing": {
+          "name": "forward_missing",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {},
@@ -560,16 +602,24 @@
           "autoincrement": false,
           "default": 0
         },
-        "min_vol_6h_usd": {
-          "name": "min_vol_6h_usd",
-          "type": "real",
+        "mode": {
+          "name": "mode",
+          "type": "text",
           "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'full'"
         },
         "proxy_json": {
           "name": "proxy_json",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "forward_cutoff": {
+          "name": "forward_cutoff",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false

@@ -259,6 +259,11 @@ export const backfillProgress = sqliteTable("backfill_progress", {
   candidates: integer("candidates"), // created in the slice hour and statically in scope (dex, quote, not major)
   pages: integer("pages"),
   truncated: integer("truncated", { mode: "boolean" }), // page cap reached with a full last page
+  invalid: integer("invalid"), // megafilter items that failed the schema (dropped)
+  // sample: pools sampled for the backfill; probe: a forward-covered hour listed only to measure megafilter loss
+  kind: text("kind", { enum: ["sample", "probe"] }),
+  forwardN: integer("forward_n"), // probe: forward pools created in the hour (same DEX)
+  forwardMissing: integer("forward_missing"), // probe: of those, not returned by megafilter
 });
 
 /** One BackfillWorkflow run: parameters, run credit cap and its ledger (ADR 007). */
@@ -272,9 +277,13 @@ export const backfillRuns = sqliteTable("backfill_runs", {
   paramsJson: text("params_json").notNull(),
   creditCap: integer("credit_cap").notNull(),
   creditsUsed: integer("credits_used").notNull().default(0),
-  // Reserve proxy actually used (null = none) and its calibration (JSON), fixed at run start.
-  minVol6hUsd: real("min_vol_6h_usd"),
+  mode: text("mode", { enum: ["full", "label_only"] })
+    .notNull()
+    .default("full"),
+  // Reserve proxy per offset and its calibration (JSON), fixed at run start.
   proxyJson: text("proxy_json"),
+  // min(pools.first_seen_at) at run start: slices from this hour on are forward-covered and never sampled.
+  forwardCutoff: integer("forward_cutoff"),
   summaryJson: text("summary_json"),
 });
 
@@ -300,6 +309,7 @@ export const backfillPools = sqliteTable(
     errors: integer("errors").notNull().default(0),
     developerAddress: text("developer_address"),
     tradesPages: integer("trades_pages").notNull().default(0),
+    liqComplete: integer("liq_complete", { mode: "boolean" }), // null: not fetched; false: page cap (lp features NaN)
     rawKeysJson: text("raw_keys_json").notNull().default("[]"), // R2 RAW keys of every response used
     updatedAt: integer("updated_at").notNull(),
   },
@@ -314,7 +324,8 @@ export const backfillPoints = sqliteTable(
     offsetH: integer("offset_h").notNull(),
     t0: integer("t0").notNull(),
     inScope: integer("in_scope", { mode: "boolean" }).notNull(),
-    scopeReason: text("scope_reason"), // prescreen | activity | reserve_proxy | major | no_price | …
+    // not_matured | ohlcv_empty | prescreen | proxy_unavailable | trades_cap | activity | reserve_proxy | major | …
+    scopeReason: text("scope_reason"),
     trades6h: integer("trades_6h"),
     vol6hUsd: real("vol_6h_usd"),
     candleVol6hUsd: real("candle_vol_6h_usd"),
@@ -322,6 +333,7 @@ export const backfillPoints = sqliteTable(
     featureVersion: text("feature_version"),
     featuresJson: text("features_json"),
     featuresSha256: text("features_sha256"),
+    proxyJson: text("proxy_json"), // the offset's proxy rule applied to this row (mode, threshold, precision…)
     computedAt: integer("computed_at").notNull(),
   },
   (t) => [primaryKey({ columns: [t.poolAddress, t.offsetH] })],

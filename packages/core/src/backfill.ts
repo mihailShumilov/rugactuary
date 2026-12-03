@@ -66,7 +66,8 @@ export type PointInTimeState = {
   t0: number;
   /** Trades (anomalous included) in (t0 − 6 h, t0] (scope item 4). */
   trades6h: number;
-  /** USD volume of non-anomalous trades in (t0 − 6 h, t0] (reserve proxy; comparable to GeckoTerminal's h6 volume). */
+  /** USD volume of all trades in (t0 − 6 h, t0]: exactly the F1 `vol_last_6h` sum, the measure the reserve proxy is
+   * checked against on forward rows (calibrateReserveProxy agreement). */
   vol6hUsd: number;
   /** protocol §3 price_t0, null when no non-anomalous priced trade at or before t0. */
   priceT0: number | null;
@@ -77,7 +78,7 @@ export type PointInTimeState = {
 export function pointInTimeState(trades: readonly Trade[], baseMint: string, t0: number): PointInTimeState {
   const upTo = tradesUpTo(trades, t0);
   const last6h = upTo.filter((t) => t.ts > t0 - 6 * HOUR_S);
-  const vol6hUsd = last6h.filter((t) => !t.anomalous).reduce((a, t) => a + (t.volumeUsd ?? 0), 0);
+  const vol6hUsd = last6h.reduce((a, t) => a + (t.volumeUsd ?? 0), 0);
   return {
     t0,
     trades6h: last6h.length,
@@ -205,43 +206,101 @@ export function labelBackfillRow(x: {
   return { kind: "final", status: "alive", strictL1: "unresolvable:reserve", outcome: o, e };
 }
 
-/**
- * Data-driven reserve proxy (ADR 007): from forward `pools/multi` decision-point snapshots, where the reserve and
- * GeckoTerminal's 6 h volume are both observed at t0, the `quantile` of vol_h6 among snapshots with reserve ≥
- * `minReserveUsd`. Reports how many in-scope-by-reserve snapshots pass (recall) and how many below-threshold
- * snapshots pass too (false-positive share). Returns null when fewer than `minN` in-scope snapshots exist.
- */
-export function calibrateReserveProxy(
-  snaps: ReadonlyArray<{ reserveUsd: number | null; volH6: number | null }>,
-  opts: { minReserveUsd: number; quantile: number; minN: number },
-): {
-  minVol6hUsd: number;
+/** One forward decision-point snapshot for the proxy calibration (all fields observed at that t0). */
+export type ProxySnapshot = {
+  offsetH: number;
+  reserveUsd: number | null;
+  /** GeckoTerminal h6 volume in the pools/multi snapshot. */
+  volH6: number | null;
+  /** GeckoTerminal h6 transaction count in the snapshot. */
+  txH6: number | null;
+  /** Trade-sum 6 h volume (F1 vol_last_6h) of the same point; only in-scope forward points have features. */
+  tradeVol6h: number | null;
+};
+
+export type ProxyOptions = {
+  minReserveUsd: number;
+  /** Scope item 4: passing snapshots must also have at least this many 6 h transactions. */
+  minTrades6h: number;
+  quantile: number;
+  minN: number;
+  /** Gate: share of passing snapshots with reserve >= minReserveUsd. */
+  minPrecision: number;
+  /** Gate: trade-sum / vol_h6 median must lie in [1 / maxRatio, maxRatio] on >= minAgreementN joined points. */
+  maxRatio: number;
+  minAgreementN: number;
+};
+
+export type OffsetProxy = {
+  offsetH: number;
+  ok: boolean;
+  /** Why the offset has no usable proxy: too few reserve-qualified snapshots, low precision, or disagreement. */
+  failure: "n" | "precision" | "agreement_n" | "agreement" | null;
+  minVol6hUsd: number | null;
   nAbove: number;
   nBelow: number;
-  recall: number;
-  falsePositiveShare: number;
-} | null {
-  const valid = snaps.filter(
-    (s): s is { reserveUsd: number; volH6: number } =>
-      s.reserveUsd !== null && Number.isFinite(s.reserveUsd) && s.volH6 !== null && Number.isFinite(s.volH6),
-  );
-  const above = valid
-    .filter((s) => s.reserveUsd >= opts.minReserveUsd)
-    .map((s) => s.volH6)
-    .sort((a, b) => a - b);
-  const below = valid.filter((s) => s.reserveUsd < opts.minReserveUsd).map((s) => s.volH6);
-  if (above.length < opts.minN) return null;
-  // Lower empirical quantile (type 1): an observed value, so the rule is reproducible from the data.
-  const k = Math.max(0, Math.ceil(opts.quantile * above.length) - 1);
-  const thr = above[k] as number;
-  const pass = (v: number) => v >= thr;
-  return {
-    minVol6hUsd: thr,
-    nAbove: above.length,
-    nBelow: below.length,
-    recall: above.filter(pass).length / above.length,
-    falsePositiveShare: below.length ? below.filter(pass).length / below.length : 0,
-  };
+  recall: number | null;
+  /** Among snapshots with vol_h6 >= threshold and tx_h6 >= minTrades6h: share with reserve >= minReserveUsd. */
+  precision: number | null;
+  nPass: number;
+  agreement: { n: number; medianRatio: number | null; within2x: number | null };
+};
+
+const finite = (x: number | null): x is number => x !== null && Number.isFinite(x);
+
+function median(xs: readonly number[]): number | null {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? (s[m] as number) : ((s[m - 1] as number) + (s[m] as number)) / 2;
+}
+
+/**
+ * Data-driven reserve proxy (ADR 007), calibrated per decision offset on forward `pools/multi` snapshots, where
+ * reserve, GeckoTerminal's h6 volume and h6 tx count are observed at the same t0. Threshold = lower empirical
+ * `quantile` of vol_h6 among snapshots with reserve >= `minReserveUsd`. An offset is usable only if
+ * (a) at least minN such snapshots exist, (b) precision >= minPrecision, and (c) on points with both measures the
+ * trade-sum 6 h volume (what a backfill row can compute) agrees with vol_h6 (median ratio within maxRatio).
+ */
+export function calibrateReserveProxy(
+  snaps: readonly ProxySnapshot[],
+  offsets: readonly number[],
+  o: ProxyOptions,
+): OffsetProxy[] {
+  return offsets.map((offsetH) => {
+    const at = snaps.filter((s) => s.offsetH === offsetH && finite(s.reserveUsd) && finite(s.volH6));
+    const above = at.filter((s) => (s.reserveUsd as number) >= o.minReserveUsd);
+    const below = at.filter((s) => (s.reserveUsd as number) < o.minReserveUsd);
+    const ratios = at
+      .filter((s) => finite(s.tradeVol6h) && (s.volH6 as number) > 0)
+      .map((s) => (s.tradeVol6h as number) / (s.volH6 as number));
+    const agreement = {
+      n: ratios.length,
+      medianRatio: median(ratios),
+      within2x: ratios.length ? ratios.filter((r) => r >= 0.5 && r <= 2).length / ratios.length : null,
+    };
+    const base = { offsetH, nAbove: above.length, nBelow: below.length, agreement };
+    if (above.length < o.minN)
+      return { ...base, ok: false, failure: "n", minVol6hUsd: null, recall: null, precision: null, nPass: 0 };
+    const vols = above.map((s) => s.volH6 as number).sort((a, b) => a - b);
+    // Lower empirical quantile (type 1): an observed value, so the rule is reproducible from the data.
+    const thr = vols[Math.max(0, Math.ceil(o.quantile * vols.length) - 1)] as number;
+    const passing = at.filter((s) => (s.volH6 as number) >= thr && (s.txH6 ?? 0) >= o.minTrades6h);
+    const precision = passing.length
+      ? passing.filter((s) => (s.reserveUsd as number) >= o.minReserveUsd).length / passing.length
+      : 0;
+    const recall = above.filter((s) => (s.volH6 as number) >= thr).length / above.length;
+    const m = agreement.medianRatio;
+    const failure: OffsetProxy["failure"] =
+      precision < o.minPrecision
+        ? "precision"
+        : agreement.n < o.minAgreementN
+          ? "agreement_n"
+          : m === null || m < 1 / o.maxRatio || m > o.maxRatio
+            ? "agreement"
+            : null;
+    return { ...base, ok: failure === null, failure, minVol6hUsd: thr, recall, precision, nPass: passing.length };
+  });
 }
 
 /**

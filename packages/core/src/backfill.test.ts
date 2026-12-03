@@ -7,6 +7,7 @@ import {
   calibrateReserveProxy,
   candleVolume6h,
   labelBackfillRow,
+  type ProxySnapshot,
   pointInTimeState,
   sampleBySeed,
 } from "./backfill";
@@ -64,13 +65,26 @@ describe("pointInTimeState / backfillScope", () => {
   const trades: Trade[] = [];
   for (let i = 0; i < 25; i++)
     trades.push(trade(t0 - 5 * H + i * 60, i % 2 ? "sell" : "buy", `w${i}`, 1000, 1 + i / 100));
-  trades.push(trade(t0 - 60, "buy", "x", 5000, 2, true)); // anomalous: counts as a trade, not in proxy volume / price
+  trades.push(trade(t0 - 60, "buy", "x", 5000, 2, true)); // anomalous: counts as a trade and in volume, not in price
   trades.push(trade(t0 + 60, "buy", "late", 1e9, 99)); // after t0
 
-  it("counts trades ≤ t0 only, proxy volume from non-anomalous trades", () => {
+  it("counts trades ≤ t0 only; proxy volume = the F1 vol_last_6h sum (all trades)", () => {
     const s = pointInTimeState(trades, B, t0);
     expect(s.trades6h).toBe(26);
-    expect(s.vol6hUsd).toBe(25_000);
+    expect(s.vol6hUsd).toBe(30_000);
+    const f = backfillFeatures({
+      t0,
+      offsetH: 6,
+      createdAt: C,
+      dex: "pumpswap",
+      quote: "SOL",
+      baseMint: B,
+      developer: null,
+      trades,
+      liquidityEvents: [],
+      liquidityComplete: true,
+    });
+    expect((10 ** f.byName.vol_last_6h_log - 1) / s.vol6hUsd).toBeCloseTo(1, 5);
     expect(s.priceT0).toBeCloseTo(1.24);
   });
 
@@ -78,8 +92,8 @@ describe("pointInTimeState / backfillScope", () => {
     const state = pointInTimeState(trades, B, t0);
     const base = { dex: "pumpswap", quote: "SOL" as const, baseMint: B, createdAt: C, state };
     expect(backfillScope({ ...base, minVol6hUsd: null })).toEqual({ inScope: true, reason: null });
-    expect(backfillScope({ ...base, minVol6hUsd: 25_000 })).toEqual({ inScope: true, reason: null });
-    expect(backfillScope({ ...base, minVol6hUsd: 25_001 })).toEqual({ inScope: false, reason: "reserve_proxy" });
+    expect(backfillScope({ ...base, minVol6hUsd: 30_000 })).toEqual({ inScope: true, reason: null });
+    expect(backfillScope({ ...base, minVol6hUsd: 30_001 })).toEqual({ inScope: false, reason: "reserve_proxy" });
     expect(backfillScope({ ...base, quote: "OTHER", minVol6hUsd: 1e12 }).reason).toBe("quote");
     const quiet = pointInTimeState(trades.slice(0, 5), B, t0);
     expect(backfillScope({ ...base, state: quiet, minVol6hUsd: 1e12 }).reason).toBe("activity");
@@ -259,16 +273,71 @@ describe("labelBackfillRow", () => {
 });
 
 describe("calibrateReserveProxy", () => {
-  it("takes the lower empirical quantile among reserve ≥ threshold and reports recall / false positives", () => {
-    const snaps = [
-      ...Array.from({ length: 100 }, (_, i) => ({ reserveUsd: 30_000, volH6: (i + 1) * 100 })),
-      ...Array.from({ length: 50 }, (_, i) => ({ reserveUsd: 1_000, volH6: i * 10 })),
-      { reserveUsd: null, volH6: 5 },
-    ];
-    const c = calibrateReserveProxy(snaps, { minReserveUsd: 25_000, quantile: 0.1, minN: 100 });
-    expect(c).toMatchObject({ minVol6hUsd: 1000, nAbove: 100, nBelow: 50, recall: 0.91 });
-    expect(c?.falsePositiveShare).toBe(0);
-    expect(calibrateReserveProxy(snaps, { minReserveUsd: 25_000, quantile: 0.1, minN: 101 })).toBeNull();
+  const opts = {
+    minReserveUsd: 25_000,
+    minTrades6h: 20,
+    quantile: 0.1,
+    minN: 100,
+    minPrecision: 0.5,
+    maxRatio: 2,
+    minAgreementN: 30,
+  };
+  const snaps = (offsetH: number, belowVol: (i: number) => number, ratio = 1): ProxySnapshot[] => [
+    ...Array.from({ length: 100 }, (_, i) => ({
+      offsetH,
+      reserveUsd: 30_000,
+      volH6: (i + 1) * 100,
+      txH6: 50,
+      tradeVol6h: (i + 1) * 100 * ratio,
+    })),
+    ...Array.from({ length: 50 }, (_, i) => ({
+      offsetH,
+      reserveUsd: 1_000,
+      volH6: belowVol(i),
+      txH6: i % 2 ? 50 : 5,
+      tradeVol6h: null,
+    })),
+    { offsetH, reserveUsd: null, volH6: 5, txH6: 50, tradeVol6h: null },
+  ];
+
+  it("calibrates per offset: lower quantile, recall, precision among passing snapshots with >= 20 trades", () => {
+    const [p1, p6] = calibrateReserveProxy([...snaps(1, (i) => i * 10), ...snaps(6, () => 50_000)], [1, 6], opts);
+    expect(p1).toMatchObject({ offsetH: 1, ok: true, failure: null, minVol6hUsd: 1000, nAbove: 100, nBelow: 50 });
+    expect(p1?.recall).toBeCloseTo(0.91);
+    expect(p1?.precision).toBe(1);
+    expect(p1?.agreement).toEqual({ n: 100, medianRatio: 1, within2x: 1 });
+    // At 6 h every low-reserve pool trades 50k: the 25 of them with >= 20 trades pass, so precision = 91 / 116.
+    expect(p6).toMatchObject({ ok: true, nPass: 116 });
+    expect(p6?.precision).toBeCloseTo(91 / 116);
+  });
+
+  it("refuses an offset with too few snapshots, low precision or trade-sum disagreement", () => {
+    expect(
+      calibrateReserveProxy(
+        snaps(1, (i) => i),
+        [1, 24],
+        opts,
+      )[1],
+    ).toMatchObject({ ok: false, failure: "n" });
+    const noisy = calibrateReserveProxy(
+      snaps(1, () => 1e6),
+      [1],
+      { ...opts, minPrecision: 0.9 },
+    )[0];
+    expect(noisy).toMatchObject({ ok: false, failure: "precision" });
+    const off = calibrateReserveProxy(
+      snaps(1, (i) => i, 3),
+      [1],
+      opts,
+    )[0];
+    expect(off).toMatchObject({ ok: false, failure: "agreement" });
+    expect(off?.agreement.medianRatio).toBeCloseTo(3);
+    const thin = calibrateReserveProxy(
+      snaps(1, (i) => i),
+      [1],
+      { ...opts, minAgreementN: 101 },
+    )[0];
+    expect(thin).toMatchObject({ ok: false, failure: "agreement_n" });
   });
 });
 

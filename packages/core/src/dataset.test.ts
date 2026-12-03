@@ -16,7 +16,7 @@ const backfill = {
   h: 72,
   s: T0,
   e: T0 + 72 * 3600,
-  status: "alive",
+  status: "unresolvable",
   death_reason: null,
   loss_frac: 0.25,
   model: null,
@@ -27,10 +27,12 @@ const backfill = {
   source: "backfill",
   provenance: {
     label_variant: "L1-PI",
+    status_pi: "alive",
     strict_l1: "unresolvable:reserve",
     reserve_observed: false,
     scope_reserve: "proxy",
     min_vol_6h_usd: 1000,
+    proxy: { mode: "auto", offset_h: 6, min_vol_6h_usd: 1000, precision: 0.7 },
     vol_6h_usd: 2000,
     trades_6h: 40,
     price_t0: 0.00123,
@@ -58,6 +60,11 @@ describe("DatasetRow", () => {
     expect(() =>
       DatasetRow.parse({ ...backfill, provenance: { ...backfill.provenance, reserve_observed: true } }),
     ).toThrow();
+    // The strict-L1 column never says "alive" for a backfill row; status_pi carries the L1-PI view.
+    expect(() => DatasetRow.parse({ ...backfill, status: "alive" })).toThrow(/strict L1/);
+    expect(() => DatasetRow.parse({ ...backfill, provenance: { ...backfill.provenance, status_pi: "dead" } })).toThrow(
+      /status_pi/,
+    );
   });
 
   it("featuresFromJson keeps exactly the F1 names; lossFracOf clips", () => {

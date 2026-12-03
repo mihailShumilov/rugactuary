@@ -31,6 +31,7 @@ CREATE TABLE `backfill_points` (
 	`feature_version` text,
 	`features_json` text,
 	`features_sha256` text,
+	`proxy_json` text,
 	`computed_at` integer NOT NULL,
 	PRIMARY KEY(`pool_address`, `offset_h`)
 );
@@ -50,6 +51,7 @@ CREATE TABLE `backfill_pools` (
 	`errors` integer DEFAULT 0 NOT NULL,
 	`developer_address` text,
 	`trades_pages` integer DEFAULT 0 NOT NULL,
+	`liq_complete` integer,
 	`raw_keys_json` text DEFAULT '[]' NOT NULL,
 	`updated_at` integer NOT NULL
 );
@@ -64,8 +66,9 @@ CREATE TABLE `backfill_runs` (
 	`params_json` text NOT NULL,
 	`credit_cap` integer NOT NULL,
 	`credits_used` integer DEFAULT 0 NOT NULL,
-	`min_vol_6h_usd` real,
+	`mode` text DEFAULT 'full' NOT NULL,
 	`proxy_json` text,
+	`forward_cutoff` integer,
 	`summary_json` text
 );
 --> statement-breakpoint
@@ -73,4 +76,8 @@ ALTER TABLE `backfill_progress` ADD `run_id` text;--> statement-breakpoint
 ALTER TABLE `backfill_progress` ADD `listed` integer;--> statement-breakpoint
 ALTER TABLE `backfill_progress` ADD `candidates` integer;--> statement-breakpoint
 ALTER TABLE `backfill_progress` ADD `pages` integer;--> statement-breakpoint
-ALTER TABLE `backfill_progress` ADD `truncated` integer;
+ALTER TABLE `backfill_progress` ADD `truncated` integer;--> statement-breakpoint
+ALTER TABLE `backfill_progress` ADD `invalid` integer;--> statement-breakpoint
+ALTER TABLE `backfill_progress` ADD `kind` text;--> statement-breakpoint
+ALTER TABLE `backfill_progress` ADD `forward_n` integer;--> statement-breakpoint
+ALTER TABLE `backfill_progress` ADD `forward_missing` integer;
