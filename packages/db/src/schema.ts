@@ -180,6 +180,8 @@ export const resolverOhlcv = sqliteTable(
     fetchedAt: integer("fetched_at"),
     rawKey: text("raw_key"),
     seriesJson: text("series_json"),
+    // Append-only JSON array of every attempt: {at, error, raw_key} (audit of the e + 1 h / 6 h / 24 h attempts).
+    attemptsLog: text("attempts_log").notNull().default("[]"),
   },
   (t) => [index("resolver_ohlcv_status_idx").on(t.status)],
 );

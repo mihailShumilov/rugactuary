@@ -125,6 +125,9 @@ export type CellMetrics = {
   n_b: number;
   delta_brier_b: number | null;
   sufficient_sample: boolean;
+  /** Minimum sample on the paired rows of each comparison (gates any comparison claim, protocol §7). */
+  sufficient_sample_a: boolean;
+  sufficient_sample_b: boolean;
   incomplete: boolean;
 };
 
@@ -136,21 +139,34 @@ export function scoredRows(rows: readonly EvalRow[]): ScoredRow[] {
   return rows.filter((r) => r.status !== "unresolvable").map((r) => ({ id: r.id, p: r.p, y: yOf(r) }));
 }
 
+const isSufficient = (n: number, pools: number, deaths: number): boolean =>
+  n >= MIN_SAMPLE.rows &&
+  pools >= MIN_SAMPLE.pools &&
+  deaths >= MIN_SAMPLE.deaths &&
+  n - deaths >= MIN_SAMPLE.survivals;
+
 /** Paired comparison on resolved rows that carry a baseline probability: Brier(model) − Brier(baseline). */
 function pairedDelta(rows: readonly EvalRow[], pick: (r: EvalRow) => number | null) {
   let n = 0;
+  let deaths = 0;
   let model = 0;
   let base = 0;
+  const pools = new Set<string>();
   for (const r of rows) {
     if (r.status === "unresolvable") continue;
     const q = pick(r);
     if (q === null) continue;
     const y = yOf(r);
     n++;
+    deaths += y;
+    pools.add(r.pool);
     model += (r.p - y) ** 2;
     base += (q - y) ** 2;
   }
-  return n === 0 ? { n, brier: Number.NaN, delta: Number.NaN } : { n, brier: base / n, delta: (model - base) / n };
+  const sufficient = isSufficient(n, pools.size, deaths);
+  return n === 0
+    ? { n, brier: Number.NaN, delta: Number.NaN, sufficient }
+    : { n, brier: base / n, delta: (model - base) / n, sufficient };
 }
 
 /** Point metrics of one (head, model hash) cell or a pooled cell. No bootstrap. */
@@ -192,11 +208,9 @@ export function cellMetrics(rows: readonly EvalRow[]): CellMetrics {
     brier_b: fin(b.brier),
     n_b: b.n,
     delta_brier_b: fin(b.delta),
-    sufficient_sample:
-      resolved.length >= MIN_SAMPLE.rows &&
-      pools >= MIN_SAMPLE.pools &&
-      deaths >= MIN_SAMPLE.deaths &&
-      resolved.length - deaths >= MIN_SAMPLE.survivals,
+    sufficient_sample: isSufficient(resolved.length, pools, deaths),
+    sufficient_sample_a: a.sufficient,
+    sufficient_sample_b: b.sufficient,
     incomplete: rows.length > 0 && unres.length / rows.length > INCOMPLETE_FRAC,
   };
 }

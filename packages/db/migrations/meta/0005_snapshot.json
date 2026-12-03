@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "bcca9dfc-5e05-47d9-b319-a5f0c4ab63cb",
+  "id": "72f18e05-00c8-43ae-9763-999b20bcde38",
   "prevId": "aeb9bdd0-b366-4504-acea-195dd4dde66d",
   "tables": {
     "api_usage": {
@@ -1022,6 +1022,14 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "attempts_log": {
+          "name": "attempts_log",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
         }
       },
       "indexes": {

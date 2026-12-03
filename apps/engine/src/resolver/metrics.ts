@@ -14,11 +14,13 @@ import {
   groupedBootstrapCi,
   HEADS_H,
   LABEL_VERSION,
+  windowEnd,
 } from "@rug-actuary/core";
 import { z } from "zod";
 import type { Log } from "../committer/ports";
 
 export const METRICS_SNAPSHOT_VERSION = 1;
+export const OVERDUE_AFTER_S = 27 * 3600;
 
 const Row = z.object({
   id: z.string(),
@@ -49,6 +51,11 @@ export type MetricsCell = {
   committed: number;
   /** Committed records whose outcome is not final yet. */
   pending: number;
+  /**
+   * Pending records past e + 27 h, when every input (third OHLCV attempt, re-check window) is due: a stuck or
+   * invalid row (logged as `resolver.row_failed`) shows here instead of disappearing (protocol §2: none removed).
+   */
+  overdue: number;
   skipped: Record<string, number>;
   metrics: CellMetrics;
   ci_pool?: Record<string, Ci | null>;
@@ -131,6 +138,7 @@ export async function computeMetricsSnapshot(
         last_commit: times.length ? Math.max(...times) : null,
         committed: part.length,
         pending: part.length - ev.length,
+        overdue: part.filter((j) => j.ev === null && windowEnd(j.row.block_time, h) + OVERDUE_AFTER_S <= now).length,
         skipped,
         metrics: cellMetrics(ev),
       };

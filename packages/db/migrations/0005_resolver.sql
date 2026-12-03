@@ -8,7 +8,8 @@ CREATE TABLE `resolver_ohlcv` (
 	`last_error` text,
 	`fetched_at` integer,
 	`raw_key` text,
-	`series_json` text
+	`series_json` text,
+	`attempts_log` text DEFAULT '[]' NOT NULL
 );
 --> statement-breakpoint
 CREATE INDEX `resolver_ohlcv_status_idx` ON `resolver_ohlcv` (`status`);--> statement-breakpoint

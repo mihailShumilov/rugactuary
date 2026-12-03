@@ -24,8 +24,8 @@ export const INACTIVITY_H: Readonly<Record<HeadH, number>> = { 24: 12, 72: 24, 1
 /** OHLCV attempts at about e + 1 h, e + 6 h, e + 24 h (protocol §3 step 3). */
 export const OHLCV_ATTEMPT_OFFSETS_S = [HOUR_S, 6 * HOUR_S, 24 * HOUR_S] as const;
 export const OHLCV_MAX_ATTEMPTS = OHLCV_ATTEMPT_OFFSETS_S.length;
-/** Minimum spacing between two attempts when the resolver catches up after an outage. */
-export const OHLCV_MIN_SPACING_S = 1800;
+/** Hourly cron jitter allowed on the gap between two attempts. */
+export const OHLCV_GAP_TOLERANCE_S = 600;
 /** `end` observation window [e, e + 2 h]; `recheck` window [e + 24 h, e + 26 h]. */
 export const END_FROM_S = 0;
 export const END_TO_S = 2 * HOUR_S;
@@ -34,9 +34,9 @@ export const RECHECK_TO_S = 26 * HOUR_S;
 /**
  * A window counts as closed only this long after its end: the collector (every 15 min) records the fetch time
  * of a response, and writes it a few seconds later. The hourly resolver runs at :07, so it sees a window that
- * ended at :00 as closed.
+ * ended at :00 as closed one run later (one full collector tick of margin).
  */
-export const WINDOW_SETTLE_S = 300;
+export const WINDOW_SETTLE_S = 900;
 
 export class LabelError extends Error {
   override name = "LabelError";
@@ -90,12 +90,17 @@ export function prepareSeries(candles: readonly Candle[], e: number): Candle[] |
   return out;
 }
 
-/** Is an OHLCV attempt allowed now? Never before e + 1 h; attempt k at ≥ e + offset[k]. */
+/**
+ * Is an OHLCV attempt allowed now? Never before e + 1 h; attempt k at ≥ e + offset[k], and (after an outage) at
+ * least the protocol gap after the previous attempt (5 h, then 18 h), so three attempts never bunch together.
+ */
 export function ohlcvAttemptDue(e: number, attempts: number, lastAttemptAt: number | null, now: number): boolean {
   if (attempts >= OHLCV_MAX_ATTEMPTS) return false;
-  const at = e + (OHLCV_ATTEMPT_OFFSETS_S[attempts] as number);
-  if (now < at) return false;
-  return lastAttemptAt === null || now - lastAttemptAt >= OHLCV_MIN_SPACING_S;
+  const offset = OHLCV_ATTEMPT_OFFSETS_S[attempts] as number;
+  if (now < e + offset) return false;
+  if (attempts === 0 || lastAttemptAt === null) return true;
+  const gap = offset - (OHLCV_ATTEMPT_OFFSETS_S[attempts - 1] as number);
+  return now - lastAttemptAt >= gap - OHLCV_GAP_TOLERANCE_S;
 }
 
 // ---------- decision ----------
@@ -147,8 +152,14 @@ export type Decision =
 
 const DEATH_ORDER: readonly DeathReason[] = ["price", "reserve", "delisted", "inactive"];
 
-export const priceThreshold = (priceRef: number) => PRICE_COLLAPSE_FRAC * priceRef;
-export const reserveThreshold = (reserveRef: number) => Math.max(RESERVE_FLOOR_USD, RESERVE_COLLAPSE_FRAC * reserveRef);
+/**
+ * Thresholds on the decimal grid of the compared values: `price_ref` has 6 significant digits, so 0.1 × price_ref
+ * is exact at 7; `reserve_ref` has 6 decimals, so 0.15 × reserve_ref is exact at 8. Rounding removes the binary
+ * float error (0.1 × 0.125102 = 0.012510199999999999 would otherwise label 0.0125102 alive).
+ */
+export const priceThreshold = (priceRef: number) => roundSig(PRICE_COLLAPSE_FRAC * priceRef, 7);
+export const reserveThreshold = (reserveRef: number) =>
+  Math.max(RESERVE_FLOOR_USD, roundDp(RESERVE_COLLAPSE_FRAC * reserveRef, 8));
 
 type SeriesFacts = {
   endPrice: number;

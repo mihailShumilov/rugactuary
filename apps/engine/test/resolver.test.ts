@@ -338,7 +338,11 @@ describe("resolver", () => {
       died: null,
       end_reserve_usd: 30_000,
     });
-    expect(await ohlcvRow(id)).toMatchObject({ last_error: "empty" });
+    const row = await ohlcvRow(id);
+    expect(row).toMatchObject({ last_error: "empty" });
+    const log = JSON.parse(row?.attempts_log as string) as { at: number; error: string }[];
+    expect(log.map((x) => x.at - E24)).toEqual([1, 6, 24].map((k) => k * HOUR_S + 420));
+    expect(log.every((x) => x.error === "empty")).toBe(true);
   });
 
   it("unresolvable: reserve when the collector has no observation in [e, e + 2 h]", async () => {
@@ -351,7 +355,7 @@ describe("resolver", () => {
     const first = await resolveTick(deps(E24 + HOUR_S + 420, byPool, calls));
     expect(first.waiting).toBe(1);
     expect(await outcome(id)).toBeNull();
-    const second = await resolveTick(deps(E24 + 2 * HOUR_S + 420, byPool, calls));
+    const second = await resolveTick(deps(E24 + 3 * HOUR_S + 420, byPool, calls));
     expect(second.unresolvable).toBe(1);
     expect(calls).toHaveLength(1); // the stored series is reused
     expect(await outcome(id)).toMatchObject({ status: "unresolvable", reason: "reserve", reserve_observed_at: null });
@@ -438,7 +442,11 @@ describe("resolver", () => {
     const pooled168 = snap.cells.find(
       (c: { h: number; model_hash: string | null }) => c.h === 168 && c.model_hash === null,
     );
-    expect(pooled168).toMatchObject({ committed: 2, pending: 2 });
+    expect(pooled168).toMatchObject({ committed: 2, pending: 2, overdue: 0 });
+    const late = await computeMetricsSnapshot(env.DB, E24 + 27 * HOUR_S, { bootstrap: false });
+    expect(late.cells.find((c) => c.h === 72 && c.model_hash === null)).toMatchObject({ pending: 2, overdue: 0 });
+    const later = await computeMetricsSnapshot(env.DB, windowEnd(S, 168) + 27 * HOUR_S, { bootstrap: false });
+    expect(later.cells.find((c) => c.h === 168 && c.model_hash === null)).toMatchObject({ overdue: 2 });
     expect(pooled168.metrics.brier).toBeNull();
     const nightly = await computeMetricsSnapshot(env.DB, now, { bootstrap: true, resamples: 50 });
     const n24 = nightly.cells.find((c) => c.h === (24 as HeadH) && c.model_hash === MODEL);

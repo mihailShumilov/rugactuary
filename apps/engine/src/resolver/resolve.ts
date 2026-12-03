@@ -181,8 +181,11 @@ async function fetchSeries(
   } catch (err) {
     if (err instanceof BudgetExceeded) return { kind: "stop", why: `budget:${err.scope}` };
     if (err instanceof AuthError) return { kind: "stop", why: "auth" };
+    // Protocol §3 attempt failures: an HTTP error from CoinGecko, or a 2xx with an invalid body / empty series.
     if (err instanceof CoinGeckoHttpError) return { kind: "failed", error: `http_${err.status}` };
-    return { kind: "failed", error: err instanceof Error ? err.name : "unknown" };
+    if (err instanceof SyntaxError) return { kind: "failed", error: "invalid_json" };
+    // Anything else (network, timeout, gate / R2 failure) is ours, not CoinGecko's answer: not an attempt.
+    return { kind: "stop", why: `infra:${err instanceof Error ? err.name : "unknown"}` };
   }
 }
 
@@ -205,21 +208,24 @@ async function recordAttempt(
     r.kind === "valid" ? (r.fetchedAt ?? a.now) : null,
     r.rawKey ?? null,
     r.kind === "valid" ? JSON.stringify(r.series) : null,
+    JSON.stringify({ at: a.now, error: r.kind === "failed" ? r.error : null, raw_key: r.rawKey ?? null }),
   ];
   const res =
     a.attemptsBefore === 0
       ? await db
           .prepare(
             `INSERT OR IGNORE INTO resolver_ohlcv (prediction_id, pool_address, e, status, attempts, last_attempt_at,
-               last_error, fetched_at, raw_key, series_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+               last_error, fetched_at, raw_key, series_json, attempts_log)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, json_array(json(?11)))`,
           )
           .bind(...vals)
           .run()
       : await db
           .prepare(
             `UPDATE resolver_ohlcv SET status = ?4, attempts = ?5, last_attempt_at = ?6, last_error = ?7,
-               fetched_at = ?8, raw_key = ?9, series_json = ?10
-             WHERE prediction_id = ?1 AND status = 'pending' AND attempts = ?11`,
+               fetched_at = ?8, raw_key = ?9, series_json = ?10,
+               attempts_log = json_insert(attempts_log, '$[#]', json(?11))
+             WHERE prediction_id = ?1 AND status = 'pending' AND attempts = ?12`,
           )
           .bind(...vals, a.attemptsBefore)
           .run();

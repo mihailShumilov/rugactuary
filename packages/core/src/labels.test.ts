@@ -97,8 +97,11 @@ describe("window and series", () => {
     expect(ohlcvAttemptDue(E, 1, E + HOUR_S, E + 6 * HOUR_S)).toBe(true);
     expect(ohlcvAttemptDue(E, 2, E + 6 * HOUR_S, E + 24 * HOUR_S)).toBe(true);
     expect(ohlcvAttemptDue(E, 3, E + 24 * HOUR_S, E + 99 * HOUR_S)).toBe(false);
-    // catching up after an outage: attempts stay ≥ 30 min apart
-    expect(ohlcvAttemptDue(E, 1, E + 30 * HOUR_S, E + 30 * HOUR_S + 600)).toBe(false);
+    // catching up after an outage: the protocol gaps (5 h, then 18 h) are kept, ±10 min jitter
+    expect(ohlcvAttemptDue(E, 1, E + 30 * HOUR_S, E + 34 * HOUR_S)).toBe(false);
+    expect(ohlcvAttemptDue(E, 1, E + 30 * HOUR_S, E + 35 * HOUR_S - 600)).toBe(true);
+    expect(ohlcvAttemptDue(E, 2, E + 35 * HOUR_S, E + 52 * HOUR_S)).toBe(false);
+    expect(ohlcvAttemptDue(E, 2, E + 35 * HOUR_S, E + 53 * HOUR_S)).toBe(true);
   });
 });
 
@@ -189,7 +192,7 @@ describe("decision order (protocol P1 §3)", () => {
     const d = decideOutcome(input({ end: endObs(false), recheck: null, now: E + 25 * HOUR_S }));
     expect(d).toEqual({ kind: "wait", waitingFor: "recheck" });
     // re-check window closed without a successful response: not delisted → reserve unavailable
-    const closed = decideOutcome(input({ end: endObs(false), recheck: null, now: E + 26 * HOUR_S + 300 }));
+    const closed = decideOutcome(input({ end: endObs(false), recheck: null, now: E + 26 * HOUR_S + 900 }));
     expect(final(closed)).toMatchObject({ status: "unresolvable", reason: "reserve" });
   });
 
@@ -238,8 +241,8 @@ describe("decision order (protocol P1 §3)", () => {
       kind: "wait",
       waitingFor: "end_observation",
     });
-    expect(decideOutcome(input({ end: null, now: E + 2 * HOUR_S + 299 })).kind).toBe("wait");
-    expect(decideOutcome(input({ end: null, now: E + 2 * HOUR_S + 300 })).kind).toBe("final");
+    expect(decideOutcome(input({ end: null, now: E + 2 * HOUR_S + 899 })).kind).toBe("wait");
+    expect(decideOutcome(input({ end: null, now: E + 2 * HOUR_S + 900 })).kind).toBe("final");
   });
 
   it("5. reserve: dead at ≤ max($2,000, 0.15 × reserve_ref), alive above; the raw value is stored", () => {
@@ -254,6 +257,34 @@ describe("decision order (protocol P1 §3)", () => {
     expect(final(decideOutcome(input({ reserveRef: 10_000, end: endObs(true, 2000) }))).status).toBe("dead");
     expect(final(decideOutcome(input({ reserveRef: 10_000, end: endObs(true, 2000.5) }))).status).toBe("alive");
     expect(final(decideOutcome(input({ end: endObs(true, 0) }))).status).toBe("dead");
+  });
+
+  it("exact decimal thresholds: values exactly on 0.10 × price_ref or 0.15 × reserve_ref are dead", () => {
+    // 0.1 × 0.125102 = 0.012510199999999999 in binary floats
+    const ref = 0.125102;
+    const series = flat(30, 0.0125102, 50);
+    expect(final(decideOutcome(input({ priceRef: ref, ohlcv: { kind: "valid", series } }))).status).toBe("dead");
+    expect(
+      final(decideOutcome(input({ priceRef: ref, ohlcv: { kind: "valid", series: flat(30, 0.0125103, 50) } }))).status,
+    ).toBe("alive");
+    fc.assert(
+      fc.property(fc.integer({ min: 100_000, max: 999_999 }), fc.integer({ min: -9, max: -1 }), (m, ex) => {
+        const pRef = Number(`${m}e${ex}`);
+        const pEnd = Number(`${m}e${ex - 1}`); // exactly 0.1 × pRef in decimal
+        const o = final(decideOutcome(input({ priceRef: pRef, ohlcv: { kind: "valid", series: flat(30, pEnd, 50) } })));
+        expect(o.status).toBe("dead");
+      }),
+    );
+    fc.assert(
+      fc.property(fc.integer({ min: 1_400_000_000, max: 9_999_999_999 }), (micro) => {
+        const rRef = micro / 1e6 + 14_000; // ≥ 14,000 so 0.15 × ref > $2,000
+        const rr = Number(rRef.toFixed(6));
+        const exact = Number(((BigInt(Math.round(rr * 1e6)) * 15n) / 100n).toString()) / 1e6; // 0.15 × ref, 6 dp floor
+        // only check refs whose 0.15 multiple has ≤ 6 decimals
+        if (Math.round(rr * 1e6) % 20 !== 0) return;
+        expect(final(decideOutcome(input({ reserveRef: rr, end: endObs(true, exact) }))).status).toBe("dead");
+      }),
+    );
   });
 
   it("alive outcome carries the end values and builds a valid outcome record", () => {

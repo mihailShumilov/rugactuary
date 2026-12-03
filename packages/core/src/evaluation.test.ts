@@ -188,6 +188,7 @@ describe("cells", () => {
     expect(m.n_a).toBe(2);
     expect(m.brier_a).toBeCloseTo(0.25, 12);
     expect(m.delta_brier_a).toBeCloseTo(0.01 - 0.25, 12);
+    expect(m.sufficient_sample_a).toBe(false);
   });
 
   it("minimum sample: ≥ 200 rows, ≥ 100 pools, ≥ 20 deaths and ≥ 20 survivals", () => {
@@ -198,6 +199,9 @@ describe("cells", () => {
     expect(cellMetrics(mk(200, 99, 20)).sufficient_sample).toBe(false);
     expect(cellMetrics(mk(200, 100, 19)).sufficient_sample).toBe(false);
     expect(cellMetrics(mk(200, 100, 181)).sufficient_sample).toBe(false);
+    // comparisons are gated on their paired rows: p_a on only 199 of 200 rows
+    const paired = mk(200, 100, 20).map((r, i) => ({ ...r, pA: i === 0 ? null : 0.5 }));
+    expect(cellMetrics(paired)).toMatchObject({ sufficient_sample: true, sufficient_sample_a: false });
   });
 });
 
