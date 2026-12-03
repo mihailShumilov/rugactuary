@@ -1,4 +1,5 @@
 export * from "./batch";
+export * from "./cohorts";
 export * from "./features";
 export * from "./format";
 export * from "./hash";
@@ -8,4 +9,6 @@ export * from "./metrics";
 export * from "./model";
 export * from "./records";
 export * from "./scope";
+export * from "./sizing";
+export * from "./slippage";
 export * from "./versions";
