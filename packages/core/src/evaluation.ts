@@ -4,8 +4,12 @@
  * Point metrics per (head, model hash) cell and pooled cells, the §8 unresolvable bounds, the delisted-as-alive
  * sensitivity, and the pool-grouped percentile bootstrap (seed 20261203).
  */
+import type { MetricsSnapshot, MetricsSnapshotCell } from "./api-types";
 import { compareUtf8 } from "./batch";
+import { windowEnd } from "./labels";
 import { brierScore } from "./metrics";
+import { HEADS_H, type HeadH } from "./records";
+import { LABEL_VERSION } from "./versions";
 
 export type ScoredRow = { id: string; p: number; y: 0 | 1 };
 
@@ -139,7 +143,8 @@ export function scoredRows(rows: readonly EvalRow[]): ScoredRow[] {
   return rows.filter((r) => r.status !== "unresolvable").map((r) => ({ id: r.id, p: r.p, y: yOf(r) }));
 }
 
-const isSufficient = (n: number, pools: number, deaths: number): boolean =>
+/** Protocol P1 §7 minimum sample on resolved rows (deaths and survivals counted from n). */
+export const meetsMinimumSample = (n: number, pools: number, deaths: number): boolean =>
   n >= MIN_SAMPLE.rows &&
   pools >= MIN_SAMPLE.pools &&
   deaths >= MIN_SAMPLE.deaths &&
@@ -163,7 +168,7 @@ function pairedDelta(rows: readonly EvalRow[], pick: (r: EvalRow) => number | nu
     model += (r.p - y) ** 2;
     base += (q - y) ** 2;
   }
-  const sufficient = isSufficient(n, pools.size, deaths);
+  const sufficient = meetsMinimumSample(n, pools.size, deaths);
   return n === 0
     ? { n, brier: Number.NaN, delta: Number.NaN, sufficient }
     : { n, brier: base / n, delta: (model - base) / n, sufficient };
@@ -208,7 +213,7 @@ export function cellMetrics(rows: readonly EvalRow[]): CellMetrics {
     brier_b: fin(b.brier),
     n_b: b.n,
     delta_brier_b: fin(b.delta),
-    sufficient_sample: isSufficient(resolved.length, pools, deaths),
+    sufficient_sample: meetsMinimumSample(resolved.length, pools, deaths),
     sufficient_sample_a: a.sufficient,
     sufficient_sample_b: b.sufficient,
     incomplete: rows.length > 0 && unres.length / rows.length > INCOMPLETE_FRAC,
@@ -301,4 +306,101 @@ export function groupedBootstrapCi(
       xs.length === 0 ? null : { lo: quantileSorted(xs, alpha), hi: quantileSorted(xs, 1 - alpha), valid: xs.length };
   }
   return out;
+}
+
+/**
+ * CI of the observed death rate of each reliability bin. The bins of `equalMassBins(scoredRows(rows))` are fixed;
+ * each replicate of `groupedBootstrapCi` (same groups, seed and paired draws) scores the mean outcome of the
+ * resampled rows that belong to the bin (NaN, dropped, when none do). One entry per bin, in bin order.
+ */
+export function reliabilityBinCis(
+  rows: readonly EvalRow[],
+  groupOf: (r: EvalRow) => string,
+  opts: { resamples?: number; seed?: number; level?: number } = {},
+): (Ci | null)[] {
+  const sorted = scoredRows(rows).sort((a, b) => a.p - b.p || compareUtf8(a.id, b.id));
+  const sizes = equalMassBins(sorted).map((b) => b.n);
+  const binOf = new Map<string, number>();
+  let at = 0;
+  sizes.forEach((size, b) => {
+    for (const r of sorted.slice(at, at + size)) binOf.set(r.id, b);
+    at += size;
+  });
+  const stats: Record<string, BootstrapStat> = {};
+  sizes.forEach((_, b) => {
+    stats[`bin${b}`] = (sample) => {
+      let n = 0;
+      let y = 0;
+      for (const r of sample) {
+        if (r.status === "unresolvable" || binOf.get(r.id) !== b) continue;
+        n++;
+        y += yOf(r);
+      }
+      return n === 0 ? Number.NaN : y / n;
+    };
+  });
+  const cis = groupedBootstrapCi(rows, groupOf, stats, opts);
+  return sizes.map((_, b) => cis[`bin${b}`] ?? null);
+}
+
+// ---------- metrics snapshot (the `metrics_snapshots.json` format: MetricsSnapshot in api-types.ts) ----------
+
+export const METRICS_SNAPSHOT_VERSION = 1;
+/** Pending records past e + 27 h count as overdue (ADR 003). */
+export const OVERDUE_AFTER_S = 27 * 3600;
+
+/** One committed record of a confirmed commit batch, with its outcome as an EvalRow (null while pending). */
+export type SnapshotRecord = { h: HeadH; model_hash: string; block_time: number; ev: EvalRow | null };
+export type SnapshotSkip = { h: number; model_hash: string; reason: string | null; n: number };
+
+/**
+ * Build a snapshot: per head, one cell per model hash (sorted) and one pooled cell. Hourly = point metrics;
+ * nightly (`bootstrap`) adds CIs grouped by pool and by UTC commit day, and per-bin reliability CIs by pool.
+ */
+export function buildMetricsSnapshot(
+  records: readonly SnapshotRecord[],
+  skips: readonly SnapshotSkip[],
+  now: number,
+  opts: { bootstrap: boolean; resamples?: number },
+): MetricsSnapshot {
+  const cells: MetricsSnapshotCell[] = [];
+  for (const h of HEADS_H) {
+    const head = records.filter((j) => j.h === h);
+    const models = [...new Set(head.map((j) => j.model_hash))].sort();
+    for (const model of [...models, null]) {
+      const part = model === null ? head : head.filter((j) => j.model_hash === model);
+      if (part.length === 0 && model !== null) continue;
+      const ev = part.flatMap((j) => (j.ev ? [j.ev] : []));
+      const times = part.map((j) => j.block_time);
+      const skipped: Record<string, number> = {};
+      for (const k of skips.filter((x) => x.h === h && (model === null || x.model_hash === model)))
+        skipped[k.reason ?? "unknown"] = (skipped[k.reason ?? "unknown"] ?? 0) + k.n;
+      const cell: MetricsSnapshotCell = {
+        h,
+        model_hash: model,
+        first_commit: times.length ? Math.min(...times) : null,
+        last_commit: times.length ? Math.max(...times) : null,
+        committed: part.length,
+        pending: part.length - ev.length,
+        overdue: part.filter((j) => j.ev === null && windowEnd(j.block_time, h) + OVERDUE_AFTER_S <= now).length,
+        skipped,
+        metrics: cellMetrics(ev),
+      };
+      if (opts.bootstrap) {
+        const o = opts.resamples === undefined ? {} : { resamples: opts.resamples };
+        cell.ci_pool = groupedBootstrapCi(ev, (r) => r.pool, undefined, o);
+        cell.ci_day = groupedBootstrapCi(ev, (r) => r.commitDay, undefined, o);
+        cell.ci_reliability_pool = reliabilityBinCis(ev, (r) => r.pool, o);
+      }
+      cells.push(cell);
+    }
+  }
+  return {
+    v: METRICS_SNAPSHOT_VERSION,
+    kind: opts.bootstrap ? "nightly" : "hourly",
+    computed_at: now,
+    label_version: LABEL_VERSION,
+    note: "Rug Actuary estimate. Interim and descriptive before the confirmatory analysis time (protocol P1 §7).",
+    cells,
+  };
 }

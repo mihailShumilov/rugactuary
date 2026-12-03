@@ -1,6 +1,8 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { MetricsSnapshot } from "./api-types";
 import {
+  buildMetricsSnapshot,
   cellMetrics,
   type EvalRow,
   equalMassBins,
@@ -8,10 +10,15 @@ import {
   groupedBootstrapCi,
   logLoss,
   mulberry32,
+  OVERDUE_AFTER_S,
   quantileSorted,
+  reliabilityBinCis,
   rocAuc,
   type ScoredRow,
+  type SnapshotRecord,
+  scoredRows,
 } from "./evaluation";
+import { windowEnd } from "./labels";
 import { brierScore } from "./metrics";
 
 const row = (i: number, p: number, status: EvalRow["status"], over: Partial<EvalRow> = {}): EvalRow => ({
@@ -250,5 +257,71 @@ describe("bootstrap", () => {
 
   it("empty input gives null intervals", () => {
     expect(groupedBootstrapCi([], (r) => r.pool).brier).toBeNull();
+  });
+
+  it("reliability bin CIs: one per bin, deterministic, each bracketing the bin's observed rate", () => {
+    const rand = mulberry32(11);
+    const rows = Array.from({ length: 150 }, (_, i) => {
+      const p = Math.round(rand() * 1000) / 1000;
+      return row(i, p, rand() < p ? "dead" : "alive", { pool: `p${i % 60}` });
+    });
+    rows.push(row(999, 0.5, "unresolvable", { pool: "p1" }));
+    const bins = equalMassBins(scoredRows(rows));
+    const cis = reliabilityBinCis(rows, (r) => r.pool, { resamples: 300 });
+    expect(cis).toHaveLength(bins.length);
+    expect(reliabilityBinCis([...rows].reverse(), (r) => r.pool, { resamples: 300 })).toEqual(cis);
+    cis.forEach((ci, b) => {
+      expect(ci).not.toBeNull();
+      expect(ci?.lo).toBeLessThanOrEqual((bins[b]?.mean_y as number) + 1e-12);
+      expect(ci?.hi).toBeGreaterThanOrEqual((bins[b]?.mean_y as number) - 1e-12);
+    });
+    expect(reliabilityBinCis([], (r) => r.pool)).toEqual([]);
+  });
+});
+
+describe("buildMetricsSnapshot", () => {
+  const M1 = "a".repeat(64);
+  const M2 = "b".repeat(64);
+  const S = 1796292900;
+  const recs: SnapshotRecord[] = [
+    ...Array.from({ length: 30 }, (_, i) => ({
+      h: 24 as const,
+      model_hash: i < 20 ? M1 : M2,
+      block_time: S + i,
+      ev: row(i, 0.3, i % 3 === 0 ? "dead" : "alive", { pA: 0.25 }),
+    })),
+    { h: 72, model_hash: M1, block_time: S, ev: null },
+  ];
+
+  it("hourly: per-hash and pooled cells, valid against the shared schema, overdue from e + 27 h", () => {
+    const snap = buildMetricsSnapshot(recs, [{ h: 24, model_hash: M1, reason: "commit_late", n: 2 }], S + 100, {
+      bootstrap: false,
+    });
+    expect(MetricsSnapshot.parse(JSON.parse(JSON.stringify(snap)))).toEqual(snap);
+    expect(snap.kind).toBe("hourly");
+    const cells24 = snap.cells.filter((c) => c.h === 24);
+    expect(cells24.map((c) => [c.model_hash, c.committed])).toEqual([
+      [M1, 20],
+      [M2, 10],
+      [null, 30],
+    ]);
+    expect(cells24[0]?.skipped).toEqual({ commit_late: 2 });
+    expect(cells24[2]?.metrics.n).toBe(30);
+    expect(cells24[0]?.ci_pool).toBeUndefined();
+    const pooled168 = snap.cells.find((c) => c.h === 168);
+    expect(pooled168).toMatchObject({ model_hash: null, committed: 0 });
+    expect(snap.cells.find((c) => c.h === 72 && c.model_hash === null)).toMatchObject({ pending: 1, overdue: 0 });
+    const late = buildMetricsSnapshot(recs, [], windowEnd(S, 72) + OVERDUE_AFTER_S, { bootstrap: false });
+    expect(late.cells.find((c) => c.h === 72 && c.model_hash === null)?.overdue).toBe(1);
+  });
+
+  it("nightly adds pool / day CIs and per-bin reliability CIs", () => {
+    const snap = buildMetricsSnapshot(recs, [], S + 100, { bootstrap: true, resamples: 50 });
+    expect(MetricsSnapshot.parse(JSON.parse(JSON.stringify(snap)))).toEqual(snap);
+    const c = snap.cells.find((x) => x.h === 24 && x.model_hash === null);
+    expect(snap.kind).toBe("nightly");
+    expect(c?.ci_pool?.brier).not.toBeNull();
+    expect(c?.ci_day?.brier).not.toBeNull();
+    expect(c?.ci_reliability_pool).toHaveLength(c?.metrics.reliability.length ?? -1);
   });
 });

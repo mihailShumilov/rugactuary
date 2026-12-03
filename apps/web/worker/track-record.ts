@@ -1,7 +1,9 @@
 /**
  * Assembles GET /api/track-record (protocol P1 §7–§8) from aggregate rows and the latest metrics snapshot.
- * Pure. Counts are always live from D1; metrics come from the snapshot and are published only for cells
- * that meet the protocol minimum sample (otherwise n and events are shown with "insufficient sample").
+ * Pure. Counts are always live from D1; metrics come from the resolver's snapshot (core `MetricsSnapshot`) and are
+ * published only when both the live counts and the snapshot cell meet the protocol minimum sample. Below it, only
+ * n and events are shown with "insufficient sample": no Brier, no bounds, no baseline.
+ * Derived here from D1, not from the snapshot: scope-unknown / out-of-scope counts (decision_points; ADR 003 gap).
  */
 import {
   type BatchSummary,
@@ -11,12 +13,13 @@ import {
   HEAD_LABEL,
   HEADS_H,
   type HeadH,
-  isIncomplete,
-  type MetricsCell,
+  INCOMPLETE_FRAC,
   type MetricsSnapshot,
+  type MetricsSnapshotCell,
   type Mode,
+  meetsMinimumSample,
+  type PublishedMetrics,
   SEVEN_DAY_CAVEAT,
-  sampleState,
   type TrackRecord,
   type TrackRecordCell,
   type ValidationEntry,
@@ -31,8 +34,6 @@ export const PREDICTION_SKIP_REASONS = new Set([
   "invalid_t0",
   "commit_error",
 ]);
-/** Protocol P1 §6: fewer than 100 validation pools → "not yet evaluable". */
-const MIN_VALIDATION_POOLS = 100;
 
 export type TrackRecordInputs = {
   mode: Mode;
@@ -56,15 +57,67 @@ function reasonCounts(rows: readonly { reason: string; n: number }[]) {
   return [...m].map(([reason, n]) => ({ reason, n })).sort((a, b) => b.n - a.n || compareUtf8(a.reason, b.reason));
 }
 
-function snapshotPublishable(c: MetricsCell): boolean {
-  return sampleState({ rows: c.n, pools: c.pools, deaths: c.deaths, survivals: c.survivals }) === "ok";
+type SampleState = TrackRecordCell["sample"];
+
+function sampleState(resolved: number, pools: number, deaths: number): SampleState {
+  if (resolved === 0) return "no_data";
+  return meetsMinimumSample(resolved, pools, deaths) ? "ok" : "insufficient_sample";
+}
+
+const est = (value: number, ci: { lo: number; hi: number } | null | undefined) => ({
+  value,
+  lo: ci?.lo ?? null,
+  hi: ci?.hi ?? null,
+});
+
+/** Snapshot cell to published metrics; null unless the cell itself meets the minimum sample with finite metrics. */
+export function publishMetrics(cell: MetricsSnapshotCell): PublishedMetrics | null {
+  const m = cell.metrics;
+  if (!m.sufficient_sample) return null;
+  if (
+    m.brier === null ||
+    m.log_loss === null ||
+    m.ece === null ||
+    m.brier_unresolvable_as_dead === null ||
+    m.brier_unresolvable_as_alive === null
+  )
+    return null;
+  const ci = cell.ci_pool ?? {};
+  const binCis = cell.ci_reliability_pool ?? [];
+  return {
+    n: m.n,
+    pools: m.pools,
+    deaths: m.deaths,
+    survivals: m.survivals,
+    unresolvable: m.unresolvable,
+    brier: est(m.brier, ci.brier),
+    log_loss: est(m.log_loss, ci.log_loss),
+    auc: m.auc === null ? null : est(m.auc, ci.auc),
+    ece: est(m.ece, ci.ece),
+    reliability: m.reliability.map((b, i) => ({
+      n: b.n,
+      mean_p: b.mean_p,
+      mean_y: b.mean_y,
+      lo: binCis[i]?.lo ?? null,
+      hi: binCis[i]?.hi ?? null,
+    })),
+    brier_bounds: {
+      unresolvable_dead: m.brier_unresolvable_as_dead,
+      unresolvable_alive: m.brier_unresolvable_as_alive,
+    },
+    brier_delisted_as_alive: m.brier_delisted_as_alive,
+    baseline_a:
+      m.sufficient_sample_a && m.brier_a !== null && m.delta_brier_a !== null
+        ? { n: m.n_a, brier: m.brier_a, delta_brier: est(m.delta_brier_a, ci.delta_brier_a) }
+        : null,
+  };
 }
 
 function buildCell(
   h: HeadH,
   modelHash: string | null,
   inputs: TrackRecordInputs,
-  snapshotCell: MetricsCell | undefined,
+  snapshotCell: MetricsSnapshotCell | undefined,
 ): TrackRecordCell {
   const match = (r: { h: number; model_hash: string }) =>
     r.h === h && (modelHash === null || r.model_hash === modelHash);
@@ -83,7 +136,8 @@ function buildCell(
   const unresolvable = sum(outs.filter((r) => r.status === "unresolvable"));
   const delisted = sum(outs.filter((r) => r.status === "dead" && r.death_reason === "delisted"));
   const pools = inputs.resolvedPools.find((r) => r.h === h && r.model_hash === modelHash)?.pools ?? 0;
-  const sample = sampleState({ rows: dead + alive, pools, deaths: dead, survivals: alive });
+  const sample = sampleState(dead + alive, pools, dead);
+  const all = dead + alive + unresolvable;
   return {
     h,
     model_hash: modelHash,
@@ -100,31 +154,25 @@ function buildCell(
       unresolvable,
       delisted,
       pools,
+      overdue: snapshotCell?.overdue ?? null,
     },
     sample,
-    incomplete: isIncomplete({ resolved: dead + alive, unresolvable }),
-    metrics: sample === "ok" && snapshotCell && snapshotPublishable(snapshotCell) ? snapshotCell : null,
+    incomplete: all > 0 && unresolvable / all > INCOMPLETE_FRAC,
+    metrics: sample === "ok" && snapshotCell ? publishMetrics(snapshotCell) : null,
   };
 }
 
-function validationFor(h: HeadH, snapshot: MetricsSnapshot | null): ValidationEntry[] {
-  const entries = snapshot?.validation.filter((v) => v.h === h) ?? [];
-  if (entries.length === 0) {
-    return [
-      {
-        h,
-        model_hash: null,
-        status: "not_yet_evaluable",
-        pools: 0,
-        n: 0,
-        brier: null,
-        note: "No validation fold has been scored yet (protocol P1 §6).",
-      },
-    ];
-  }
-  return entries.map((v) =>
-    v.status === "reported" && v.pools < MIN_VALIDATION_POOLS ? { ...v, status: "not_yet_evaluable", brier: null } : v,
-  );
+/** No validation fold is scored by the resolver yet: every head is "not yet evaluable" (protocol P1 §6). */
+function validationFor(h: HeadH): ValidationEntry {
+  return {
+    h,
+    model_hash: null,
+    status: "not_yet_evaluable",
+    pools: 0,
+    n: 0,
+    brier: null,
+    note: "No validation fold has been scored yet (protocol P1 §6).",
+  };
 }
 
 export function assembleTrackRecord(inputs: TrackRecordInputs): TrackRecord {
@@ -166,10 +214,11 @@ export function assembleTrackRecord(inputs: TrackRecordInputs): TrackRecord {
     latest_commit: inputs.latestCommit,
     totals: inputs.totals,
     snapshot_at: snap?.computed_at ?? null,
-    analysis: snap?.analysis ?? "interim",
+    snapshot_kind: snap?.kind ?? null,
+    analysis: snap !== null && snap.computed_at >= CONFIRMATORY_ANALYSIS_AT ? "confirmatory" : "interim",
     confirmatory: { analysis_at: CONFIRMATORY_ANALYSIS_AT, head: CONFIRMATORY_HEAD },
     heads,
-    validation: HEADS_H.flatMap((h) => validationFor(h, snap)),
+    validation: HEADS_H.map(validationFor),
     scope_unknown: reasonCounts(scopeUnknown),
     out_of_scope: reasonCounts(outOfScope.map((r) => ({ reason: r.reason.slice("scope:".length), n: r.n }))),
     verify: inputs.verify,

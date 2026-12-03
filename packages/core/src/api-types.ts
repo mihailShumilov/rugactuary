@@ -4,6 +4,7 @@
  * Pure: schemas and constants only.
  */
 import { z } from "zod";
+import type { CellMetrics } from "./evaluation";
 import { BatchId, PredictionRecord } from "./records";
 
 const Hex64 = z.string().regex(/^[0-9a-f]{64}$/);
@@ -102,42 +103,85 @@ export const PoolPrediction = z.strictObject({
 export const PredictionsResponse = z.strictObject({ pool: SolanaAddress, predictions: z.array(PoolPrediction) });
 export type PredictionsResponse = z.infer<typeof PredictionsResponse>;
 
-// ---------- metrics snapshot (stored in D1 metrics_snapshots.json) ----------
+// ---------- metrics snapshot (stored in D1 metrics_snapshots.json; written by the resolver, ADR 003) ----------
 
 const Finite = z.number().finite();
-/** Point estimate with a 95% percentile pool-bootstrap interval (null when not computable). */
-export const Estimate = z.strictObject({ value: Finite, lo: Finite.nullable(), hi: Finite.nullable() });
-export type Estimate = z.infer<typeof Estimate>;
+const MaybeFinite = Finite.nullable();
 
-export const ReliabilityBinSchema = z.strictObject({
+/** Percentile bootstrap interval with the number of valid (non-NaN) replicates (evaluation.ts). */
+export const CiSchema = z.strictObject({ lo: Finite, hi: Finite, valid: Count });
+
+const EvalReliabilityBin = z.strictObject({ n: Count, mean_p: Finite, mean_y: Finite, p_min: Finite, p_max: Finite });
+
+/** `cellMetrics()` output (evaluation.ts); the annotation keeps schema and type in lockstep. */
+export const CellMetricsSchema: z.ZodType<CellMetrics> = z.strictObject({
   n: Count,
-  mean_p: Finite,
-  mean_y: Finite,
-  lo: Finite.nullable(),
-  hi: Finite.nullable(),
+  resolved: Count,
+  deaths: Count,
+  survivals: Count,
+  pools: Count,
+  unresolvable: Count,
+  unresolvable_ohlcv: Count,
+  unresolvable_reserve: Count,
+  delisted: Count,
+  death_reasons: z.strictObject({ price: Count, reserve: Count, delisted: Count, inactive: Count }),
+  brier: MaybeFinite,
+  log_loss: MaybeFinite,
+  auc: MaybeFinite,
+  ece: MaybeFinite,
+  reliability: z.array(EvalReliabilityBin),
+  brier_unresolvable_as_dead: MaybeFinite,
+  brier_unresolvable_as_alive: MaybeFinite,
+  brier_delisted_as_alive: MaybeFinite,
+  brier_a: MaybeFinite,
+  n_a: Count,
+  delta_brier_a: MaybeFinite,
+  brier_b: MaybeFinite,
+  n_b: Count,
+  delta_brier_b: MaybeFinite,
+  sufficient_sample: z.boolean(),
+  sufficient_sample_a: z.boolean(),
+  sufficient_sample_b: z.boolean(),
+  incomplete: z.boolean(),
 });
 
-export const MetricsCell = z.strictObject({
+const CiMap = z.record(z.string(), CiSchema.nullable());
+
+export const MetricsSnapshotCell = z.strictObject({
   h: Head,
   /** null = pooled over every model hash of the head. */
   model_hash: Hex64.nullable(),
-  /** Resolved (dead|alive) rows the metrics were computed on. */
-  n: Count,
-  pools: Count,
-  deaths: Count,
-  survivals: Count,
-  unresolvable: Count,
-  brier: Estimate,
-  log_loss: Finite,
-  auc: Estimate.nullable(),
-  ece: Estimate,
-  reliability: z.array(ReliabilityBinSchema),
-  /** Brier with every `unresolvable` row set to y = 1 / y = 0 (protocol P1 §8). */
-  brier_bounds: z.strictObject({ unresolvable_dead: Finite, unresolvable_alive: Finite }),
-  /** Baseline A scored with the committed `p_a` on the same rows; delta = Brier(model) − Brier(A), paired CI. */
-  baseline_a: z.strictObject({ n: Count, brier: Estimate, delta_brier: Estimate }).nullable(),
+  first_commit: UnixSeconds.nullable(),
+  last_commit: UnixSeconds.nullable(),
+  committed: Count,
+  /** Committed records whose outcome is not final yet. */
+  pending: Count,
+  /** Pending records past e + 27 h (stuck or invalid rows stay visible, protocol §2). */
+  overdue: Count,
+  skipped: z.record(z.string(), Count),
+  metrics: CellMetricsSchema,
+  /** Nightly only: bootstrap CIs grouped by pool (primary) and by UTC commit day (sensitivity). */
+  ci_pool: CiMap.optional(),
+  ci_day: CiMap.optional(),
+  /** Nightly only: per reliability bin, CI of the observed rate (pool bootstrap, bin membership fixed). */
+  ci_reliability_pool: z.array(CiSchema.nullable()).optional(),
 });
-export type MetricsCell = z.infer<typeof MetricsCell>;
+export type MetricsSnapshotCell = z.infer<typeof MetricsSnapshotCell>;
+
+/** The single `metrics_snapshots.json` format: written by the resolver, read by GET /api/track-record. */
+export const MetricsSnapshot = z.strictObject({
+  v: z.literal(1),
+  kind: z.enum(["hourly", "nightly"]),
+  computed_at: UnixSeconds,
+  label_version: z.string(),
+  note: z.string(),
+  cells: z.array(MetricsSnapshotCell),
+});
+export type MetricsSnapshot = z.infer<typeof MetricsSnapshot>;
+
+/** Point estimate with its 95% pool-bootstrap interval (null bounds when no nightly CI exists). */
+export const Estimate = z.strictObject({ value: Finite, lo: MaybeFinite, hi: MaybeFinite });
+export type Estimate = z.infer<typeof Estimate>;
 
 export const ValidationEntry = z.strictObject({
   h: Head,
@@ -150,17 +194,26 @@ export const ValidationEntry = z.strictObject({
 });
 export type ValidationEntry = z.infer<typeof ValidationEntry>;
 
-export const MetricsSnapshot = z.strictObject({
-  v: z.literal(1),
-  protocol: z.literal("P1"),
-  computed_at: UnixSeconds,
-  /** Everything before CONFIRMATORY_ANALYSIS_AT is interim and descriptive. */
-  analysis: z.enum(["interim", "confirmatory"]),
-  bootstrap: z.strictObject({ resamples: Count, seed: z.number().int(), unit: z.literal("pool") }),
-  cells: z.array(MetricsCell),
-  validation: z.array(ValidationEntry),
+/** Metrics of a track-record cell as published by the API (only when the protocol §7 minimum sample is met). */
+export const PublishedMetrics = z.strictObject({
+  n: Count,
+  pools: Count,
+  deaths: Count,
+  survivals: Count,
+  unresolvable: Count,
+  brier: Estimate,
+  log_loss: Estimate,
+  auc: Estimate.nullable(),
+  ece: Estimate,
+  reliability: z.array(z.strictObject({ n: Count, mean_p: Finite, mean_y: Finite, lo: MaybeFinite, hi: MaybeFinite })),
+  /** Brier with every `unresolvable` row set to y = 1 / y = 0 (protocol P1 §8). */
+  brier_bounds: z.strictObject({ unresolvable_dead: Finite, unresolvable_alive: Finite }),
+  /** Sensitivity: `delisted` counted as alive (protocol §3). */
+  brier_delisted_as_alive: MaybeFinite,
+  /** Committed p_a on the paired rows; only when those rows meet the minimum sample (protocol §7). */
+  baseline_a: z.strictObject({ n: Count, brier: Finite, delta_brier: Estimate }).nullable(),
 });
-export type MetricsSnapshot = z.infer<typeof MetricsSnapshot>;
+export type PublishedMetrics = z.infer<typeof PublishedMetrics>;
 
 // ---------- /api/track-record ----------
 
@@ -186,11 +239,13 @@ export const TrackRecordCell = z.strictObject({
     delisted: Count,
     /** Distinct pools among resolved rows. */
     pools: Count,
+    /** From the snapshot: pending records past e + 27 h (null without a snapshot). */
+    overdue: Count.nullable(),
   }),
   sample: SampleStateSchema,
   incomplete: z.boolean(),
   /** Published only when the sample meets protocol P1 §7 minimums; otherwise null. */
-  metrics: MetricsCell.nullable(),
+  metrics: PublishedMetrics.nullable(),
 });
 export type TrackRecordCell = z.infer<typeof TrackRecordCell>;
 
@@ -218,6 +273,8 @@ export const TrackRecord = z.strictObject({
     resolved_records: Count,
   }),
   snapshot_at: UnixSeconds.nullable(),
+  /** Nightly snapshots carry bootstrap CIs; an hourly one (used only before the first nightly) does not. */
+  snapshot_kind: z.enum(["hourly", "nightly"]).nullable(),
   analysis: z.enum(["interim", "confirmatory"]),
   confirmatory: z.strictObject({ analysis_at: UnixSeconds, head: z.literal(CONFIRMATORY_HEAD) }),
   heads: z.array(TrackRecordHead),

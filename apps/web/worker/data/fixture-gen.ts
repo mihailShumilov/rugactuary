@@ -4,43 +4,31 @@
  *
  * The world: two frozen baseline-A (`rates`) models (M0, then M0.1 from 6 Dec 16:00 UTC), commit batches every
  * 2 h, outcomes for every head whose window has closed by `now`, resolve batches per (head, UTC day), and the
- * metrics snapshot computed with core's protocol P1 §7 functions. Every number is synthetic.
+ * metrics snapshot built by core's `buildMetricsSnapshot` (the resolver's own builder). Every number is synthetic.
  */
 import {
-  BOOTSTRAP_RESAMPLES,
-  BOOTSTRAP_SEED,
-  brierScore,
   buildBatch,
+  buildMetricsSnapshot,
   buildOutcomeRecord,
   buildPredictionRecords,
-  canonicalize,
   commitBatchesHash,
   computeModelHash,
-  type Estimate,
-  expectedCalibrationError,
   FEATURE_VERSION,
   HEADS_H,
   type HeadH,
   type HeadInput,
   LABEL_VERSION,
-  logLoss,
-  type MetricsCell,
-  type MetricsSnapshot,
   MODEL_FORMAT,
   Model,
   mulberry32,
   type OutcomeRecord,
   type PredictionRecord,
-  poolBootstrap,
   predictHead,
-  reliabilityBins,
   resolveBatchBrier,
-  rocAuc,
   roundDp,
   roundSig,
-  type ScoredRow,
+  type SnapshotRecord,
   sha256Hex,
-  type ValidationEntry,
 } from "@rug-actuary/core";
 import { commitMemo, modelMemo, protocolMemo, resolveMemo } from "@rug-actuary/solana";
 import type { FixturePack } from "./fixture-pack";
@@ -124,59 +112,6 @@ async function buildModel(name: string, scale: number, prev: string | null): Pro
 }
 
 type Point = { pool: string; record: PredictionRecord; pTrue: number };
-
-function estimate(value: number, ci: { lo: number; hi: number } | null): Estimate {
-  const r = (x: number) => (Number.isFinite(x) ? roundDp(x) : null);
-  return { value: roundDp(value), lo: ci ? r(ci.lo) : null, hi: ci ? r(ci.hi) : null };
-}
-
-type CellRow = ScoredRow & { pA: number | null; unresolvable: boolean };
-
-function metricsCell(h: HeadH, modelHash: string | null, all: readonly CellRow[]): MetricsCell | null {
-  const rows = all.filter((r) => !r.unresolvable);
-  if (rows.length === 0) return null;
-  const boot = { resamples: BOOTSTRAP_RESAMPLES, seed: BOOTSTRAP_SEED };
-  const auc = rocAuc(rows);
-  const unres = all.filter((r) => r.unresolvable);
-  const withA = rows.filter((r): r is CellRow & { pA: number } => r.pA !== null);
-  const brierA = (rs: readonly (CellRow & { pA: number })[]) => brierScore(rs.map((r) => ({ p: r.pA, y: r.y })));
-  const delta = (rs: readonly (CellRow & { pA: number })[]) => brierScore(rs) - brierA(rs);
-  return {
-    h,
-    model_hash: modelHash,
-    n: rows.length,
-    pools: new Set(rows.map((r) => r.pool)).size,
-    deaths: rows.filter((r) => r.y === 1).length,
-    survivals: rows.filter((r) => r.y === 0).length,
-    unresolvable: unres.length,
-    brier: estimate(brierScore(rows), poolBootstrap(rows, brierScore, boot)),
-    log_loss: roundDp(logLoss(rows)),
-    auc: Number.isFinite(auc) ? estimate(auc, poolBootstrap(rows, rocAuc, boot)) : null,
-    ece: estimate(
-      expectedCalibrationError(rows),
-      poolBootstrap(rows, (rs) => expectedCalibrationError(rs), boot),
-    ),
-    reliability: reliabilityBins(rows, boot).map((b) => ({
-      n: b.n,
-      mean_p: roundDp(b.mean_p),
-      mean_y: roundDp(b.mean_y),
-      lo: Number.isFinite(b.lo) ? roundDp(b.lo) : null,
-      hi: Number.isFinite(b.hi) ? roundDp(b.hi) : null,
-    })),
-    brier_bounds: {
-      unresolvable_dead: roundDp(brierScore([...rows, ...unres.map((r) => ({ ...r, y: 1 as const }))])),
-      unresolvable_alive: roundDp(brierScore([...rows, ...unres.map((r) => ({ ...r, y: 0 as const }))])),
-    },
-    baseline_a:
-      withA.length === 0
-        ? null
-        : {
-            n: withA.length,
-            brier: estimate(brierA(withA), poolBootstrap(withA, brierA, boot)),
-            delta_brier: estimate(delta(withA), poolBootstrap(withA, delta, boot)),
-          },
-  };
-}
 
 export async function buildWebFixtures(): Promise<FixturePack> {
   const rand = mulberry32(20261208);
@@ -364,49 +299,38 @@ export async function buildWebFixtures(): Promise<FixturePack> {
     files[manifestKey(batchId)] = manifestJson(row, committer);
   }
 
-  // ---------- metrics snapshot (protocol P1 §7–§8) ----------
-  const cells: MetricsCell[] = [];
-  for (const h of HEADS_H) {
-    const rows: (CellRow & { model: string })[] = resolved
-      .filter((x) => x.outcome.h === h)
-      .map((x) => ({
-        id: x.outcome.prediction_id,
-        pool: x.point.pool,
-        p: x.point.record.p_death,
-        pA: x.point.record.p_a,
-        y: x.outcome.status === "dead" ? 1 : 0,
-        unresolvable: x.outcome.status === "unresolvable",
-        model: x.point.record.model,
-      }));
-    for (const hash of [m0Hash, m01Hash]) {
-      const c = metricsCell(
-        h,
-        hash,
-        rows.filter((r) => r.model === hash),
-      );
-      if (c) cells.push(c);
-    }
-    const pooled = metricsCell(h, null, rows);
-    if (pooled) cells.push(pooled);
+  // ---------- metrics snapshot: the resolver's nightly builder over the same records (protocol P1 §7–§8) ----------
+  const outcomeOf = new Map(resolved.map((x) => [x.outcome.prediction_id, x.outcome]));
+  const records: SnapshotRecord[] = points.map((pt) => {
+    const r = pt.record;
+    const o = outcomeOf.get(`${r.batch}:${r.pool}:${r.h}`);
+    return {
+      h: r.h,
+      model_hash: r.model,
+      block_time: pt.blockTime,
+      ev: o
+        ? {
+            id: o.prediction_id,
+            pool: pt.pool,
+            commitDay: new Date(pt.blockTime * 1000).toISOString().slice(0, 10),
+            p: r.p_death,
+            pA: r.p_a,
+            pB: r.p_b,
+            status: o.status,
+            reason: o.reason,
+            deathReason: o.death_reason,
+          }
+        : null,
+    };
+  });
+  const skipCounts = new Map<string, { h: number; model_hash: string; reason: string; n: number }>();
+  for (const k of skipped) {
+    const key = `${k.record.h}:${k.record.model}:${k.skip_reason}`;
+    const c = skipCounts.get(key) ?? { h: k.record.h, model_hash: k.record.model, reason: k.skip_reason, n: 0 };
+    c.n++;
+    skipCounts.set(key, c);
   }
-  const validation: ValidationEntry[] = HEADS_H.map((h) => ({
-    h,
-    model_hash: null,
-    status: "not_yet_evaluable",
-    pools: 0,
-    n: 0,
-    brier: null,
-    note: "No trained model has a validation fold yet (protocol P1 §6).",
-  }));
-  const snapshot: MetricsSnapshot = {
-    v: 1,
-    protocol: "P1",
-    computed_at: NOW - 1800,
-    analysis: "interim",
-    bootstrap: { resamples: BOOTSTRAP_RESAMPLES, seed: BOOTSTRAP_SEED, unit: "pool" },
-    cells,
-    validation,
-  };
+  const snapshot = buildMetricsSnapshot(records, [...skipCounts.values()], NOW - 1800, { bootstrap: true });
 
   batches.sort((a, b) => a.created_at - b.created_at || (a.batch_id < b.batch_id ? -1 : 1));
   const lateDecisionPoints = skipped.length / HEADS_H.length;
@@ -433,7 +357,7 @@ export async function buildWebFixtures(): Promise<FixturePack> {
       { status: "pending", n: 14 },
       { status: "queued", n: 2 },
     ],
-    metrics_snapshots: [{ computed_at: snapshot.computed_at, json: canonicalize(snapshot) }],
+    metrics_snapshots: [{ computed_at: snapshot.computed_at, json: JSON.stringify(snapshot) }],
   };
 }
 

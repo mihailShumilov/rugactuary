@@ -136,7 +136,13 @@ function TrackRecordBody({ data }: { data: TrackRecord }) {
         ) : (
           <>Confirmatory analysis as pre-registered in protocol P1 §7.</>
         )}
-        {data.snapshot_at !== null && <> Metrics computed {fmtUtc(data.snapshot_at)}; counts are live.</>}
+        {data.snapshot_at !== null && (
+          <>
+            {" "}
+            Metrics computed {fmtUtc(data.snapshot_at)}
+            {data.snapshot_kind === "hourly" ? " (hourly, without intervals)" : ""}; counts are live.
+          </>
+        )}
       </p>
 
       {data.heads.map((head) => (
@@ -259,17 +265,21 @@ function HeadSection({ head }: { head: TrackRecordHead }) {
                 <Metric label="Brier score (lower is better)" value={fmtEstimate(m.brier)} />
                 <Metric label="ECE, 10 equal-mass bins" value={fmtEstimate(m.ece)} />
                 <Metric label="ROC-AUC" value={fmtEstimate(m.auc)} />
-                <Metric label="Log loss" value={fmtScore(m.log_loss)} />
+                <Metric label="Log loss" value={fmtEstimate(m.log_loss)} />
                 <Metric
                   label="Brier if unresolvable rows died / survived"
                   value={`${fmtScore(m.brier_bounds.unresolvable_dead)} / ${fmtScore(m.brier_bounds.unresolvable_alive)} (${fmtInt(m.unresolvable)} unresolvable)`}
                 />
                 <Metric
+                  label="Brier with delisted counted as alive"
+                  value={m.brier_delisted_as_alive === null ? "—" : fmtScore(m.brier_delisted_as_alive)}
+                />
+                <Metric
                   label="Baseline A (committed p_a), same rows"
                   value={
                     m.baseline_a
-                      ? `Brier ${fmtScore(m.baseline_a.brier.value)}; difference ${fmtEstimate(m.baseline_a.delta_brier, fmtDelta)}`
-                      : "No baseline A probability committed"
+                      ? `Brier ${fmtScore(m.baseline_a.brier)}; difference ${fmtEstimate(m.baseline_a.delta_brier, fmtDelta)}`
+                      : "Not published: paired rows below the protocol minimum sample"
                   }
                 />
               </dl>
@@ -314,7 +324,7 @@ function Metric({ label, value }: { label: string; value: string }) {
 function ModelTable({ head }: { head: TrackRecordHead }) {
   return (
     <div className="relative mt-4 overflow-x-auto rounded-lg border">
-      <table className="w-full min-w-[880px] text-left text-sm">
+      <table className="w-full min-w-[940px] text-left text-sm">
         <caption className="sr-only">P({head.label}) by model hash</caption>
         <thead className="bg-surface-2 text-xs text-muted">
           <tr>
@@ -332,6 +342,9 @@ function ModelTable({ head }: { head: TrackRecordHead }) {
             </th>
             <th scope="col" className="px-3 py-2 font-normal">
               Skipped
+            </th>
+            <th scope="col" className="px-3 py-2 text-right font-normal">
+              Overdue
             </th>
             <th scope="col" className="px-3 py-2 text-right font-normal">
               Resolved
@@ -372,6 +385,7 @@ function ModelTable({ head }: { head: TrackRecordHead }) {
               <td className="px-3 py-2">
                 {c.counts.skipped.length ? c.counts.skipped.map((s) => `${s.reason} ${s.n}`).join(", ") : "0"}
               </td>
+              <td className="px-3 py-2 text-right">{c.counts.overdue === null ? "—" : fmtInt(c.counts.overdue)}</td>
               <td className="px-3 py-2 text-right">
                 {fmtInt(c.counts.resolved)}
                 <span className="text-muted"> ({fmtInt(c.counts.dead)} dead)</span>

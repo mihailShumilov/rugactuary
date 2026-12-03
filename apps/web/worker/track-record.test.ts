@@ -1,27 +1,34 @@
-import type { MetricsCell, MetricsSnapshot } from "@rug-actuary/core";
+import { cellMetrics, type EvalRow, type MetricsSnapshot, type MetricsSnapshotCell } from "@rug-actuary/core";
 import { describe, expect, it } from "vitest";
 import type { OutcomeCountRow, PredictionCountRow } from "./data/source";
-import { assembleTrackRecord, type TrackRecordInputs } from "./track-record";
+import { assembleTrackRecord, publishMetrics, type TrackRecordInputs } from "./track-record";
 
 const H = "a".repeat(64);
-const est = { value: 0.2, lo: 0.18, hi: 0.22 };
 
-function cell(n: number, pools: number, deaths: number): MetricsCell {
+/** A snapshot cell computed by core's `cellMetrics` over n resolved rows spread over `pools` pools. */
+function cell(n: number, pools: number, deaths: number, extra: Partial<MetricsSnapshotCell> = {}): MetricsSnapshotCell {
+  const rows: EvalRow[] = Array.from({ length: n }, (_, i) => ({
+    id: `b:${i}`,
+    pool: `pool${i % pools}`,
+    commitDay: "2026-12-04",
+    p: ((i * 37) % 100) / 100,
+    pA: 0.3,
+    pB: null,
+    status: i < deaths ? "dead" : "alive",
+    reason: null,
+    deathReason: i < deaths ? "price" : null,
+  }));
   return {
     h: 72,
     model_hash: H,
-    n,
-    pools,
-    deaths,
-    survivals: n - deaths,
-    unresolvable: 0,
-    brier: est,
-    log_loss: 0.6,
-    auc: est,
-    ece: est,
-    reliability: [],
-    brier_bounds: { unresolvable_dead: 0.2, unresolvable_alive: 0.2 },
-    baseline_a: null,
+    first_commit: 100,
+    last_commit: 200,
+    committed: n,
+    pending: 0,
+    overdue: 0,
+    skipped: {},
+    metrics: cellMetrics(rows),
+    ...extra,
   };
 }
 
@@ -30,8 +37,7 @@ function inputs(o: {
   alive: number;
   unresolvable?: number;
   pools: number;
-  snapshotCell?: MetricsCell;
-  validationPools?: number;
+  snapshotCell?: MetricsSnapshotCell;
 }): TrackRecordInputs {
   const committed = o.dead + o.alive + (o.unresolvable ?? 0);
   const preds: PredictionCountRow[] = [
@@ -46,15 +52,11 @@ function inputs(o: {
   const snapshot: MetricsSnapshot | null = o.snapshotCell
     ? {
         v: 1,
-        protocol: "P1",
+        kind: "nightly",
         computed_at: 300,
-        analysis: "interim",
-        bootstrap: { resamples: 1000, seed: 20261203, unit: "pool" },
+        label_version: "L1",
+        note: "test",
         cells: [o.snapshotCell, { ...o.snapshotCell, model_hash: null }],
-        validation:
-          o.validationPools === undefined
-            ? []
-            : [{ h: 72, model_hash: H, status: "reported", pools: o.validationPools, n: 400, brier: est, note: null }],
       }
     : null;
   return {
@@ -85,7 +87,11 @@ describe("assembleTrackRecord", () => {
   it("publishes metrics only when both the live counts and the snapshot cell meet the minimum sample", () => {
     const ok = head72(inputs({ dead: 60, alive: 160, pools: 150, snapshotCell: cell(220, 150, 60) }));
     expect(ok?.pooled.sample).toBe("ok");
-    expect(ok?.by_model[0]?.metrics?.brier).toEqual(est);
+    const m = ok?.by_model[0]?.metrics;
+    expect(m?.brier.value).toBe(cell(220, 150, 60).metrics.brier);
+    expect(m?.brier.lo).toBeNull(); // no nightly CI in this cell
+    expect(m?.baseline_a?.n).toBe(220);
+    expect(ok?.by_model[0]?.counts.overdue).toBe(0);
 
     const smallSnap = head72(inputs({ dead: 60, alive: 160, pools: 150, snapshotCell: cell(150, 90, 40) }));
     expect(smallSnap?.by_model[0]?.metrics).toBeNull();
@@ -111,14 +117,33 @@ describe("assembleTrackRecord", () => {
     expect(tr.out_of_scope).toEqual([{ reason: "reserve_below_min", n: 4 }]);
   });
 
-  it("reports validation with < 100 pools as not yet evaluable, and defaults every head to it", () => {
-    const tr = assembleTrackRecord(
-      inputs({ dead: 60, alive: 160, pools: 150, snapshotCell: cell(220, 150, 60), validationPools: 40 }),
-    );
-    const v72 = tr.validation.find((v) => v.h === 72);
-    expect(v72?.status).toBe("not_yet_evaluable");
-    expect(v72?.brier).toBeNull();
-    expect(tr.validation.filter((v) => v.h !== 72).every((v) => v.status === "not_yet_evaluable")).toBe(true);
+  it("reports every head's out-of-sample validation as not yet evaluable", () => {
+    const tr = assembleTrackRecord(inputs({ dead: 60, alive: 160, pools: 150, snapshotCell: cell(220, 150, 60) }));
+    expect(tr.validation.map((v) => [v.h, v.status, v.brier])).toEqual([
+      [24, "not_yet_evaluable", null],
+      [72, "not_yet_evaluable", null],
+      [168, "not_yet_evaluable", null],
+    ]);
+    expect(tr.snapshot_kind).toBe("nightly");
+    expect(tr.analysis).toBe("interim");
+  });
+
+  it("publishMetrics: CIs from ci_pool and per-bin CIs; strict null below the minimum; baseline only when sufficient", () => {
+    const c = cell(220, 150, 60);
+    const bins = c.metrics.reliability.length;
+    const withCi = publishMetrics({
+      ...c,
+      ci_pool: { brier: { lo: 0.1, hi: 0.3, valid: 1000 }, delta_brier_a: null },
+      ci_reliability_pool: Array.from({ length: bins }, () => ({ lo: 0, hi: 1, valid: 1000 })),
+    });
+    expect(withCi?.brier).toEqual({ value: c.metrics.brier, lo: 0.1, hi: 0.3 });
+    expect(withCi?.baseline_a?.delta_brier.lo).toBeNull();
+    expect(withCi?.reliability).toHaveLength(bins);
+    expect(withCi?.reliability.every((b) => b.lo === 0 && b.hi === 1)).toBe(true);
+    expect(withCi?.brier_bounds.unresolvable_dead).toBe(c.metrics.brier_unresolvable_as_dead);
+    expect(publishMetrics(cell(150, 90, 40))).toBeNull();
+    const noA = cell(220, 150, 60);
+    expect(publishMetrics({ ...noA, metrics: { ...noA.metrics, sufficient_sample_a: false } })?.baseline_a).toBeNull();
   });
 
   it("labels heads as end states and puts the 7-day caveat on the 7-day head only", () => {

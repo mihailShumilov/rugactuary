@@ -1,26 +1,25 @@
 /**
  * Track-record metrics snapshot (protocol P1 §7–§8, BUILD_SPEC §7.7). Hourly: point metrics per (head, model hash)
  * and per head pooled over all hashes. Nightly: the same plus percentile bootstrap CIs (1,000 resamples, seed
- * 20261203), grouped by pool (primary) and by UTC commit day (sensitivity). The math lives in core
- * (`evaluation.ts`); this module only reads D1 and writes one `metrics_snapshots` row.
+ * 20261203), grouped by pool (primary) and by UTC commit day (sensitivity), and per-bin reliability CIs. The math and
+ * the snapshot builder live in core (`evaluation.ts`; schema `MetricsSnapshot` in `api-types.ts`, also read by the
+ * web API); this module only reads D1 and writes one validated `metrics_snapshots` row.
  *
  * All numbers are interim and descriptive until the confirmatory analysis time (protocol §7).
  */
 import {
-  type CellMetrics,
-  type Ci,
-  cellMetrics,
+  buildMetricsSnapshot,
   type EvalRow,
-  groupedBootstrapCi,
   HEADS_H,
-  LABEL_VERSION,
-  windowEnd,
+  type HeadH,
+  MetricsSnapshot,
+  type SnapshotRecord,
 } from "@rug-actuary/core";
 import { z } from "zod";
 import type { Log } from "../committer/ports";
 
-export const METRICS_SNAPSHOT_VERSION = 1;
-export const OVERDUE_AFTER_S = 27 * 3600;
+export type { MetricsSnapshot, MetricsSnapshotCell as MetricsCell } from "@rug-actuary/core";
+export { METRICS_SNAPSHOT_VERSION, OVERDUE_AFTER_S } from "@rug-actuary/core";
 
 const Row = z.object({
   id: z.string(),
@@ -41,35 +40,6 @@ const Skips = z.object({
   reason: z.string().nullable(),
   n: z.number().int(),
 });
-
-export type MetricsCell = {
-  h: number;
-  /** null = pooled over every model hash of the head. */
-  model_hash: string | null;
-  first_commit: number | null;
-  last_commit: number | null;
-  committed: number;
-  /** Committed records whose outcome is not final yet. */
-  pending: number;
-  /**
-   * Pending records past e + 27 h, when every input (third OHLCV attempt, re-check window) is due: a stuck or
-   * invalid row (logged as `resolver.row_failed`) shows here instead of disappearing (protocol §2: none removed).
-   */
-  overdue: number;
-  skipped: Record<string, number>;
-  metrics: CellMetrics;
-  ci_pool?: Record<string, Ci | null>;
-  ci_day?: Record<string, Ci | null>;
-};
-
-export type MetricsSnapshot = {
-  v: number;
-  kind: "hourly" | "nightly";
-  computed_at: number;
-  label_version: string;
-  note: string;
-  cells: MetricsCell[];
-};
 
 const day = (t: number) => new Date(t * 1000).toISOString().slice(0, 10);
 
@@ -99,13 +69,12 @@ export async function computeMetricsSnapshot(
     .all();
   const skips = z.array(Skips).parse(skipRes.results);
 
-  type Joined = { row: z.infer<typeof Row>; ev: EvalRow | null };
-  const joined: Joined[] = rows.map((r) => {
-    if (r.status === null) return { row: r, ev: null };
-    const b = Baselines.parse(JSON.parse(r.record_jcs));
-    return {
-      row: r,
-      ev: {
+  const records: SnapshotRecord[] = rows.flatMap((r) => {
+    if (!(HEADS_H as readonly number[]).includes(r.h)) return [];
+    let ev: EvalRow | null = null;
+    if (r.status !== null) {
+      const b = Baselines.parse(JSON.parse(r.record_jcs));
+      ev = {
         id: r.id,
         pool: r.pool,
         commitDay: day(r.block_time),
@@ -115,49 +84,11 @@ export async function computeMetricsSnapshot(
         status: r.status,
         reason: r.reason,
         deathReason: r.death_reason,
-      },
-    };
-  });
-
-  const cells: MetricsCell[] = [];
-  for (const h of HEADS_H) {
-    const head = joined.filter((j) => j.row.h === h);
-    const models = [...new Set(head.map((j) => j.row.model_hash))].sort();
-    for (const model of [...models, null]) {
-      const part = model === null ? head : head.filter((j) => j.row.model_hash === model);
-      if (part.length === 0 && model !== null) continue;
-      const ev = part.flatMap((j) => (j.ev ? [j.ev] : []));
-      const times = part.map((j) => j.row.block_time);
-      const skipped: Record<string, number> = {};
-      for (const k of skips.filter((x) => x.h === h && (model === null || x.model_hash === model)))
-        skipped[k.reason ?? "unknown"] = (skipped[k.reason ?? "unknown"] ?? 0) + k.n;
-      const cell: MetricsCell = {
-        h,
-        model_hash: model,
-        first_commit: times.length ? Math.min(...times) : null,
-        last_commit: times.length ? Math.max(...times) : null,
-        committed: part.length,
-        pending: part.length - ev.length,
-        overdue: part.filter((j) => j.ev === null && windowEnd(j.row.block_time, h) + OVERDUE_AFTER_S <= now).length,
-        skipped,
-        metrics: cellMetrics(ev),
       };
-      if (opts.bootstrap) {
-        const o = opts.resamples === undefined ? {} : { resamples: opts.resamples };
-        cell.ci_pool = groupedBootstrapCi(ev, (r) => r.pool, undefined, o);
-        cell.ci_day = groupedBootstrapCi(ev, (r) => r.commitDay, undefined, o);
-      }
-      cells.push(cell);
     }
-  }
-  return {
-    v: METRICS_SNAPSHOT_VERSION,
-    kind: opts.bootstrap ? "nightly" : "hourly",
-    computed_at: now,
-    label_version: LABEL_VERSION,
-    note: "Rug Actuary estimate. Interim and descriptive before the confirmatory analysis time (protocol P1 §7).",
-    cells,
-  };
+    return [{ h: r.h as HeadH, model_hash: r.model_hash, block_time: r.block_time, ev }];
+  });
+  return buildMetricsSnapshot(records, skips, now, opts);
 }
 
 /** Compute and store one snapshot (`metrics_snapshots.computed_at` = now; a same-second rerun replaces it). */
@@ -167,7 +98,8 @@ export async function writeMetricsSnapshot(
   log: Log,
   opts: { bootstrap: boolean; resamples?: number },
 ): Promise<MetricsSnapshot> {
-  const snap = await computeMetricsSnapshot(db, now, opts);
+  // Validated against the single shared schema (core api-types) before it is stored.
+  const snap = MetricsSnapshot.parse(await computeMetricsSnapshot(db, now, opts));
   await db
     .prepare("INSERT OR REPLACE INTO metrics_snapshots (computed_at, json) VALUES (?, ?)")
     .bind(now, JSON.stringify(snap))

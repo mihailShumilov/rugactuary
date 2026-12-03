@@ -40,7 +40,10 @@ pool absent at `end` waits for the re-check (or for the re-check window to close
   "incomplete" flag, skipped-record counts, and `overdue` (pending records past `e + 27 h`: stuck or invalid rows
   stay visible instead of disappearing). The
   nightly cron (`40 3 * * *`) adds percentile bootstrap CIs (1,000 resamples, seed 20261203) grouped by pool and by
-  UTC commit day. Math in `packages/core/src/evaluation.ts`.
+  UTC commit day, plus per-reliability-bin CIs of the observed rate (pool bootstrap, bin membership fixed). Math
+  and the snapshot builder (`buildMetricsSnapshot`) are in `packages/core/src/evaluation.ts`. The JSON format is
+  the single Zod schema `MetricsSnapshot` in `packages/core/src/api-types.ts`. The resolver validates against it
+  before writing, and `/api/track-record` reads it.
 
 ## Interpretations of the protocol text
 
@@ -78,7 +81,7 @@ pool absent at `end` waits for the re-check (or for the re-check window to close
 
 - The confirmatory test (§7, run once at 2026-12-15 00:00 UTC, pooled non-M0 72 h rows) is not automated; the
   snapshot has the per-hash cells it needs.
-- §8 counts of due/skipped decision points before the scope check are not in the snapshot yet (only skipped
-  prediction records).
+- §8 counts of due/skipped decision points before the scope check are not in the snapshot (only skipped
+  prediction records). `/api/track-record` derives them live from `decision_points`.
 - Credit estimate: about one OHLCV call per resolved record (up to three on failures). At ~650 in-scope jobs/day
   × 3 heads (ADR 002) that is ~2,000 calls/day, above the 10k resolver line of BUILD_SPEC §6.3 over 13 days.
