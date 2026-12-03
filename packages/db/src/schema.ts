@@ -173,7 +173,8 @@ export const resolverOhlcv = sqliteTable(
     predictionId: text("prediction_id").primaryKey(),
     poolAddress: text("pool_address").notNull(),
     e: integer("e").notNull(),
-    status: text("status", { enum: ["pending", "valid", "failed"] }).notNull(),
+    // invalid: permanent resolver failure (bad record / invariant); excluded from candidates, reported in metrics
+    status: text("status", { enum: ["pending", "valid", "failed", "invalid"] }).notNull(),
     attempts: integer("attempts").notNull().default(0),
     lastAttemptAt: integer("last_attempt_at"),
     lastError: text("last_error"),
