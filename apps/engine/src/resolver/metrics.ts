@@ -33,6 +33,7 @@ const Row = z.object({
   status: z.enum(["dead", "alive", "unresolvable"]).nullable(),
   reason: z.enum(["ohlcv", "reserve"]).nullable(),
   death_reason: z.enum(["price", "reserve", "delisted", "inactive"]).nullable(),
+  resolver_status: z.string().nullable(),
 });
 const Baselines = z.object({ p_a: z.number().nullable(), p_b: z.number().nullable() });
 const Skips = z.object({
@@ -56,6 +57,8 @@ export type MetricsCell = {
    * invalid row (logged as `resolver.row_failed`) shows here instead of disappearing (protocol §2: none removed).
    */
   overdue: number;
+  /** Pending records the resolver marked `invalid` (permanent failure, logged); never silently dropped. */
+  invalid: number;
   skipped: Record<string, number>;
   metrics: CellMetrics;
   ci_pool?: Record<string, Ci | null>;
@@ -83,10 +86,12 @@ export async function computeMetricsSnapshot(
     .prepare(
       `SELECT p.id AS id, p.pool_address AS pool, p.h AS h, p.model_hash AS model_hash, p.p_death AS p_death,
               p.record_jcs AS record_jcs, b.block_time AS block_time,
-              o.status AS status, o.reason AS reason, o.death_reason AS death_reason
+              o.status AS status, o.reason AS reason, o.death_reason AS death_reason,
+              r.status AS resolver_status
        FROM predictions p
        JOIN batches b ON b.batch_id = p.batch_id AND b.kind = 'commit' AND b.status = 'confirmed'
        LEFT JOIN outcomes o ON o.prediction_id = p.id
+       LEFT JOIN resolver_ohlcv r ON r.prediction_id = p.id
        WHERE p.status = 'committed' AND b.block_time IS NOT NULL`,
     )
     .all();
@@ -138,6 +143,7 @@ export async function computeMetricsSnapshot(
         last_commit: times.length ? Math.max(...times) : null,
         committed: part.length,
         pending: part.length - ev.length,
+        invalid: part.filter((j) => j.ev === null && j.row.resolver_status === "invalid").length,
         overdue: part.filter((j) => j.ev === null && windowEnd(j.row.block_time, h) + OVERDUE_AFTER_S <= now).length,
         skipped,
         metrics: cellMetrics(ev),

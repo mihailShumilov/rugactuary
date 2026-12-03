@@ -22,12 +22,12 @@ import {
 import type { CommitStatus, PreparedMemo, Signature } from "@rug-actuary/solana";
 import { beforeEach, describe, expect, it } from "vitest";
 import { makeClient } from "../src/collector/cg";
-import { advanceBatch, batchFileKey } from "../src/committer/committer";
+import { advanceBatch, batchFileKey, manifestKey } from "../src/committer/committer";
 import { D1CommitterStore } from "../src/committer/d1-store";
 import type { Chain, LogFields } from "../src/committer/ports";
 import { r2PublicFiles } from "../src/committer/runtime";
 import { computeMetricsSnapshot, writeMetricsSnapshot } from "../src/resolver/metrics";
-import { type ResolverDeps, resolveTick } from "../src/resolver/resolve";
+import { type ResolverDeps, resolveBatchId, resolveTick } from "../src/resolver/resolve";
 import { runResolveCron } from "../src/resolver/runtime";
 
 const S = 1_796_300_000 + 1234; // commit block_time
@@ -276,6 +276,17 @@ describe("resolver", () => {
     const parsed = parseBatchJsonl(new Uint8Array(await (file as R2ObjectBody).arrayBuffer()));
     expect((await buildBatch(parsed)).root).toBe(built.root);
 
+    // A confirmed resolve batch whose files were lost gets them re-written (no re-send).
+    await env.PUBLIC.delete([batchFileKey(rid), manifestKey(rid)]);
+    const repaired = await advanceBatch(cdeps, (await store.getBatch(rid)) ?? expect.fail("no batch"));
+    expect(repaired.state).toBe("confirmed");
+    expect(cdeps.chain.memos).toHaveLength(1);
+    const refile = await env.PUBLIC.get(batchFileKey(rid));
+    expect((await buildBatch(parseBatchJsonl(new Uint8Array(await (refile as R2ObjectBody).arrayBuffer())))).root).toBe(
+      built.root,
+    );
+    expect(await env.PUBLIC.head(manifestKey(rid))).not.toBeNull();
+
     // Idempotent: a second run makes no call and writes nothing new.
     const again = await resolveTick(deps(now + 60, byPool, calls));
     expect(calls).toHaveLength(2);
@@ -467,5 +478,48 @@ describe("resolver", () => {
     expect(b?.status).toBe("built");
     const snap = await env.DB.prepare("SELECT json FROM metrics_snapshots WHERE computed_at = ?").bind(now).first();
     expect(snap).not.toBeNull();
+  });
+
+  it("an outcome never joins a resolve batch that an overlapping run already sealed", async () => {
+    const batch = "c-2026-12-03T12:15Z-cccccccc";
+    await seedCommitted(batch, [12]);
+    const id = predictionId(batch, pool(12), 24);
+    const byPool = new Map<string, Candles | number>([[pool(12), candles(E24, 26, () => PRICE / 100)]]);
+    const now = E24 + HOUR_S + 420;
+    // The overlapping run sealed this run's batch id first (e.g. via sealOrphans).
+    const rid = resolveBatchId(now, 24);
+    await env.DB.prepare(
+      "INSERT INTO batches (batch_id, kind, created_at, n, merkle_root, memo, status) VALUES (?, 'resolve', ?, 1, ?, 'RA1|x', 'built')",
+    )
+      .bind(rid, now, "0".repeat(64))
+      .run();
+    const s = await resolveTick(deps(now, byPool, []));
+    expect(s.dead).toBe(0);
+    expect(s.batches).toHaveLength(0);
+    expect(await outcome(id)).toBeNull();
+    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM outcomes WHERE resolve_batch_id = ?").bind(rid).first();
+    expect(n).toEqual({ n: 0 });
+    // The next run labels it into its own batch.
+    const next = await resolveTick(deps(now + HOUR_S, byPool, []));
+    expect(next.dead).toBe(1);
+    expect((await outcome(id))?.resolve_batch_id).toBe(resolveBatchId(now + HOUR_S, 24));
+  });
+
+  it("a permanently invalid row is marked invalid, leaves the candidates, and is counted in metrics", async () => {
+    const batch = "c-2026-12-03T12:30Z-cccccccc";
+    await seedCommitted(batch, [13]);
+    const id = predictionId(batch, pool(13), 24);
+    await env.DB.prepare("UPDATE predictions SET record_jcs = ? WHERE id = ?")
+      .bind(JSON.stringify({ v: 2 }), id)
+      .run();
+    const now = E24 + HOUR_S + 420;
+    const s = await resolveTick(deps(now, new Map(), []));
+    expect(s).toMatchObject({ invalid: 1, candidates: 1 });
+    expect(await ohlcvRow(id)).toMatchObject({ status: "invalid" });
+    expect(String((await ohlcvRow(id))?.last_error)).toMatch(/^invalid:ZodError/);
+    const again = await resolveTick(deps(now + HOUR_S, new Map(), []));
+    expect(again).toMatchObject({ invalid: 0, candidates: 0 });
+    const snap = await computeMetricsSnapshot(env.DB, now + HOUR_S, { bootstrap: false });
+    expect(snap.cells.find((c) => c.h === 24 && c.model_hash === null)).toMatchObject({ pending: 1, invalid: 1 });
   });
 });
