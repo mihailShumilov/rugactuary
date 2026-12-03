@@ -274,18 +274,24 @@ export const CohortCurve = z.strictObject({
   events: Count,
   /** Curve shown only when n ≥ 30 (protocol P1 §6). */
   shown: z.boolean(),
+  /**
+   * Longest follow-up in hours among the cohort's rows (the largest observed duration). The curve says nothing beyond
+   * it: later times are right-censored, so a share "alive at day 7" needs follow_up_h >= 168.
+   */
+  follow_up_h: z.number().nonnegative(),
   steps: z.array(SurvivalStep),
 });
 export type CohortCurve = z.infer<typeof CohortCurve>;
 
 /** A KM curve as the API shows it; withheld (no steps) below MIN_COHORT_N rows. */
-export function cohortCurveView(key: string, km: KmCurve): CohortCurve {
+export function cohortCurveView(key: string, km: KmCurve, followUpH: number): CohortCurve {
   const shown = km.n >= MIN_COHORT_N;
   return {
     key,
     n: km.n,
     events: km.events,
     shown,
+    follow_up_h: followUpH,
     steps: shown
       ? km.steps.map((s) => ({
           t_h: s.t / 3600,
@@ -488,5 +494,40 @@ export const CohortsResponse = z.strictObject({
 export type CohortsResponse = z.infer<typeof CohortsResponse>;
 
 export const SURVIVAL_CAPTION =
-  "Steps fall at the head lengths (24, 72 h, 7 d): the label is the state at the window end, so this is a coarse " +
-  "time-to-death. Confidence bands assume independent rows.";
+  "Deaths are dated at the end of the forecast window (24 h, 72 h or 7 d), so the curve steps at those lengths: a " +
+  "coarse time-to-death. Rows are followed only as far as their longest resolved head, and the curve is not read " +
+  "beyond that. Confidence bands assume independent rows.";
+
+// ---------- latest forecasts board (home page) ----------
+
+/** One row of the home page board: the newest committed 72 h forecast of a token (or, in fixtures, a demo token). */
+export const LatestRow = z.strictObject({
+  mint: Address,
+  /** Ticker when we store one; the pools table has no symbol column yet, so this is null for now. */
+  symbol: z.string().max(32).nullable(),
+  dex: z.string(),
+  quote: z.string(),
+  h: Head,
+  /** Rug Actuary estimate of P(dead at the head's end); null when the token has no forecast (fixtures demo rows). */
+  p_death: Prob.nullable(),
+  t0: UnixSeconds,
+  /** First 12 hex chars of the model hash that produced the forecast. */
+  model_short: z
+    .string()
+    .regex(/^[0-9a-f]{12}$/)
+    .nullable(),
+  batch_id: BatchId.nullable(),
+  batch_status: z.enum(["confirmed", "none"]),
+  /** Why there is no number (out of scope, late); null for a forecast. */
+  note: z.string().nullable(),
+});
+export type LatestRow = z.infer<typeof LatestRow>;
+
+export const LatestResponse = z.strictObject({
+  generated_at: UnixSeconds,
+  mode: TokenMode,
+  /** Live count of forecasts (records) in confirmed commit batches, and how many such batches. */
+  totals: z.strictObject({ committed_forecasts: Count, commit_batches: Count }),
+  rows: z.array(LatestRow).max(24),
+});
+export type LatestResponse = z.infer<typeof LatestResponse>;

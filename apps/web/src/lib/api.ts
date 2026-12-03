@@ -1,4 +1,4 @@
-import { ApiError, BatchList, TrackRecord } from "@rug-actuary/core";
+import { ApiError, BatchList, StatusResponse, TrackRecord } from "@rug-actuary/core";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
 
@@ -40,6 +40,13 @@ export const trackRecordQuery = queryOptions({
   queryKey: ["track-record"],
   queryFn: () => getJson("/api/track-record", TrackRecord),
   staleTime: 5 * 60_000,
+});
+
+/** Ops page: never cached by the API (no-store), so refetch on a short interval only while the page is open. */
+export const statusQuery = queryOptions({
+  queryKey: ["status"],
+  queryFn: () => getJson("/api/status", StatusResponse),
+  staleTime: 30_000,
 });
 
 export const batchesQuery = infiniteQueryOptions({

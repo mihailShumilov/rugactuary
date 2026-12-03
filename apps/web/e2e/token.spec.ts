@@ -16,7 +16,7 @@ test("search on the landing page goes to the token page and rejects junk", async
 
 test("in-scope token with a trained-like model: hero, sizing with EL and tail, receipts", async ({ page }) => {
   await page.goto(`/t/${demo.trained}`);
-  await expect(page.getByText("synthetic demo data")).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "synthetic demo data" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "72 h" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByText("Rug Actuary estimate").first()).toBeVisible();
 
@@ -46,7 +46,9 @@ test("in-scope token with a trained-like model: hero, sizing with EL and tail, r
   await expect(page.getByText(/independent/)).toBeVisible();
   await expect(page.getByRole("heading", { name: "red flags" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "receipts on Solana" })).toBeVisible();
-  await expect(page.getByText(/pnpm verify proof/).first()).toBeVisible();
+  // Synthetic data was never committed: no verify command (it would fail), and the card says so
+  await expect(page.getByText(/pnpm verify proof/)).toHaveCount(0);
+  await expect(page.getByText(/there is no verify command for it/)).toBeVisible();
 
   await page.getByRole("checkbox", { name: "data x-ray" }).check();
   await expect(page.getByRole("table", { name: /F1 feature values/ })).toBeVisible();

@@ -40,6 +40,15 @@ function Dumbbell({ d }: { d: Driver }) {
   );
 }
 
+/** Which group this token's value sits closer to, by distance to each group's median. Plain words, no jargon. */
+function resemblance(d: Driver): string {
+  const value = d.value ?? d.dead_median;
+  const toDead = Math.abs(value - d.dead_median);
+  const toSurvivors = Math.abs(value - d.survivor_median);
+  if (toDead === toSurvivors) return "sits between dead tokens and survivors";
+  return toDead < toSurvivors ? "looks more like past dead tokens" : "looks more like past survivors";
+}
+
 /** "red flags": where this token sits closest to past dead tokens. Comparison, not causation. */
 export function DriverList({ drivers }: { drivers: OkReport["drivers"] }) {
   return (
@@ -52,9 +61,10 @@ export function DriverList({ drivers }: { drivers: OkReport["drivers"] }) {
             <li key={d.feature} className="rounded-md border-2 border-border bg-surface-2 p-3 text-sm">
               <span className="font-bold">{d.label}</span>
               <Dumbbell d={d} />
-              <span className="mt-1 block font-mono text-xs text-muted">
-                {Math.round(d.pct_in_dead * 100)}% of dead tokens are at or below this value,{" "}
-                {Math.round(d.pct_in_survivors * 100)}% of survivors
+              <span className="mt-1 block font-bold">{resemblance(d)}</span>
+              <span className="block font-mono text-xs text-muted">
+                past dead tokens: {Math.round(d.pct_in_dead * 100)}% had a value at or below this one. survivors:{" "}
+                {Math.round(d.pct_in_survivors * 100)}% did.
               </span>
             </li>
           ))}

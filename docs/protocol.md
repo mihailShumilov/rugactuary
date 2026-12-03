@@ -12,7 +12,7 @@
 - Horizons: **24 h**, **72 h** and **7 days**. One head per horizon; each is a separate prediction and is
   evaluated separately.
 - **Primary evaluation head: 72 h.** The 7-day head is the product's headline number, but before 15 Dec 2026
-  its only resolvable evidence is the committed track record of M0 (§5); no out-of-sample validation of a
+  its only resolvable evidence is the committed forward track record (§8.2), made with rate tables (M0, M0.1) or `baseline_a` heads (§5); no out-of-sample validation of a
   trained 7-day model is possible before then (§6). This is stated wherever 7-day numbers are shown.
 
 ## 1. What is predicted
@@ -60,7 +60,9 @@ committed.
 - `gt_score_t0`: GT Score fetched fresh by the prediction job, after `t0` and before the commit (null if
   absent). It is used only for baseline C.
 
-Every committed record is scored; none is removed after commit.
+Every committed record is scored; none is removed after commit. The forward committed track record starts with
+the first prediction batch committed after the protocol memo. Decision points before it are not part of the
+track record.
 
 **Rounding before hashing.** USD prices (`price_t0`, and `end_price` in outcome records) are rounded to 6
 significant digits; every other float is rounded to 6 decimal places. Label rules (§3) use the committed,
@@ -220,7 +222,7 @@ All features are computed in `packages/core/src/features.ts`.
 | ---- | ----- | ----- |
 | A    | Base rate per (head × DEX × offset bucket), fallbacks in §6 | frozen version committed with each model hash; its `p_a` is in every record |
 | B    | Logistic regression, standardized features (NaN → train-fold median plus a missing indicator), L2, isotonic-calibrated on the calibration fold | frozen version committed with each model hash; its `p_b` is in every record |
-| C    | GT Score at t0 → isotonic map to probability; rows with null GT Score get C's fitting-set base rate | fitted once per head on records with s in the first 7 days after the first commit; scored only on records with s after that period |
+| C    | GT Score at t0 → isotonic map to probability; rows with null GT Score get C's fitting-set base rate | fitted once per head, at the first resolver run after every record with s in the first 7 days after the first prediction batch committed after the protocol memo is resolved or `unresolvable`; scored only on records with s after that period |
 | Main | LightGBM binary (≤ 400 trees, ≤ 31 leaves, monotone constraints listed in the model card before the first fit; early stopping on log loss of a pool-grouped, time-ordered inner hold-out taken from the training fold only), then isotonic calibration fitted on the calibration fold (§6) | the validation fold is used once per model hash, for reporting only |
 
 Baselines on the forward track record are scored only with the `p_a` and `p_b` committed in each record; they
@@ -255,10 +257,13 @@ head.
   first), M0.1 is built from the pilot rows resolved at that time. Its 24 h table is built as in M0, using every
   resolved pilot 24 h row. Its 72 h table is built in the same way from the pilot's 72 h labels (L1 for H = 72 h,
   with the pilot deviations listed above). Its 7-day head is a placeholder copy of its 72 h table. Nothing else
-  changes. M0.1 is committed in an `RA1|model` memo and replaces M0 for new records. M0's records stay
+  changes. M0.1 is committed in an `RA1|model` memo and replaces M0 for new records, subject to the Replacements rule below. M0's records stay
   attributed to M0 and are reported like any other hash (§8).
-- **Replacements:** when L1-exact 72 h and 7-day rows resolve, M0 may be replaced by a new model hash (§8).
-  M0's committed record is reported like any other hash.
+- **Replacements:** after the protocol commit, the active hash may be replaced at any time by a model trained
+  under §6 and committed in an `RA1|model` memo. A head that cannot be trained under §6 is `baseline_a` in that
+  model (p = its frozen baseline A). M0.1 is committed at its pre-specified time only if M0 is still the active
+  hash then; otherwise it is not committed, and this is stated in the report. Every hash's committed record is
+  reported (§8).
 
 ## 6. Splits
 
@@ -299,25 +304,39 @@ only.
 
 **Confidence intervals.** Percentile bootstrap, 1,000 resamples, resampling pools with replacement (all rows
 of a pool together), seed 20261203. Comparisons are paired: model and baseline are scored on the same
-resampled rows in each replicate. As a sensitivity check (not used for claims unless wider), a bootstrap that
-resamples UTC commit days is also reported.
+resampled rows in each replicate. A bootstrap that resamples UTC commit days is also reported. For the
+confirmatory test the wider of the two intervals is used; elsewhere the day bootstrap is a sensitivity check.
 
 **Minimum sample.** A metric for a (head, model hash) cell is published as a result only if it has ≥ 200
 resolved rows from ≥ 100 distinct pools with ≥ 20 deaths and ≥ 20 survivals. Below that, n and the event count
 are shown with the label "insufficient sample", and no comparison claim is made. The same thresholds apply
 to every pooled cell, including the confirmatory test.
 
-**Confirmatory test (the only one).** It is run once, at 2026-12-15 00:00 UTC (analysis time). Rows: head 72 h
-records on the forward committed track record (§8.2), committed under any non-M0 model hash, whose outcome is
-resolved at the analysis time, pooled across those hashes. ΔBrier = Brier(model) − Brier(baseline A, the
-committed `p_a`) on the same rows. "Beats baseline A" means the upper bound of the paired 95% CI of ΔBrier is
-< 0. If the pooled rows do not meet the minimum sample (above), the result is "not evaluable" and no claim is
-made either way. Numbers shown before the analysis time are interim and descriptive and never support a "beats
-baseline A" claim. Everything else (other heads, baselines B and C, AUC, ECE, the out-of-sample validation) is
-descriptive and is reported without significance language.
+**Confirmatory test (the only one).** The analysis time is 2026-12-15 00:00 UTC. The test may be computed
+later, but its rows are fixed by the analysis time. For a head H, the *eligible rows* are records of the forward
+committed track record (§8.2) with `h` = H that meet all of these: (a) committed under a model hash whose
+published `model.json` has `kind` other than `rates` and whose head H in that `model.json` is not `baseline_a`
+(so M0, M0.1, any later rate-table model, and any head that publishes baseline A itself are excluded); (b) window
+end `e` ≤ 2026-12-13 18:00 UTC (analysis time − 30 h); (c) outcome `dead` or `alive` (not `unresolvable`),
+recorded in a resolve batch whose transaction confirmed on-chain at or before the analysis time (if a record's outcome was corrected under §9, the latest correction confirmed at or before the analysis time is used); (d) a committed
+`p_a`. Eligible rows are pooled across hashes. Records that meet (a) and (b) but not (c) or (d) are counted and
+reported with the result. The minimum sample (above) is checked on the eligible rows. The test is run on the
+eligible 72 h rows. Only if they do not meet the minimum sample is the test run once, in the same way, on the
+eligible 24 h rows; otherwise the 24 h test is not computed. Exactly one confirmatory result is reported: "72 h:
+beats / does not beat baseline A", "24 h (fallback): beats / does not beat baseline A", or "not evaluable" if
+neither head meets the minimum sample. The 72 h head remains the primary head, and a 24 h result is always
+labelled as the fallback. ΔBrier = Brier(`p_death`) − Brier(`p_a`) on the eligible rows. Its 95% CI is the wider
+(upper − lower) of the pool bootstrap and the commit-day bootstrap. "Beats baseline A" means the upper bound of
+that CI is < 0. From the first commit of a model hash with `kind` other than `rates` until the analysis time, every model hash committed for new records has `kind` other than `rates`; and once a committed hash has a head H ∈ {24 h, 72 h} that is not `baseline_a`, every hash committed for new records before the analysis time also has head H not `baseline_a`. Every committed `model.json` is
+published; the test is computed once every committed hash's `model.json` verifies against its hash. If not every committed `model.json` verifies by 2026-12-15 12:00 UTC, this is reported as a protocol failure, not as "not evaluable". Numbers
+shown before the analysis time are interim and descriptive and never support a "beats baseline A" claim.
+Everything else (other heads, baselines B and C, AUC, ECE, the out-of-sample validation) is descriptive and is
+reported without significance language.
 
-**"Best-calibrated model"** (§9) means the model with the lowest Brier score on the out-of-sample validation
-fold of the 72 h head; ties go to the simpler model (A < B < Main).
+**"Best-calibrated model"** (§9) means, among baseline A, baseline B and Main of the last model hash with
+`kind` other than `rates` committed before the analysis time, the one with the lowest Brier score on that hash's
+out-of-sample validation fold of the 72 h head; if that head is "not yet evaluable" (§6), of the 24 h head; if
+neither is evaluable, or no such hash was committed, baseline A. Ties go to the simpler model (A < B < Main).
 
 ## 8. What is reported
 
@@ -342,8 +361,8 @@ batch's Brier score on-chain (`RA1|resolve|…`).
 
 ## 9. Honesty rules
 
-- If the main model does not beat baseline A in the confirmatory test (§7), this is stated in the UI and
-  README, and the best-calibrated model is shipped.
+- If the confirmatory result (§7) is "does not beat baseline A" or "not evaluable", this is stated in the UI and
+  README together with the head it refers to, and the best-calibrated model is shipped.
 - Results are never hidden or re-run on a different window to look better.
 - Any change to scope, label, features or this protocol creates a new version, with an ADR and a new on-chain
   commit. Earlier forecasts stay attributed to the version they were made under.

@@ -11,10 +11,10 @@ test.describe("/track-record (fixtures mode)", () => {
     await expect(protocol.getByText(/^RA1\|protocol\|/)).toBeVisible();
     await expect(protocol.getByRole("link", { name: /Solscan/ })).toHaveCount(0);
 
-    // Verify one-liner
-    await expect(page.getByRole("figure", { name: "verify command" }).locator("code")).toContainText(
-      /^pnpm verify batch c-\S+ --base-url http/,
-    );
+    // Synthetic data: the banner is at the top and there is no verify command (it would fail against fixtures)
+    await expect(page.getByRole("status").filter({ hasText: "synthetic demo data" })).toBeVisible();
+    await expect(page.getByRole("figure", { name: "verify command" })).toHaveCount(0);
+    await expect(page.getByText(/Not available in the synthetic demo/)).toBeVisible();
 
     // Heads as end states; 24 h meets the minimum sample, 72 h does not, 7 d has the caveat and no outcomes
     await expect(page.getByRole("heading", { name: "P(dead at hour 24)" })).toBeVisible();

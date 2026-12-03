@@ -484,13 +484,15 @@ app.get("/api/status", async (c) => {
   const source = sourceOf(c.env);
   const base = baseUrl(c);
   const explorer = modeOf(c.env) !== "fixtures";
-  const [commit, resolve, snap, decisionPoints, gate] = await Promise.all([
+  const [commit, resolve, snap, decisionPoints, gate, totals] = await Promise.all([
     source.listBatches({ kind: "commit", limit: 1, after: null }),
     source.listBatches({ kind: "resolve", limit: 1, after: null }),
     source.latestSnapshot(),
     source.decisionPointStatus(),
     gateUsage(source, c.env),
+    source.batchTotals(),
   ]);
+  const total = (kind: string) => totals.find((t) => t.kind === kind);
   // TODO(M6): committer balance (getBalance via the Helius proxy), queue lag, last collector run and last errors
   // (BUILD_SPEC §11.1 /status) need engine-side records the web cannot read yet.
   return send(
@@ -506,6 +508,12 @@ app.get("/api/status", async (c) => {
         commit: commit[0] ? summary(commit[0], base, explorer) : null,
         resolve: resolve[0] ? summary(resolve[0], base, explorer) : null,
         snapshot_at: snap?.computed_at ?? null,
+      },
+      totals: {
+        commit_batches: total("commit")?.batches ?? 0,
+        resolve_batches: total("resolve")?.batches ?? 0,
+        committed_records: total("commit")?.records ?? 0,
+        resolved_records: total("resolve")?.records ?? 0,
       },
       decision_points: decisionPoints,
       gate,

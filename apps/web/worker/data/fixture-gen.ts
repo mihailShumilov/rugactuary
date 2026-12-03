@@ -117,7 +117,14 @@ export async function buildWebFixtures(): Promise<FixturePack> {
   const rand = mulberry32(20261208);
   const randBytes = (n: number) => Uint8Array.from({ length: n }, () => Math.floor(rand() * 256));
   const committer = base58(randBytes(32));
-  const sig = () => base58(randBytes(64));
+  // Obviously fake: valid base58 (so the API schema accepts it) but spelled out, and never a real transaction.
+  const SIG_PREFIX = "FixtureSyntheticNotATransaction";
+  let sigN = 0;
+  const sig = () => {
+    sigN += 1;
+    randBytes(64); // keeps the generator's random stream (and so every other fixture value) unchanged
+    return `${SIG_PREFIX}${base58(Uint8Array.of(sigN)).padStart(64 - SIG_PREFIX.length, "1")}`;
+  };
   let slot = 380_000_000;
 
   const m0 = await buildModel("M0 (fixture)", 1, null);

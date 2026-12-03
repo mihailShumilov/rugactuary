@@ -6,6 +6,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { fileURLToPath } from "node:url";
+import { LatestResponse } from "@rug-actuary/core";
 import { describe, expect, it } from "vitest";
 import pack from "../../../fixtures/web/token-pack.json";
 import { app } from "./app";
@@ -183,6 +184,26 @@ describe("token API over D1", () => {
     expect((await json(`/api/token/${demo.late}`)).status).toBe("no_forecast");
     expect((await get("/api/token/11111111111111111111111111111111")).status).toBe(404);
     expect((await json(`/api/token/${demo.baserate}/size?budget=50`)).available).toBe(false);
+  });
+
+  it("lists the newest committed in-scope forecast per token, with live counts", async () => {
+    const r = LatestResponse.parse(await json("/api/latest"));
+    expect(r.mode).toBe("live");
+    // Only in-scope pools with a committed 72 h head: the history pools have no `in_scope` flag.
+    expect(r.rows.map((x) => x.mint).sort()).toEqual([demo.trained, demo.baserate].sort());
+    expect(r.rows.every((x) => x.p_death !== null && x.batch_status === "confirmed")).toBe(true);
+    expect(r.totals.commit_batches).toBe(pack.batches.length + pack.resolved.length);
+    expect(r.totals.committed_forecasts).toBe(pack.batches.length * 3 + pack.resolved.length);
+  });
+
+  it("returns an empty board and zero counts before the first commit", async () => {
+    const empty = sqliteD1();
+    const res = await app.request("/api/latest", {}, { MODE: "live", DB: empty.db, PUBLIC: bucket() });
+    expect(res.status).toBe(200);
+    expect(LatestResponse.parse(await res.json())).toMatchObject({
+      rows: [],
+      totals: { committed_forecasts: 0, commit_batches: 0 },
+    });
   });
 
   it("lists cohorts", async () => {

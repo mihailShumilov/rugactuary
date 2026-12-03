@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { LatestResponse } from "@rug-actuary/core";
 import { describe, expect, it } from "vitest";
 import pack from "../../../fixtures/web/token-pack.json";
 import { app } from "./app";
@@ -112,6 +113,43 @@ describe("/api/cohorts", () => {
     expect(small.shown).toBe(false);
     expect(small.steps).toEqual([]);
     expect(r.caption).toContain("independent");
+  });
+});
+
+describe("/api/latest", () => {
+  it("lists the four demo tokens, forecasts first, cached for about a minute", async () => {
+    const res = await get("/api/latest");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toContain("max-age=60");
+    const r = LatestResponse.parse(await res.json());
+    expect(r.mode).toBe("fixtures");
+    expect(r.rows.map((x) => x.mint).sort()).toEqual(Object.values(demo).sort());
+    const forecasts = r.rows.filter((x) => x.p_death !== null);
+    expect(forecasts.map((x) => x.mint).sort()).toEqual([demo.trained, demo.baserate].sort());
+    expect(r.rows.slice(0, forecasts.length).every((x) => x.p_death !== null)).toBe(true);
+    for (const f of forecasts) {
+      expect(f).toMatchObject({ h: 72, batch_status: "confirmed", note: null });
+      expect(f.model_short).toMatch(/^[0-9a-f]{12}$/);
+    }
+    for (const n of r.rows.filter((x) => x.p_death === null)) {
+      expect(n.batch_status).toBe("none");
+      expect(n.note).toBeTruthy();
+    }
+    expect(r.totals.committed_forecasts).toBe(pack.committed.length);
+  });
+  it("takes no query parameters", async () => {
+    expect((await get("/api/latest?limit=500")).status).toBe(400);
+  });
+});
+
+describe("cohort follow-up", () => {
+  it("never reads the curve beyond the longest follow-up, and the fixtures follow 7 days", async () => {
+    const r = await json("/api/cohorts");
+    const big = r.cohorts.find((c: { shown: boolean }) => c.shown);
+    expect(big.follow_up_h).toBe(168);
+    // Deaths are dated at window ends: steps fall at 72 h and 168 h only.
+    expect(big.steps.map((st: { t_h: number }) => st.t_h).every((t: number) => t === 72 || t === 168)).toBe(true);
+    expect(r.caption).toContain("not read beyond");
   });
 });
 
