@@ -169,7 +169,30 @@ pnpm verify all --since 2026-12-03 --committer <address>
 Global options: `--rpc <url>` (default public mainnet RPC), `--base-url <PUBLIC_BASE_URL>`, `--committer <address>`,
 `--protocol-sig <signature>` (checks each commit's `p=` against the on-chain protocol memo), `--json`. Per-command
 `--sig <signature>` overrides the transaction looked up from the public manifest. Exit code 0 = verified, 1 = a
-check failed, 2 = error. Sample output: **TODO (paste real output from the first confirmed batch)**.
+check failed, 2 = error. Sample output, first live commit batch (3 Dec 2026), checked against a public RPC:
+
+```text
+$ pnpm verify batch c-2026-12-03T21:00Z-8d82a067 --rpc https://api.mainnet-beta.solana.com --base-url https://rugactuary.com
+OK   batch c-2026-12-03T21:00Z-8d82a067
+  pass  records_are_predictions_of_batch
+  pass  tx_succeeded
+  skip  fee_payer_is_committer  (not checked (pass --committer))
+  pass  commit_memo_present
+  pass  root_matches_memo  (e2220275b933528bf1298e3c65d875b8c8aede8e8ad925920d6ddef04e0e0f1e vs e2220275b933528bf1298e3c65d875b8c8aede8e8ad925920d6ddef04e0e0f1e)
+  pass  n_matches_memo  (3 vs 3)
+  pass  model_matches_memo  (8d82a06770da)
+  skip  protocol_matches_onchain_protocol_memo  (not checked (pass --protocol-sig or use `all`))
+  pass  commit_window  (t0 <= 1796330770 <= t0 + 3600 violated by 0)
+  url: https://rugactuary.com/public/batches/c-2026-12-03T21:00Z-8d82a067.jsonl
+  n: 3
+  root: e2220275b933528bf1298e3c65d875b8c8aede8e8ad925920d6ddef04e0e0f1e
+  tx_sig: 5wHcJyV7tu43T4m8AA4zzqp5n7VHbU5YMnB6XojETuFn9u2u56BUJTJc8iR2KoqeqV5mimr1bBGfGY83FvN4uznf
+  slot: 477110055
+  block_time: 1796330770
+  memo: RA1|commit|c-2026-12-03T21:00Z-8d82a067|e2220275b933528bf1298e3c65d875b8c8aede8e8ad925920d6ddef04e0e0f1e|n=3|m=8d82a06770da|p=7b0d0bd93e70
+  protocol12: 7b0d0bd93e70
+  window_violations: 0
+```
 
 ## Architecture
 
