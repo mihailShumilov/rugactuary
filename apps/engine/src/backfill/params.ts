@@ -11,6 +11,7 @@ import {
   type ProxySnapshot,
 } from "@rug-actuary/core";
 import { z } from "zod";
+import { baselineHours } from "./baseline";
 
 export const HOUR = 3600;
 /** BUILD_SPEC §6.3: the backfill line is 0 since ADR 001. A run must name its own cap; 0 refuses to start. */
@@ -82,9 +83,12 @@ export const BackfillParams = z.strictObject({
   max_trade_pages: z.number().int().min(1).max(200).default(60),
   /** Liquidity events are paged to the end up to this many pages; beyond it the pool's lp features are NaN. */
   max_liq_pages: z.number().int().min(1).max(100).default(40),
-  /** Megafilter-loss probe: the first N forward-covered creation hours are listed (not sampled) and compared with
-   * the forward `pools` table (pilot metric, ADR 007). */
+  /** Diagnostic megafilter-loss probe: the first N forward-covered creation hours are listed (not sampled) and
+   * compared with the forward `pools` table (ADR 007). */
   loss_probe_hours: z.number().int().min(0).max(24).default(0),
+  /** Pilot megafilter-loss gate: re-list the creation hours of the frozen ADR 001 baseline (2 Dec 09:40–13:40Z)
+   * and diff against it (baseline.ts). */
+  loss_probe_baseline: z.boolean().default(false),
 });
 export type BackfillParams = z.infer<typeof BackfillParams>;
 
@@ -107,13 +111,24 @@ export class BackfillParamError extends Error {
   override name = "BackfillParamError";
 }
 
+/** A probe listing: `forward` diffs against the forward `pools` table, `baseline` against the ADR 001 file. */
+export type Probe = { t: number; mode: "forward" | "baseline" };
 /** The slices and probe hours a run will list, fixed at start. */
-export type RunPlan = { slices: number[]; probes: number[]; forwardCutoff: number | null; trimmed: number };
+export type RunPlan = { slices: number[]; probes: Probe[]; forwardCutoff: number | null; trimmed: number };
 
-/** min(pools.first_seen_at): the forward collector lists every new pool from then on (ADR 002). */
+/** The forward discovery lists pools up to 2 h old (`pool_created_hour_max=2`, ADR 002). */
+export const FORWARD_DISCOVERY_LOOKBACK_S = 2 * HOUR;
+
+/**
+ * Forward cutoff: the earliest creation time the forward table may hold, min(forward created_at,
+ * first_seen_at − 2 h). From then on the forward collector holds the population (ADR 002).
+ */
 export async function forwardCutoff(db: D1Database): Promise<number | null> {
-  const r = await db.prepare("SELECT MIN(first_seen_at) AS t FROM pools").first<{ t: number | null }>();
-  return r?.t ?? null;
+  const r = await db
+    .prepare("SELECT MIN(created_at) AS c, MIN(first_seen_at) AS f FROM pools")
+    .first<{ c: number | null; f: number | null }>();
+  if (r?.c == null || r.f == null) return null;
+  return Math.min(r.c, r.f - FORWARD_DISCOVERY_LOOKBACK_S);
 }
 
 /**
@@ -137,22 +152,24 @@ export function planRun(p: BackfillParams, now: number, cutoff: number | null): 
     );
   if (p.created_to > now - MIN_POOL_AGE_H * HOUR)
     throw new BackfillParamError(`created_to must be at least ${MIN_POOL_AGE_H} h ago (24 h head must mature)`);
+  // created_from is rounded up to the hour: a slice never starts before the window (or the age limit).
   const all: number[] = [];
-  for (let t = Math.floor(p.created_from / HOUR) * HOUR; t < p.created_to; t += HOUR) all.push(t);
+  for (let t = Math.ceil(p.created_from / HOUR) * HOUR; t < p.created_to; t += HOUR) all.push(t);
   const slices = cutoff === null ? all : all.filter((t) => t + HOUR <= cutoff);
   if (!slices.length)
     throw new BackfillParamError(
       `every slice starts after the forward cutoff ${cutoff}: the forward collector already covers this window`,
     );
-  const probes: number[] = [];
+  const probes: Probe[] = [];
   if (p.loss_probe_hours > 0) {
     if (cutoff === null) throw new BackfillParamError("loss_probe_hours needs forward pools (no forward cutoff)");
     const first = Math.ceil(cutoff / HOUR) * HOUR;
     for (let k = 0; k < p.loss_probe_hours; k++) {
       const t = first + k * HOUR;
-      if (t + HOUR <= now - HOUR) probes.push(t);
+      if (t + HOUR <= now - HOUR) probes.push({ t, mode: "forward" });
     }
   }
+  if (p.loss_probe_baseline) for (const t of baselineHours()) probes.push({ t, mode: "baseline" });
   const steps = plannedSteps(p, slices.length, probes.length);
   if (steps > MAX_WORKFLOW_STEPS)
     throw new BackfillParamError(
@@ -269,7 +286,7 @@ export async function resolveProxy(db: D1Database, p: BackfillParams): Promise<P
   };
   if (!offsets.some((o) => o.ok))
     return {
-      error: `reserve_proxy auto: no offset passes (≥ ${rp.min_n} snapshots with reserve ≥ $${MIN_RESERVE_USD}, precision ≥ ${rp.min_precision}, trade-sum agreement); pass mode fixed or none`,
+      error: `reserve_proxy auto: no offset passes (≥ ${rp.min_n} joined points with reserve ≥ $${MIN_RESERVE_USD}, precision ≥ ${rp.min_precision}, trade-sum agreement); pass mode fixed or none`,
       proxy,
     };
   return { proxy };
@@ -328,4 +345,26 @@ export function estimateCredits(
     workflow_steps: plannedSteps(p, plan.slices, plan.probes),
     assumptions: a,
   };
+}
+
+/** Pilot preset (ADR 007): the oldest ~16 creation hours the window allows, both DEXes, 15 per slice, 1,500 credits,
+ * with the baseline loss probe. Returned by every dry run so the human can approve one concrete plan. */
+export const PILOT_PRESET = { hours: 16, per_slice: 15, credit_cap: 1_500 } as const;
+
+export function pilotPreset(now: number, cutoff: number | null): BackfillParams {
+  const from = Math.ceil((now - DEFAULT_MAX_AGE_H * HOUR) / HOUR) * HOUR;
+  const latest = Math.floor((now - MIN_POOL_AGE_H * HOUR) / HOUR) * HOUR;
+  const end = Math.min(
+    from + PILOT_PRESET.hours * HOUR,
+    latest,
+    cutoff === null ? latest : Math.floor(cutoff / HOUR) * HOUR,
+  );
+  return BackfillParams.parse({
+    mode: "full",
+    created_from: from,
+    created_to: Math.max(end, from + HOUR),
+    per_slice: PILOT_PRESET.per_slice,
+    credit_cap: PILOT_PRESET.credit_cap,
+    loss_probe_baseline: true,
+  });
 }

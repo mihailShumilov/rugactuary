@@ -8,13 +8,15 @@
  * sha256(seed|slice|dex|pool), so it does not depend on listing order. A `done` slice is never listed again.
  *
  * Errors: a budget refusal or a 401 stops the run; a gate rate wait is rethrown so the workflow step retries.
- * Loss probe (pilot): a forward-covered hour is listed the same way, nothing is sampled, and the forward pools
- * created in that hour that megafilter no longer returns are counted (megafilter loss, ADR 007).
+ * Loss probe: a reference hour is listed the same way, nothing is sampled, and the reference pools created in that
+ * hour that megafilter no longer returns are counted (megafilter loss, ADR 007). The pilot gate uses the frozen
+ * ADR 001 baseline; the forward table is a diagnostic reference.
  */
 import { AuthError, BudgetExceeded, type CoinGeckoClient, CoinGeckoHttpError } from "@rug-actuary/coingecko";
 import { isMajor, quoteKindOf, sampleBySeed, sha256Hex } from "@rug-actuary/core";
 import { ListBody, MegafilterItem, parseBody, stripNetwork } from "../collector/cg";
 import type { Log } from "../committer/ports";
+import { baselinePools } from "./baseline";
 import { type BackfillParams, HOUR } from "./params";
 
 export const MEGAFILTER_PAGE_SIZE = 20;
@@ -222,9 +224,13 @@ export async function discoverSlice(
   return { kind: "done", listed, candidates: candidates.length, sampled: chosen.size, pages, truncated };
 }
 
+/** A probe hour listing more than this is flagged truncated and excluded from the loss gate (pages may be cut). */
+export const PROBE_MAX_LISTED = 200;
+
 /**
- * Megafilter-loss probe for one forward-covered (hour, DEX): list it like a slice, sample nothing, and count the
- * forward pools created in the hour (same DEX) that the listing no longer returns. Idempotent per hour and DEX.
+ * Megafilter-loss probe for one (hour, DEX): list it like a slice, sample nothing, and count the reference pools
+ * created in the hour that the listing no longer returns. Reference: the forward `pools` table (`forward`) or the
+ * frozen ADR 001 baseline file (`baseline`). Keyed by run, so every run probes again (loss grows with age).
  */
 export async function probeSlice(
   d: BackfillDeps,
@@ -232,8 +238,9 @@ export async function probeSlice(
   p: BackfillParams,
   sliceStart: number,
   dex: string,
+  mode: "forward" | "baseline" = "forward",
 ): Promise<SliceResult> {
-  const key = `probe:${sliceStart}:${dex}`;
+  const key = `probe:${runId}:${mode}:${sliceStart}:${dex}`;
   const prev = await d.db
     .prepare("SELECT status FROM backfill_progress WHERE slice_key = ?")
     .bind(key)
@@ -242,22 +249,27 @@ export async function probeSlice(
   if (!(await runIsActive(d, runId))) return { kind: "stop", reason: "stop_requested" };
   const l = await listSlice(d, p, sliceStart, dex, key);
   if ("stop" in l) return { kind: "stop", reason: l.stop };
-  const forward = (
-    await d.db
-      .prepare("SELECT pool_address FROM pools WHERE dex_id = ? AND created_at >= ? AND created_at < ?")
-      .bind(dex, sliceStart, sliceStart + HOUR)
-      .all<{ pool_address: string }>()
-  ).results.map((r) => r.pool_address);
-  const missing = forward.filter((a) => !l.seen.has(a)).length;
+  const reference =
+    mode === "baseline"
+      ? baselinePools(dex, sliceStart)
+      : (
+          await d.db
+            .prepare("SELECT pool_address FROM pools WHERE dex_id = ? AND created_at >= ? AND created_at < ?")
+            .bind(dex, sliceStart, sliceStart + HOUR)
+            .all<{ pool_address: string }>()
+        ).results.map((r) => r.pool_address);
+  const missing = reference.filter((a) => !l.seen.has(a)).length;
+  const truncated = l.truncated || l.listed > PROBE_MAX_LISTED;
+  const kind = mode === "baseline" ? "probe_baseline" : "probe";
   await d.db
     .prepare(
       `INSERT INTO backfill_progress (slice_key, status, pools, updated_at, run_id, listed, candidates, pages, truncated,
-         invalid, kind, forward_n, forward_missing) VALUES (?, 'done', 0, ?, ?, ?, 0, ?, ?, ?, 'probe', ?, ?)
+         invalid, kind, forward_n, forward_missing) VALUES (?, 'done', 0, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(slice_key) DO UPDATE SET status = 'done', updated_at = excluded.updated_at, run_id = excluded.run_id,
          listed = excluded.listed, pages = excluded.pages, truncated = excluded.truncated, invalid = excluded.invalid,
-         kind = 'probe', forward_n = excluded.forward_n, forward_missing = excluded.forward_missing`,
+         kind = excluded.kind, forward_n = excluded.forward_n, forward_missing = excluded.forward_missing`,
     )
-    .bind(key, d.now(), runId, l.listed, l.pages, l.truncated ? 1 : 0, l.invalid, forward.length, missing)
+    .bind(key, d.now(), runId, l.listed, l.pages, truncated ? 1 : 0, l.invalid, kind, reference.length, missing)
     .run();
-  return { kind: "probe", listed: l.listed, forwardN: forward.length, forwardMissing: missing, truncated: l.truncated };
+  return { kind: "probe", listed: l.listed, forwardN: reference.length, forwardMissing: missing, truncated };
 }

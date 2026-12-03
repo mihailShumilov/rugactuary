@@ -24,7 +24,7 @@ import { processBackfillPool } from "./pool";
 export const WorkflowPayload = z.strictObject({
   run_id: z.string().regex(/^bf-[A-Za-z0-9-]{1,60}$/),
   slices: z.array(z.number().int()).max(5_000),
-  probes: z.array(z.number().int()).max(24),
+  probes: z.array(z.strictObject({ t: z.number().int(), mode: z.enum(["forward", "baseline"]) })).max(48),
 });
 export type WorkflowPayload = z.infer<typeof WorkflowPayload>;
 
@@ -144,16 +144,18 @@ export class BackfillWorkflow extends WorkflowEntrypoint<Env, WorkflowPayload> {
       return { stopped: reason };
     };
 
-    const listing: Array<{ t: number; probe: boolean }> = [
-      ...slices.map((t) => ({ t, probe: false })),
-      ...probes.map((t) => ({ t, probe: true })),
+    const listing: Array<{ t: number; probe: "forward" | "baseline" | null }> = [
+      ...slices.map((t) => ({ t, probe: null })),
+      ...probes.map((x) => ({ t: x.t, probe: x.mode })),
     ];
     for (const { t, probe } of listing) {
       for (const dex of p.dexes) {
-        const name = `${probe ? "probe" : "slice"}:${t}:${dex}`;
+        const name = probe === null ? `slice:${t}:${dex}` : `probe:${probe}:${t}:${dex}`;
         // A slice that keeps failing is left undone (a later run lists it again); the run goes on.
         const r = await step
-          .do(name, STEP, async () => (probe ? probeSlice : discoverSlice)(deps(), runId, p, t, dex))
+          .do(name, STEP, async () =>
+            probe === null ? discoverSlice(deps(), runId, p, t, dex) : probeSlice(deps(), runId, p, t, dex, probe),
+          )
           .catch((e: unknown) => {
             jsonLog("error", "backfill.slice_failed", { slice: name, message: errMessage(e) });
             return { kind: "failed" as const };

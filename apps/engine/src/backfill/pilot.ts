@@ -1,6 +1,7 @@
 /**
  * Pilot report for a backfill run (ADR 007 "Pilot success thresholds"). D1 only, no CoinGecko call. A full run is
- * scaled up only if every gate passes; a metric that was not measured fails its gate.
+ * scaled up only if every gate is `pass`. A gate whose denominator is below its minimum n is `insufficient`
+ * (never pass), and a metric that was not measured is `insufficient` too.
  */
 import { z } from "zod";
 
@@ -11,10 +12,19 @@ export const PILOT_THRESHOLDS = {
   trades_cap_max: 0.05,
   /** Lowest precision among the offsets the run applied (auto proxy only). */
   proxy_precision_min: 0.5,
-  /** Labels that are unresolvable: ohlcv. */
+  /** Labels that are unresolvable: ohlcv, plus pools skipped for OHLCV errors (each counts once). */
   unresolvable_ohlcv_max: 0.05,
-  /** Forward pools of the probe hours that megafilter no longer returns. */
+  /** ADR 001 baseline pools of the probe hours that megafilter no longer returns (truncated hours excluded). */
   megafilter_loss_max: 0.05,
+} as const;
+
+/** Minimum denominators: below them a gate is `insufficient`. */
+export const PILOT_MIN_N = {
+  scope_share: 100,
+  trades_cap: 40,
+  proxy_precision: 1,
+  unresolvable_ohlcv: 50,
+  megafilter_loss: 200,
 } as const;
 
 /** Reasons a point never became a trades candidate (decided before any trades call). */
@@ -25,20 +35,13 @@ const ProxyJson = z.looseObject({
   offsets: z.array(z.looseObject({ ok: z.boolean(), precision: z.number().nullable() })).optional(),
 });
 
-type Gate = { value: number | null; threshold: number; pass: boolean; n: number };
+type GateStatus = "pass" | "fail" | "insufficient";
+type Gate = { value: number | null; threshold: number; n: number; min_n: number; status: GateStatus };
 const share = (k: number, n: number) => (n > 0 ? k / n : null);
-const atLeast = (value: number | null, threshold: number, n: number): Gate => ({
-  value,
-  threshold,
-  n,
-  pass: value !== null && value >= threshold,
-});
-const below = (value: number | null, threshold: number, n: number): Gate => ({
-  value,
-  threshold,
-  n,
-  pass: value !== null && value < threshold,
-});
+function gate(value: number | null, threshold: number, n: number, minN: number, ok: (v: number) => boolean): Gate {
+  const status: GateStatus = value === null || n < minN ? "insufficient" : ok(value) ? "pass" : "fail";
+  return { value, threshold, n, min_n: minN, status };
+}
 
 export async function pilotReport(db: D1Database, runId: string) {
   const run = await db
@@ -92,13 +95,18 @@ export async function pilotReport(db: D1Database, runId: string) {
     "SELECT COUNT(*) AS n FROM backfill_pools WHERE run_id = ? AND status = 'skipped' AND reason LIKE 'ohlcv:%'",
     runId,
   );
-  const probe = await db
-    .prepare(
-      `SELECT COALESCE(SUM(forward_n), 0) AS fwd, COALESCE(SUM(forward_missing), 0) AS missing, COUNT(*) AS slices
-       FROM backfill_progress WHERE run_id = ? AND kind = 'probe' AND status = 'done'`,
-    )
-    .bind(runId)
-    .first<{ fwd: number; missing: number; slices: number }>();
+  const probeOf = (kind: string) =>
+    db
+      .prepare(
+        `SELECT COALESCE(SUM(CASE WHEN truncated = 1 THEN 0 ELSE forward_n END), 0) AS fwd,
+           COALESCE(SUM(CASE WHEN truncated = 1 THEN 0 ELSE forward_missing END), 0) AS missing,
+           COUNT(*) AS slices, COALESCE(SUM(truncated), 0) AS truncated
+         FROM backfill_progress WHERE run_id = ? AND kind = ? AND status = 'done'`,
+      )
+      .bind(runId, kind)
+      .first<{ fwd: number; missing: number; slices: number; truncated: number }>();
+  const probe = await probeOf("probe_baseline");
+  const fwdProbe = await probeOf("probe");
   const listing = await db
     .prepare(
       `SELECT COUNT(*) AS slices, COALESCE(SUM(truncated), 0) AS truncated, COALESCE(SUM(invalid), 0) AS invalid,
@@ -135,16 +143,50 @@ export async function pilotReport(db: D1Database, runId: string) {
   ).results;
 
   const T = PILOT_THRESHOLDS;
+  const N = PILOT_MIN_N;
+  const ohlcvN = labels + ohlcvPools;
   const gates = {
-    scope_share: atLeast(share(poolsInScope, poolsDone), T.scope_share_min, poolsDone),
-    trades_cap: below(share(tradesCap, candidates), T.trades_cap_max, candidates),
-    proxy_precision: atLeast(precision, T.proxy_precision_min, applied.length),
-    unresolvable_ohlcv: below(share(ohlcvLabels, labels), T.unresolvable_ohlcv_max, labels),
-    megafilter_loss: below(share(probe?.missing ?? 0, probe?.fwd ?? 0), T.megafilter_loss_max, probe?.fwd ?? 0),
+    scope_share: gate(
+      share(poolsInScope, poolsDone),
+      T.scope_share_min,
+      poolsDone,
+      N.scope_share,
+      (v) => v >= T.scope_share_min,
+    ),
+    trades_cap: gate(
+      share(tradesCap, candidates),
+      T.trades_cap_max,
+      candidates,
+      N.trades_cap,
+      (v) => v < T.trades_cap_max,
+    ),
+    proxy_precision: gate(
+      precision,
+      T.proxy_precision_min,
+      applied.length,
+      N.proxy_precision,
+      (v) => v >= T.proxy_precision_min,
+    ),
+    unresolvable_ohlcv: gate(
+      share(ohlcvLabels + ohlcvPools, ohlcvN),
+      T.unresolvable_ohlcv_max,
+      ohlcvN,
+      N.unresolvable_ohlcv,
+      (v) => v < T.unresolvable_ohlcv_max,
+    ),
+    megafilter_loss: gate(
+      share(probe?.missing ?? 0, probe?.fwd ?? 0),
+      T.megafilter_loss_max,
+      probe?.fwd ?? 0,
+      N.megafilter_loss,
+      (v) => v < T.megafilter_loss_max,
+    ),
   };
+  const statuses = Object.values(gates).map((g) => g.status);
   return {
     run_id: runId,
-    pass: Object.values(gates).every((g) => g.pass),
+    pass: statuses.every((st) => st === "pass"),
+    verdict: statuses.includes("fail") ? "fail" : statuses.every((st) => st === "pass") ? "pass" : "insufficient",
     gates,
     counts: {
       pools_processed: poolsDone,
@@ -155,15 +197,19 @@ export async function pilotReport(db: D1Database, runId: string) {
       trades_cap_points: tradesCap,
       labels,
       unresolvable_ohlcv_labels: ohlcvLabels,
-      probe_slices: probe?.slices ?? 0,
-      probe_forward_pools: probe?.fwd ?? 0,
-      probe_forward_missing: probe?.missing ?? 0,
+      probe_baseline_slices: probe?.slices ?? 0,
+      probe_baseline_truncated: probe?.truncated ?? 0,
+      probe_baseline_pools: probe?.fwd ?? 0,
+      probe_baseline_missing: probe?.missing ?? 0,
     },
     diagnostics: {
       developer_null_share: share(devNull, poolsInScope),
       liq_capped_share: share(liqCapped, poolsInScope),
       truncated_slice_share: share(listing?.truncated ?? 0, listing?.slices ?? 0),
       invalid_item_share: share(listing?.invalid ?? 0, listing?.listed ?? 0),
+      // Forward-table probe (diagnostic only): forward pools of the probe hours missing from megafilter.
+      forward_probe_loss: share(fwdProbe?.missing ?? 0, fwdProbe?.fwd ?? 0),
+      forward_probe_pools: fwdProbe?.fwd ?? 0,
       anomalous_by_label: anomalous,
     },
   };
