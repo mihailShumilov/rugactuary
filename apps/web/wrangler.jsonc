@@ -20,7 +20,8 @@
   "vars": {
     "MODE": "live",
     "COMMITTER_ADDRESS": "Bbjw92wJBskZK3obt5FyELXvGa9uiWwiSoj8Jfi2ytMN",
-    "PUBLIC_BASE_URL": "https://rugactuary.com"
+    "PUBLIC_BASE_URL": "https://rugactuary.com",
+    "MODEL_HASH": "8d82a06770da9b090d4d0a5e517c76b94b9c4bd147c47cd16276c7a72091249f"
   },
   "routes": [
     { "pattern": "rugactuary.com", "custom_domain": true },

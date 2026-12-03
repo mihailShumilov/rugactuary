@@ -41,5 +41,12 @@
   "durable_objects": { "bindings": [{ "name": "CG_GATE", "class_name": "CoinGeckoGate" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CoinGeckoGate"] }],
   "workflows": [{ "name": "backfill", "binding": "BACKFILL", "class_name": "BackfillWorkflow" }],
-  "vars": { "MODE": "live", "CG_RPM_LIMIT": "450", "CG_CREDIT_HARD_CAP": "400000", "CG_DAILY_SOFT_CAP": "30000" }
+  "vars": {
+    "MODE": "live",
+    "CG_RPM_LIMIT": "450",
+    "CG_CREDIT_HARD_CAP": "400000",
+    "CG_DAILY_SOFT_CAP": "30000",
+    "PROTOCOL_HASH": "7b0d0bd93e70b4d0d69853e20f0e8db80283d4eb52df2e9cac1deb2097c9485d",
+    "MODEL_HASH": "8d82a06770da9b090d4d0a5e517c76b94b9c4bd147c47cd16276c7a72091249f"
+  }
 }
