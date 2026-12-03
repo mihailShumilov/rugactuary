@@ -4,10 +4,10 @@
   const host = window.location.hostname;
   if (host !== "rugactuary.com" && host !== "www.rugactuary.com") return;
   window.dataLayer = window.dataLayer || [];
-  // The page has a wallet buy flow: whatever the container publishes, only Google's own tags (GA4) may run.
-  // Custom HTML / custom JS are also blocked by the CSP; this list also stops sandboxed custom templates.
+  // The page has a wallet buy flow: whatever the container publishes, custom HTML / JS and non-Google scripts,
+  // pixels and iframes never run (the CSP blocks inline script and non-Google hosts as well). No allowlist: GTM's
+  // "google" class does not cover the Google tag (GA4), which then sends nothing.
   window.dataLayer.push({
-    "gtm.allowlist": ["google"],
     "gtm.blocklist": ["customScripts", "html", "nonGoogleScripts", "nonGooglePixels", "nonGoogleIframes"],
   });
   window.dataLayer.push({ "gtm.start": Date.now(), event: "gtm.js" });
