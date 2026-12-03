@@ -6,8 +6,9 @@ import { collectDeps, collectTick } from "./collector/collect";
 import { runCommitter } from "./committer/committer";
 import { committerConfigured, committerDeps, jsonLog, redact } from "./committer/runtime";
 import { pilotTick } from "./pilot/m0-pilot";
+import { runNightlyMetrics, runResolveCron } from "./resolver/runtime";
 
-/** Cron dispatch (BUILD_SPEC §6.6). Stubs until M2, except the M0 pilot on the collect tick. */
+/** Cron dispatch (BUILD_SPEC §6.6): collect (pilot, collector, committer), resolve, nightly metrics. */
 export async function handleScheduled(controller: ScheduledController, env: Env): Promise<string> {
   const job =
     controller.cron === CRON_COLLECT
@@ -17,7 +18,7 @@ export async function handleScheduled(controller: ScheduledController, env: Env)
         : controller.cron === CRON_NIGHTLY
           ? "nightly"
           : "unknown";
-  console.log(JSON.stringify({ level: "info", event: `cron.${job}`, cron: controller.cron, stub: true }));
+  console.log(JSON.stringify({ level: "info", event: `cron.${job}`, cron: controller.cron }));
   if (job === "collect" && env.MODE === "live" && env.COINGECKO_API_KEY) {
     try {
       const gate = env.CG_GATE.get(env.CG_GATE.idFromName("global"));
@@ -60,5 +61,10 @@ export async function handleScheduled(controller: ScheduledController, env: Env)
       });
     }
   }
+  if (job === "resolve" && env.MODE === "live") {
+    // Resolver (BUILD_SPEC §6.6 B): outcomes, resolve batches, hourly metrics. Budget refusals wait for the next hour.
+    await runResolveCron(env, jsonLog);
+  }
+  if (job === "nightly" && env.MODE === "live") await runNightlyMetrics(env, jsonLog);
   return job;
 }

@@ -10,6 +10,7 @@
 import {
   buildBatch,
   COMMIT_WINDOW_S,
+  OutcomeRecord as OutcomeRecordSchema,
   type PredictionRecord,
   PredictionRecord as PredictionRecordSchema,
   predictionId,
@@ -228,6 +229,7 @@ export async function advanceBatch(deps: CommitterDeps, batch: BatchRow): Promis
       // Write / re-assert the public file before every send, from the frozen members.
       await writeBatchFile(deps, row, members);
     }
+    if (row.kind === "resolve") await writeResolveFile(deps, row);
 
     await checkBalance(deps);
     const prepared = await chain.prepare(row.memo);
@@ -270,6 +272,31 @@ async function writeBatchFile(deps: CommitterDeps, row: BatchRow, members: reado
   await deps.files.put(batchFileKey(row.batchId), built.jsonl, "application/x-ndjson; charset=utf-8");
 }
 
+/**
+ * Resolve batches (written by the resolver): rebuild from the stored outcome records, check root and count
+ * against the built row, and (re)write the public JSONL. No s − t0 deadline applies to outcomes.
+ */
+async function writeResolveFile(deps: CommitterDeps, row: BatchRow): Promise<void> {
+  const rows = await deps.store.resolveOutcomes(row.batchId);
+  const records = rows.map((r) => {
+    if (r.recordJcs === null) throw new InvariantViolation(`${row.batchId}: outcome ${r.predictionId} has no record`);
+    let json: unknown;
+    try {
+      json = JSON.parse(r.recordJcs);
+    } catch {
+      throw new InvariantViolation(`${row.batchId}: outcome ${r.predictionId} record is not JSON`);
+    }
+    const parsed = OutcomeRecordSchema.safeParse(json);
+    if (!parsed.success || parsed.data.prediction_id !== r.predictionId)
+      throw new InvariantViolation(`${row.batchId}: outcome ${r.predictionId} fails the schema`);
+    return parsed.data;
+  });
+  if (records.length === 0) throw new InvariantViolation(`${row.batchId}: resolve batch without outcomes`);
+  const built = await buildBatch(records);
+  if (built.root !== row.merkleRoot || built.n !== row.n) throw new InvariantViolation(`${row.batchId}: root changed`);
+  await deps.files.put(batchFileKey(row.batchId), built.jsonl, "application/x-ndjson; charset=utf-8");
+}
+
 async function checkBalance(deps: CommitterDeps): Promise<void> {
   try {
     const lamports = await deps.chain.balance();
@@ -291,6 +318,7 @@ async function finalize(
   await deps.store.markConfirmed(row.batchId, row.txSig, { slot, blockTime });
   // Re-assert the committed bytes (guards against any overwrite since the send).
   if (members.length > 0) await writeBatchFile(deps, row, members);
+  if (row.kind === "resolve") await writeResolveFile(deps, row);
   const violations = members.filter((m) => !withinCommitWindow(m.t0, blockTime)).length;
   if (violations > 0) {
     // Committed records are never removed (protocol P1 §2); the verifier reports them.

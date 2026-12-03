@@ -1,32 +1,34 @@
-"""`uv run rugml {pull,train,evaluate,export,golden}`."""
+"""`uv run rugml {pull,synth,train,export,golden,evaluate}`."""
 
 import argparse
 from collections.abc import Callable
 
-from rugml import data, evaluate, export, golden, train
+from rugml import data, evaluate, export, golden, synth_cli, train
 
-COMMANDS: dict[str, tuple[str, Callable[[], None]]] = {
-    "pull": ("download datasets from R2", data.run),
-    "train": ("train baselines + LightGBM, calibrate", train.run),
-    "evaluate": ("write report.json (Brier, log loss, AUC, ECE, reliability)", evaluate.run),
-    "export": ("write model.json (rug-actuary-model/v1)", export.run),
-    "golden": ("write golden.json parity vectors", golden.run),
+Command = tuple[str, Callable[[argparse.ArgumentParser], None], Callable[[argparse.Namespace], int]]
+
+COMMANDS: dict[str, Command] = {
+    "pull": ("download datasets from R2", data.add_args, data.run),
+    "synth": ("write synthetic rows with a known signal (tests and fixtures only)", synth_cli.add_args, synth_cli.run),
+    "train": ("fit baseline A, baseline B and LightGBM per head, calibrate → fitted.json", train.add_args, train.run),
+    "export": ("write model.json (rug-actuary-model/v1) with model_hash", export.add_args, export.run),
+    "golden": ("write golden.json parity vectors", golden.add_args, golden.run),
+    "evaluate": ("score the validation fold once per model hash → report.json", evaluate.add_args, evaluate.run),
 }
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="rugml", description="Rug Actuary offline ML")
     sub = parser.add_subparsers(dest="command", required=True)
-    for name, (help_text, _) in COMMANDS.items():
-        sub.add_parser(name, help=help_text)
+    for name, (help_text, add_args, _) in COMMANDS.items():
+        add_args(sub.add_parser(name, help=help_text))
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        COMMANDS[args.command][1]()
+        return COMMANDS[args.command][2](args)
     except NotImplementedError as exc:
         print(f"{exc} (stub)")
         return 2
-    return 0

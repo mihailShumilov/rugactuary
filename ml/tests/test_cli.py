@@ -9,10 +9,10 @@ def test_versions_are_pre_registered() -> None:
 
 
 def test_cli_commands() -> None:
-    assert list(COMMANDS) == ["pull", "train", "evaluate", "export", "golden"]
-    assert build_parser().parse_args(["train"]).command == "train"
+    assert list(COMMANDS) == ["pull", "synth", "train", "export", "golden", "evaluate"]
+    assert build_parser().parse_args(["train", "--data", "x", "--out", "y"]).command == "train"
 
 
-def test_stub_returns_2(capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["export"]) == 2
+def test_pull_is_a_stub(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["pull"]) == 2
     assert "not implemented" in capsys.readouterr().out

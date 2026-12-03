@@ -1,0 +1,180 @@
+import fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import {
+  constantProductSlippage,
+  expectedLoss,
+  maxPositionSize,
+  S_MIN_USD,
+  SizingError,
+  type SizingInput,
+  sizeCap,
+  sizePosition,
+  tailLoss,
+} from "./sizing";
+
+const noSlip = { slipIn: () => 0, slipOutDead: () => 0 };
+
+function input(over: Partial<SizingInput> = {}): SizingInput {
+  const reserveT0Usd = over.reserveT0Usd ?? 100_000;
+  return {
+    p: 0.5,
+    lgd: 0.9,
+    lgdP90: 0.98,
+    survivorLoss: 0.1,
+    reserveT0Usd,
+    budgetUsd: 50,
+    ...constantProductSlippage(reserveT0Usd, 0),
+    ...over,
+  };
+}
+
+describe("sizing (hand-computed)", () => {
+  it("S_cap = min(2% reserve_t0, $25,000)", () => {
+    // BUILD_SPEC §7.8: 2% of $100,000 = $2,000; 2% of $5,000,000 = $100,000 → capped at $25,000.
+    expect(sizeCap(100_000)).toBe(2_000);
+    expect(sizeCap(5_000_000)).toBe(25_000);
+  });
+
+  it("no slippage: EL rate = p·LGD + (1−p)·Ls, S* = B / rate", () => {
+    // 0.5·0.9 + 0.5·0.1 = 0.5 → S* = $50 / 0.5 = $100; Tail(100) = 100·0.98 = $98.
+    const r = sizePosition(input({ ...noSlip, reserveT0Usd: 1_000_000 }));
+    expect(r.baseLossFrac).toBeCloseTo(0.5, 15);
+    expect(r.sStar).toBe(100);
+    expect(r.elAtSStar).toBeCloseTo(50, 9);
+    expect(r.tailAtSStar).toBeCloseTo(98, 9);
+  });
+
+  it("Ls is floored at 0", () => {
+    // p = 0.5, LGD = 0.9, Ls = −0.4 → rate 0.45 (not 0.25); S* = 45 / 0.45 = $100.
+    const r = sizePosition(input({ ...noSlip, survivorLoss: -0.4, budgetUsd: 45 }));
+    expect(r.baseLossFrac).toBeCloseTo(0.45, 15);
+    expect(r.sStar).toBe(100);
+  });
+
+  it("EL and Tail with constant-product slippage (f = 0)", () => {
+    // reserve_t0 $100,000: entry side y = $50,000; death reserve $15,000 → side $7,500.
+    // EL(1,000) = 1,000·(0.5 + 1,000/51,000 + 1,000/8,500) = 500 + 19.607843… + 117.647058… = 637.254901…
+    const x = input();
+    expect(expectedLoss(x, 1_000)).toBeCloseTo(500 + 1_000 / 51 + 2_000 / 17, 9);
+    // Tail(1,000) = 1,000·(0.98 + 1,000/51,000) = 980 + 19.607843…
+    expect(tailLoss(x, 1_000)).toBeCloseTo(980 + 1_000 / 51, 9);
+  });
+
+  it("S* is the largest cent with EL ≤ B", () => {
+    const x = input({ budgetUsd: 300 });
+    const r = sizePosition(x);
+    expect(r.sStar).toBeGreaterThan(0);
+    expect(r.sStar).toBeLessThan(r.sCap);
+    expect(expectedLoss(x, r.sStar)).toBeLessThanOrEqual(300);
+    expect(expectedLoss(x, r.sStar + 0.01)).toBeGreaterThan(300);
+  });
+
+  it("S* = S_cap when the cap is affordable", () => {
+    // reserve $100,000 → cap $2,000; EL(2,000) = 2,000·(0.5 + 2/52 + 2/9.5) ≈ $1,498 ≤ $10,000.
+    expect(maxPositionSize(input({ budgetUsd: 10_000 }))).toBe(2_000);
+  });
+
+  it("S* = 0 when even S_min breaks the budget", () => {
+    // EL(S_min = $1) ≈ 0.5 > B = $0.4.
+    expect(maxPositionSize(input({ budgetUsd: 0.4 }))).toBe(0);
+    expect(maxPositionSize(input({ budgetUsd: 0 }))).toBe(0);
+    expect(sizePosition(input({ budgetUsd: 0 })).elAtSStar).toBe(0);
+  });
+
+  it("curve flags sizes above the cap", () => {
+    const r = sizePosition(input({ reserveT0Usd: 25_000, ...constantProductSlippage(25_000, 0.0025) }));
+    expect(r.sCap).toBe(500);
+    expect(r.curve.filter((c) => c.aboveCap).map((c) => c.sizeUsd)).toEqual([1_000, 2_500, 5_000, 10_000]);
+  });
+
+  it("rejects bad inputs", () => {
+    expect(() => maxPositionSize(input({ p: 1.1 }))).toThrow(SizingError);
+    expect(() => maxPositionSize(input({ lgd: Number.NaN }))).toThrow(SizingError);
+    expect(() => maxPositionSize(input({ budgetUsd: -1 }))).toThrow(SizingError);
+    expect(() => maxPositionSize(input({ reserveT0Usd: 0, ...noSlip }))).toThrow(SizingError);
+  });
+});
+
+describe("sizing (properties)", () => {
+  const prob = fc.double({ min: 0, max: 1, noNaN: true });
+  const reserve = fc.double({ min: 25_000, max: 1e8, noNaN: true });
+  const budget = fc.double({ min: 0, max: 50_000, noNaN: true });
+  const size = fc.double({ min: 0, max: 25_000, noNaN: true });
+  const fee = fc.double({ min: 0, max: 0.02, noNaN: true });
+  const ls = fc.double({ min: -1, max: 1, noNaN: true });
+  const sorted = (a: number, b: number): [number, number] => (a <= b ? [a, b] : [b, a]);
+  const mk = (p: number, lgd: number, l: number, r: number, f: number, b: number): SizingInput => ({
+    p,
+    lgd,
+    lgdP90: Math.max(lgd, 0.5),
+    survivorLoss: l,
+    reserveT0Usd: r,
+    budgetUsd: b,
+    ...constantProductSlippage(r, f),
+  });
+
+  it("EL is non-decreasing in p (when LGD ≥ max(Ls, 0)), LGD and S", () => {
+    fc.assert(
+      fc.property(prob, prob, prob, ls, reserve, fee, size, size, (a, b, lgd, l, r, f, s1, s2) => {
+        const [lo, hi] = sorted(a, b);
+        const [sa, sb] = sorted(s1, s2);
+        const ls0 = Math.min(l, lgd);
+        const x = mk(lo, lgd, ls0, r, f, 0);
+        expect(expectedLoss({ ...x, p: hi }, sa)).toBeGreaterThanOrEqual(expectedLoss(x, sa) - 1e-9);
+        expect(expectedLoss({ ...x, lgd: Math.min(1, lgd + 0.1) }, sa)).toBeGreaterThanOrEqual(
+          expectedLoss(x, sa) - 1e-9,
+        );
+        expect(expectedLoss(x, sb)).toBeGreaterThanOrEqual(expectedLoss(x, sa) - 1e-9);
+      }),
+    );
+  });
+
+  it("S* ∈ {0} ∪ [S_min, S_cap], EL(S*) ≤ B", () => {
+    fc.assert(
+      fc.property(prob, prob, ls, reserve, fee, budget, (p, lgd, l, r, f, b) => {
+        const x = mk(p, lgd, l, r, f, b);
+        const s = maxPositionSize(x);
+        expect(s).toBeLessThanOrEqual(sizeCap(r));
+        expect(s === 0 || s >= S_MIN_USD).toBe(true);
+        expect(expectedLoss(x, s)).toBeLessThanOrEqual(b + 1e-9);
+      }),
+    );
+  });
+
+  it("S* is non-decreasing in B and non-increasing in p", () => {
+    fc.assert(
+      fc.property(prob, prob, prob, ls, reserve, fee, budget, budget, (a, b, lgd, l, r, f, b1, b2) => {
+        const [blo, bhi] = sorted(b1, b2);
+        const [plo, phi] = sorted(a, b);
+        const ls0 = Math.min(l, lgd);
+        expect(maxPositionSize(mk(plo, lgd, ls0, r, f, bhi))).toBeGreaterThanOrEqual(
+          maxPositionSize(mk(plo, lgd, ls0, r, f, blo)),
+        );
+        expect(maxPositionSize(mk(phi, lgd, ls0, r, f, blo))).toBeLessThanOrEqual(
+          maxPositionSize(mk(plo, lgd, ls0, r, f, blo)),
+        );
+      }),
+    );
+  });
+
+  it("S* is non-decreasing in reserve", () => {
+    fc.assert(
+      fc.property(prob, prob, ls, reserve, reserve, fee, budget, (p, lgd, l, r1, r2, f, b) => {
+        const [rlo, rhi] = sorted(r1, r2);
+        // Different caps change the bisection path; allow one cent of rounding.
+        expect(maxPositionSize(mk(p, lgd, l, rhi, f, b))).toBeGreaterThanOrEqual(
+          maxPositionSize(mk(p, lgd, l, rlo, f, b)) - 0.01,
+        );
+      }),
+    );
+  });
+
+  it("S* = 0 whenever S_min · (p·LGD) > B", () => {
+    fc.assert(
+      fc.property(prob, prob, ls, reserve, fee, fc.double({ min: 0, max: 1, noNaN: true }), (p, lgd, l, r, f, b) => {
+        fc.pre(S_MIN_USD * p * lgd > b);
+        expect(maxPositionSize(mk(p, lgd, l, r, f, b))).toBe(0);
+      }),
+    );
+  });
+});

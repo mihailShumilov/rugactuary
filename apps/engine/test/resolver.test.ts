@@ -1,0 +1,471 @@
+import { env } from "cloudflare:workers";
+import type { AcquireResult, Gate } from "@rug-actuary/coingecko";
+import {
+  buildBatch,
+  buildPredictionRecords,
+  canonicalize,
+  commitBatchesHash,
+  type DecisionPointInput,
+  formatBrier,
+  type HeadH,
+  type HeadInput,
+  HOUR_S,
+  leafHash,
+  OutcomeRecord,
+  type PredictionRecord,
+  parseBatchJsonl,
+  predictionId,
+  resolveBatchBrier,
+  toHex,
+  windowEnd,
+} from "@rug-actuary/core";
+import type { CommitStatus, PreparedMemo, Signature } from "@rug-actuary/solana";
+import { beforeEach, describe, expect, it } from "vitest";
+import { makeClient } from "../src/collector/cg";
+import { advanceBatch, batchFileKey } from "../src/committer/committer";
+import { D1CommitterStore } from "../src/committer/d1-store";
+import type { Chain, LogFields } from "../src/committer/ports";
+import { r2PublicFiles } from "../src/committer/runtime";
+import { computeMetricsSnapshot, writeMetricsSnapshot } from "../src/resolver/metrics";
+import { type ResolverDeps, resolveTick } from "../src/resolver/resolve";
+import { runResolveCron } from "../src/resolver/runtime";
+
+const S = 1_796_300_000 + 1234; // commit block_time
+const T0 = S - 900;
+const E24 = windowEnd(S, 24);
+const MODEL = "c".repeat(64);
+const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+const pool = (i: number) => `R${B58[i % 58]}${"1".repeat(42)}`;
+const PRICE = 0.000123;
+const RESERVE = 40_000;
+
+const okGate: Gate = { acquire: async () => ({ ok: true }) as AcquireResult, record: async () => {} };
+const budgetGate: Gate = {
+  acquire: async () => ({ ok: false, budgetExceeded: "daily" }) as AcquireResult,
+  record: async () => {},
+};
+const logs: Array<{ event: string; fields: LogFields }> = [];
+
+type Candles = number[][];
+/** OHLCV route: per pool either candles (newest first, like the API) or an HTTP status. */
+function ohlcvFetch(byPool: Map<string, Candles | number>, calls: string[]) {
+  return (async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    calls.push(url.pathname + url.search);
+    const m = url.pathname.match(/\/pools\/([^/]+)\/ohlcv\/hour$/);
+    const v = m ? byPool.get(m[1] as string) : undefined;
+    if (v === undefined || typeof v === "number") return new Response("nope", { status: v ?? 404 });
+    return new Response(
+      JSON.stringify({ data: { id: "x", type: "ohlcv_request_response", attributes: { ohlcv_list: v } }, meta: {} }),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+}
+
+/** Hourly candles for c ∈ [e − n h, e − 1 h], newest first; plus one candle at c = e (must be ignored). */
+function candles(e: number, n: number, close: (k: number) => number, vol = 50): Candles {
+  const out: Candles = [[e, 9, 9, 9, 9, 1e6]];
+  for (let k = 1; k <= n; k++) out.push([e - k * HOUR_S, 1, 1, 1, close(k), vol]);
+  return out;
+}
+
+function deps(now: number, byPool: Map<string, Candles | number>, calls: string[], gate: Gate = okGate): ResolverDeps {
+  return {
+    db: env.DB,
+    cg: makeClient({ apiKey: "test-key", gate, raw: env.RAW, fetchImpl: ohlcvFetch(byPool, calls) }),
+    store: new D1CommitterStore(env.DB),
+    now: () => now,
+    log: (_l, event, fields = {}) => logs.push({ event, fields }),
+    protocolHash: "e".repeat(64),
+    publicBaseUrl: "https://ra.example",
+  };
+}
+
+const head: HeadInput = { pDeath: 0.3, pA: 0.25, pB: null, lgd: 0.9, elFrac: 0.3 };
+
+/** A confirmed commit batch with one decision point (3 heads) per pool index. */
+async function seedCommitted(batch: string, pools: number[], blockTime = S): Promise<PredictionRecord[]> {
+  await env.DB.prepare(
+    `INSERT INTO batches (batch_id, kind, created_at, n, merkle_root, memo, status, tx_sig, slot, block_time)
+     VALUES (?, 'commit', ?, ?, ?, 'RA1|commit|x', 'confirmed', 'sig', 1, ?)`,
+  )
+    .bind(batch, blockTime - 60, pools.length * 3, "0".repeat(64), blockTime)
+    .run();
+  const all: PredictionRecord[] = [];
+  for (const i of pools) {
+    const dp: DecisionPointInput = {
+      batch,
+      pool: pool(i),
+      mint: `M${"1".repeat(42)}`,
+      dex: "pumpswap",
+      quote: "SOL",
+      t0: T0,
+      offsetH: 6,
+      model: MODEL,
+      fv: "F1",
+      lv: "L1",
+      featuresSha256: "d".repeat(64),
+      gtScoreT0: 40,
+      priceT0: PRICE,
+      reserveT0: RESERVE,
+    };
+    const recs = buildPredictionRecords(dp, { 24: head, 72: head, 168: { ...head, pDeath: 0.6 } });
+    for (const r of recs) {
+      const jcs = canonicalize(r);
+      await env.DB.prepare(
+        `INSERT INTO predictions (id, batch_id, pool_address, t0, offset_h, h, status, model_hash, feature_version,
+          label_version, p_death, el_frac, lgd, price_t0, reserve_t0, gt_score_t0, record_jcs, leaf_hash)
+         VALUES (?, ?, ?, ?, ?, ?, 'committed', ?, 'F1', 'L1', ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+        .bind(
+          predictionId(batch, r.pool, r.h),
+          batch,
+          r.pool,
+          T0,
+          6,
+          r.h,
+          MODEL,
+          r.p_death,
+          r.el_frac,
+          r.lgd,
+          r.price_t0,
+          r.reserve_t0,
+          r.gt_score_t0,
+          jcs,
+          toHex(await leafHash(new TextEncoder().encode(jcs))),
+        )
+        .run();
+      all.push(r);
+    }
+  }
+  return all;
+}
+
+async function observe(
+  p: string,
+  e: number,
+  kind: "end" | "recheck",
+  at: number,
+  present: boolean,
+  reserve: number | null,
+) {
+  await env.DB.prepare(
+    `INSERT INTO reserve_observations (pool_address, e, kind, observed_at, present, reserve_usd) VALUES (?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(p, e, kind, at, present ? 1 : 0, reserve)
+    .run();
+}
+
+const outcome = (id: string) =>
+  env.DB.prepare("SELECT * FROM outcomes WHERE prediction_id = ?").bind(id).first<Record<string, unknown>>();
+const ohlcvRow = (id: string) =>
+  env.DB.prepare("SELECT * FROM resolver_ohlcv WHERE prediction_id = ?").bind(id).first<Record<string, unknown>>();
+
+class FakeChain implements Chain {
+  readonly address = "Comm1tter11111111111111111111111111111111111";
+  memos: string[] = [];
+  async prepare(memo: string): Promise<PreparedMemo> {
+    this.memos.push(memo);
+    return {
+      signature: `rsig${this.memos.length}${"x".repeat(60)}` as Signature,
+      wire: "AA==" as PreparedMemo["wire"],
+      lastValidBlockHeight: 1000n,
+      computeUnitLimit: 20_000,
+      microLamports: 1_000n,
+      unitsConsumed: 5_000n,
+    };
+  }
+  async send(p: PreparedMemo): Promise<Signature> {
+    return p.signature;
+  }
+  async status(signature: Signature): Promise<CommitStatus> {
+    return { state: "confirmed", signature, slot: 77n, blockTime: E24 + 5000 };
+  }
+  async wait(signature: Signature): Promise<CommitStatus> {
+    return this.status(signature);
+  }
+  async balance(): Promise<bigint> {
+    return 50_000_000n;
+  }
+}
+
+beforeEach(async () => {
+  for (const t of ["outcomes", "resolver_ohlcv", "reserve_observations", "predictions", "batches", "metrics_snapshots"])
+    await env.DB.prepare(`DELETE FROM ${t}`).run();
+  logs.length = 0;
+});
+
+describe("resolver", () => {
+  it("happy path: price death and alive rows, one resolve batch for the 24 h head, committed with its memo", async () => {
+    const batch = "c-2026-12-03T10:15Z-cccccccc";
+    const recs = await seedCommitted(batch, [1, 2]);
+    const [alivePool, deadPool] = [pool(1), pool(2)];
+    const byPool = new Map<string, Candles | number>([
+      [alivePool, candles(E24, 26, () => PRICE)],
+      [deadPool, candles(E24, 26, (k) => (k <= 3 ? PRICE / 20 : PRICE))],
+    ]);
+    await observe(alivePool, E24, "end", E24 + 60, true, 35_000);
+    await observe(deadPool, E24, "end", E24 + 60, true, 35_000);
+
+    // Before e + 1 h nothing is attempted.
+    const calls: string[] = [];
+    const early = await resolveTick(deps(E24 + 3000, byPool, calls));
+    expect(calls).toHaveLength(0);
+    expect(early.candidates).toBe(0);
+
+    const now = E24 + HOUR_S + 420;
+    const s = await resolveTick(deps(now, byPool, calls));
+    expect(s).toMatchObject({ ohlcvCalls: 2, ohlcvValid: 2, dead: 1, alive: 1, unresolvable: 0, invalid: 0 });
+    expect(calls).toHaveLength(2);
+    const q = new URL(`https://x${calls[0]}`).searchParams;
+    expect(Object.fromEntries(q)).toMatchObject({
+      aggregate: "1",
+      currency: "usd",
+      token: "base",
+      include_empty_intervals: "true",
+      before_timestamp: String(E24),
+      limit: "26",
+    });
+
+    const aliveId = predictionId(batch, alivePool, 24);
+    const deadId = predictionId(batch, deadPool, 24);
+    expect(await outcome(aliveId)).toMatchObject({ status: "alive", died: 0, end_reserve_usd: 35_000, h: 24 });
+    expect(await outcome(deadId)).toMatchObject({
+      status: "dead",
+      death_reason: "price",
+      death_time: E24 - 2 * HOUR_S,
+      end_price_ratio: 0.05,
+      reserve_observed_at: E24 + 60,
+    });
+    const ohlcv = await ohlcvRow(aliveId);
+    expect(ohlcv).toMatchObject({ status: "valid", attempts: 1 });
+    expect(await env.RAW.head(ohlcv?.raw_key as string)).not.toBeNull();
+
+    // One resolve batch (24 h head), built with the batch Brier and the for= hash.
+    expect(s.batches).toHaveLength(1);
+    const rid = s.batches[0] as string;
+    expect(rid).toMatch(/^r-.*-24h$/);
+    const brow = await env.DB.prepare("SELECT * FROM batches WHERE batch_id = ?")
+      .bind(rid)
+      .first<Record<string, unknown>>();
+    const outs = [await outcome(aliveId), await outcome(deadId)].map((o) =>
+      OutcomeRecord.parse(JSON.parse(o?.record_jcs as string)),
+    );
+    const built = await buildBatch(outs);
+    const pmap = new Map(recs.map((r) => [predictionId(r.batch, r.pool, r.h), r.p_death]));
+    const { brier } = resolveBatchBrier(outs, pmap);
+    expect(brier).toBeCloseTo(((0.3 - 0) ** 2 + (0.3 - 1) ** 2) / 2, 12);
+    const forHash = (await commitBatchesHash([batch])).slice(0, 12);
+    expect(brow).toMatchObject({ kind: "resolve", status: "built", n: 2, merkle_root: built.root });
+    expect(brow?.memo).toBe(`RA1|resolve|${rid}|${built.root}|n=2|brier=${formatBrier(brier)}|for=${forHash}`);
+
+    // The committer writes the outcomes JSONL before the send and confirms.
+    const cdeps = {
+      store: new D1CommitterStore(env.DB),
+      files: r2PublicFiles(env.PUBLIC),
+      chain: new FakeChain(),
+      now: () => now,
+      log: () => {},
+      protocolHash: "e".repeat(64),
+      publicBaseUrl: "https://ra.example",
+    };
+    const store = new D1CommitterStore(env.DB);
+    const res = await advanceBatch(cdeps, (await store.getBatch(rid)) ?? expect.fail("no batch"));
+    expect(res.state).toBe("confirmed");
+    const file = await env.PUBLIC.get(batchFileKey(rid));
+    const parsed = parseBatchJsonl(new Uint8Array(await (file as R2ObjectBody).arrayBuffer()));
+    expect((await buildBatch(parsed)).root).toBe(built.root);
+
+    // Idempotent: a second run makes no call and writes nothing new.
+    const again = await resolveTick(deps(now + 60, byPool, calls));
+    expect(calls).toHaveLength(2);
+    expect(again.batches).toHaveLength(0);
+    expect(again.candidates).toBe(0);
+  });
+
+  it("delisted: three failed OHLCV attempts, absent at e and at the re-check", async () => {
+    const batch = "c-2026-12-03T10:30Z-cccccccc";
+    await seedCommitted(batch, [3]);
+    const p = pool(3);
+    const id = predictionId(batch, p, 24);
+    const byPool = new Map<string, Candles | number>([[p, 404]]);
+    const calls: string[] = [];
+    await observe(p, E24, "end", E24 + 120, false, null);
+
+    const runAt = async (dt: number) => resolveTick(deps(E24 + dt, byPool, calls));
+    await runAt(HOUR_S + 420);
+    expect(calls).toHaveLength(1);
+    await runAt(2 * HOUR_S + 420); // not due
+    expect(calls).toHaveLength(1);
+    await runAt(6 * HOUR_S + 420);
+    expect(calls).toHaveLength(2);
+    const third = await runAt(24 * HOUR_S + 420);
+    expect(calls).toHaveLength(3);
+    expect(await ohlcvRow(id)).toMatchObject({ status: "failed", attempts: 3, last_error: "http_404" });
+    expect(third.waiting).toBeGreaterThan(0); // waiting for the re-check window
+    expect(await outcome(id)).toBeNull();
+
+    // The first successful response in [e + 24 h, e + 26 h] is the re-check: no need to wait for the window end.
+    await observe(p, E24, "recheck", E24 + 24 * HOUR_S + 900, false, null);
+    const done = await runAt(25 * HOUR_S + 420);
+    expect(done.dead).toBe(1);
+    expect(calls).toHaveLength(3);
+    expect(await outcome(id)).toMatchObject({
+      status: "dead",
+      death_reason: "delisted",
+      death_time: E24,
+      end_price: null,
+    });
+  });
+
+  it("unresolvable: ohlcv after 3 attempts when the pool is present at e", async () => {
+    const batch = "c-2026-12-03T10:45Z-cccccccc";
+    await seedCommitted(batch, [4]);
+    const p = pool(4);
+    const id = predictionId(batch, p, 24);
+    const byPool = new Map<string, Candles | number>([[p, []]]); // empty series every time
+    const calls: string[] = [];
+    await observe(p, E24, "end", E24 + 60, true, 30_000);
+    for (const dt of [1, 6, 23]) await resolveTick(deps(E24 + dt * HOUR_S + 420, byPool, calls));
+    expect(calls).toHaveLength(2);
+    expect(await outcome(id)).toBeNull();
+    const s = await resolveTick(deps(E24 + 24 * HOUR_S + 420, byPool, calls));
+    expect(calls).toHaveLength(3);
+    expect(s.unresolvable).toBe(1);
+    expect(await outcome(id)).toMatchObject({
+      status: "unresolvable",
+      reason: "ohlcv",
+      died: null,
+      end_reserve_usd: 30_000,
+    });
+    const row = await ohlcvRow(id);
+    expect(row).toMatchObject({ last_error: "empty" });
+    const log = JSON.parse(row?.attempts_log as string) as { at: number; error: string }[];
+    expect(log.map((x) => x.at - E24)).toEqual([1, 6, 24].map((k) => k * HOUR_S + 420));
+    expect(log.every((x) => x.error === "empty")).toBe(true);
+  });
+
+  it("unresolvable: reserve when the collector has no observation in [e, e + 2 h]", async () => {
+    const batch = "c-2026-12-03T11:00Z-cccccccc";
+    await seedCommitted(batch, [5]);
+    const p = pool(5);
+    const id = predictionId(batch, p, 24);
+    const byPool = new Map<string, Candles | number>([[p, candles(E24, 26, () => PRICE)]]);
+    const calls: string[] = [];
+    const first = await resolveTick(deps(E24 + HOUR_S + 420, byPool, calls));
+    expect(first.waiting).toBe(1);
+    expect(await outcome(id)).toBeNull();
+    const second = await resolveTick(deps(E24 + 3 * HOUR_S + 420, byPool, calls));
+    expect(second.unresolvable).toBe(1);
+    expect(calls).toHaveLength(1); // the stored series is reused
+    expect(await outcome(id)).toMatchObject({ status: "unresolvable", reason: "reserve", reserve_observed_at: null });
+  });
+
+  it("a budget refusal is not an attempt and never labels a row", async () => {
+    const batch = "c-2026-12-03T11:15Z-cccccccc";
+    await seedCommitted(batch, [6]);
+    const p = pool(6);
+    const id = predictionId(batch, p, 24);
+    const byPool = new Map<string, Candles | number>([[p, candles(E24, 26, () => PRICE / 100)]]);
+    const calls: string[] = [];
+    const refused = await resolveTick(deps(E24 + 24 * HOUR_S + 420, byPool, calls, budgetGate));
+    expect(refused.ohlcvStopped).toBe("budget:daily");
+    expect(calls).toHaveLength(0);
+    expect(await ohlcvRow(id)).toBeNull();
+    expect(await outcome(id)).toBeNull();
+    const ok = await resolveTick(deps(E24 + 25 * HOUR_S + 420, byPool, calls));
+    expect(ok.dead).toBe(1);
+    expect(await outcome(id)).toMatchObject({ status: "dead", death_reason: "price" });
+  });
+
+  it("seals one batch per head and re-seals orphaned outcomes", async () => {
+    const batch = "c-2026-12-03T11:30Z-cccccccc";
+    await seedCommitted(batch, [7]);
+    // A second commit whose 72 h head matures in the same hour as the first one's 24 h head.
+    const batch2 = "c-2026-12-01T11:30Z-cccccccc";
+    await seedCommitted(batch2, [8], S - 48 * HOUR_S);
+    const byPool = new Map<string, Candles | number>([
+      [pool(7), candles(E24, 26, () => PRICE / 100)],
+      [pool(8), candles(E24, 74, () => PRICE / 100)],
+    ]);
+    const calls: string[] = [];
+    const s = await resolveTick(deps(E24 + HOUR_S + 420, byPool, calls));
+    // pool 8: its 24 h head (e − 48 h) and its 72 h head; pool 7: its 24 h head
+    expect(s.dead).toBe(3);
+    expect(s.batches.map((b) => b.slice(-4)).sort()).toEqual(["-24h", "-72h"]);
+    for (const b of s.batches) {
+      const heads = await env.DB.prepare("SELECT DISTINCT h FROM outcomes WHERE resolve_batch_id = ?").bind(b).all();
+      expect(heads.results).toHaveLength(1);
+    }
+
+    // Orphan: outcomes with a batch id that was never sealed get sealed by a later run.
+    const orphanId = "r-2026-12-04T00:00:00Z-24h";
+    const rec = OutcomeRecord.parse(
+      JSON.parse(((await outcome(predictionId(batch, pool(7), 24))) as { record_jcs: string }).record_jcs),
+    );
+    await env.DB.prepare("UPDATE outcomes SET resolve_batch_id = ? WHERE prediction_id = ?")
+      .bind(orphanId, rec.prediction_id)
+      .run();
+    const later = await resolveTick(deps(E24 + 3 * HOUR_S, byPool, calls));
+    expect(later.batches).toContain(orphanId);
+  });
+
+  it("metrics snapshot: per (head, model) and pooled cells with bounds; nightly adds bootstrap CIs", async () => {
+    const batch = "c-2026-12-03T11:45Z-cccccccc";
+    await seedCommitted(batch, [9, 10]);
+    const byPool = new Map<string, Candles | number>([
+      [pool(9), candles(E24, 26, () => PRICE)],
+      [pool(10), candles(E24, 26, () => PRICE / 100)],
+    ]);
+    await observe(pool(9), E24, "end", E24 + 60, true, 35_000);
+    await resolveTick(deps(E24 + HOUR_S + 420, byPool, []));
+    const now = E24 + 2 * HOUR_S;
+    await writeMetricsSnapshot(env.DB, now, () => {}, { bootstrap: false });
+    const row = await env.DB.prepare("SELECT json FROM metrics_snapshots WHERE computed_at = ?")
+      .bind(now)
+      .first<{ json: string }>();
+    const snap = JSON.parse(row?.json ?? "{}");
+    const cell24 = snap.cells.find(
+      (c: { h: number; model_hash: string | null }) => c.h === 24 && c.model_hash === MODEL,
+    );
+    expect(cell24).toMatchObject({ committed: 2, pending: 0 });
+    expect(cell24.metrics).toMatchObject({
+      n: 2,
+      resolved: 2,
+      deaths: 1,
+      survivals: 1,
+      auc: 0.5,
+      sufficient_sample: false,
+    });
+    expect(cell24.metrics.brier).toBeCloseTo(((0.3 - 0) ** 2 + (0.3 - 1) ** 2) / 2, 12);
+    expect(cell24.metrics.delta_brier_a).toBeCloseTo(cell24.metrics.brier - (0.25 ** 2 + 0.75 ** 2) / 2, 12);
+    const pooled168 = snap.cells.find(
+      (c: { h: number; model_hash: string | null }) => c.h === 168 && c.model_hash === null,
+    );
+    expect(pooled168).toMatchObject({ committed: 2, pending: 2, overdue: 0 });
+    const late = await computeMetricsSnapshot(env.DB, E24 + 27 * HOUR_S, { bootstrap: false });
+    expect(late.cells.find((c) => c.h === 72 && c.model_hash === null)).toMatchObject({ pending: 2, overdue: 0 });
+    const later = await computeMetricsSnapshot(env.DB, windowEnd(S, 168) + 27 * HOUR_S, { bootstrap: false });
+    expect(later.cells.find((c) => c.h === 168 && c.model_hash === null)).toMatchObject({ overdue: 2 });
+    expect(pooled168.metrics.brier).toBeNull();
+    const nightly = await computeMetricsSnapshot(env.DB, now, { bootstrap: true, resamples: 50 });
+    const n24 = nightly.cells.find((c) => c.h === (24 as HeadH) && c.model_hash === MODEL);
+    expect(n24?.ci_pool?.brier).not.toBeNull();
+    expect(n24?.ci_day?.brier?.lo).toBeCloseTo(n24?.metrics.brier as number, 12); // one commit day
+  });
+
+  it("resolve cron wiring: resolves through the gate, stores the hourly snapshot, no committer without secrets", async () => {
+    const batch = "c-2026-12-03T12:00Z-cccccccc";
+    await seedCommitted(batch, [11]);
+    const byPool = new Map<string, Candles | number>([[pool(11), candles(E24, 26, () => PRICE / 100)]]);
+    const calls: string[] = [];
+    const now = E24 + HOUR_S + 420;
+    const withKey = Object.assign(Object.create(env) as Env, { COINGECKO_API_KEY: "test-key" });
+    const summary = await runResolveCron(withKey, () => {}, { fetchImpl: ohlcvFetch(byPool, calls), now: () => now });
+    expect(summary).toMatchObject({ dead: 1, ohlcvCalls: 1 });
+    const b = await env.DB.prepare("SELECT status FROM batches WHERE kind = 'resolve'").first<{ status: string }>();
+    expect(b?.status).toBe("built");
+    const snap = await env.DB.prepare("SELECT json FROM metrics_snapshots WHERE computed_at = ?").bind(now).first();
+    expect(snap).not.toBeNull();
+  });
+});
