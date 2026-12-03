@@ -479,6 +479,11 @@ const VALIDATION_STATUS: Record<ValidationEntry["status"], string> = {
   not_applicable: "No validation fold (baseline A model)",
 };
 
+const VALIDATION_FLAG: Record<ValidationEntry["flags"][number], string> = {
+  scored_not_committed: "Scored, not committed: no forecast was committed under this hash.",
+  scored_before_commit: "Scored before the memo committing this hash confirmed on-chain.",
+};
+
 function ValidationSection({ entries }: { entries: ValidationEntry[] }) {
   return (
     <section aria-labelledby="validation-title" className="mt-12">
@@ -499,6 +504,11 @@ function ValidationSection({ entries }: { entries: ValidationEntry[] }) {
                 {HEAD_NAME[v.h]} head · <span className="font-mono text-xs">{shortHash(v.model_hash)}</span>
               </p>
               <p className="mt-1 text-sm">{VALIDATION_STATUS[v.status]}</p>
+              {v.flags.map((f) => (
+                <p key={f} className="mt-1 text-xs font-medium text-risk-mid">
+                  {VALIDATION_FLAG[f]}
+                </p>
+              ))}
               {v.status === "reported" && (
                 <p className="mt-1 font-mono text-sm">
                   Brier {fmtEstimate(v.brier)}
@@ -544,6 +554,11 @@ function ConfirmatorySection({ data }: { data: TrackRecord }) {
           <dd className="font-mono text-xs">
             {fmtInt(r.n)} rows, {fmtInt(r.pools)} pools, {fmtInt(r.deaths)} deaths
           </dd>
+          <dt className="text-muted">Left out</dt>
+          <dd className="font-mono text-xs">
+            {fmtInt(r.unresolvable)} unresolvable, {fmtInt(r.dropped_no_pa)} without a committed p_a
+            {r.rates_hashes.length ? `; baseline A models ${r.rates_hashes.map(shortHash).join(", ")}` : ""}
+          </dd>
           <dt className="text-muted">ΔBrier vs baseline A</dt>
           <dd className="font-mono text-xs">{fmtDelta(r.delta_brier)}</dd>
           <dt className="text-muted">95% CI, pools</dt>
@@ -552,6 +567,12 @@ function ConfirmatorySection({ data }: { data: TrackRecord }) {
           <dd className="font-mono text-xs">{r.ci_day ? fmtInterval(r.ci_day) : "—"}</dd>
           <dt className="text-muted">Model hashes</dt>
           <dd className="font-mono text-xs">{r.hashes.length ? r.hashes.map(shortHash).join(", ") : "—"}</dd>
+          <dt className="text-muted">Resolve batches</dt>
+          <dd className="font-mono text-xs break-all">
+            {r.resolve_batches.length} (confirmed by {fmtUtc(r.analysis_at)})
+          </dd>
+          <dt className="text-muted">Rows sha256</dt>
+          <dd className="font-mono text-xs break-all">{r.rows_sha256}</dd>
           <dt className="text-muted">Computed</dt>
           <dd className="font-mono text-xs">{fmtUtc(r.computed_at)}</dd>
         </dl>
@@ -614,6 +635,7 @@ const KIND_LABEL: Record<BatchSummary["kind"], string> = {
   commit: "Commit",
   resolve: "Resolve",
   model: "Model",
+  confirmatory: "Confirmatory test",
 };
 
 function BatchesSection() {

@@ -38,7 +38,7 @@ export const SEVEN_DAY_CAVEAT =
 
 // ---------- batches ----------
 
-export const BatchKindSchema = z.enum(["protocol", "commit", "resolve", "model"]);
+export const BatchKindSchema = z.enum(["protocol", "commit", "resolve", "model", "confirmatory"]);
 export const BatchSummary = z.strictObject({
   batch_id: BatchId,
   kind: BatchKindSchema,
@@ -213,6 +213,11 @@ export const ValidationEntry = z.strictObject({
   delta_brier_a: Estimate.nullable(),
   scored_at: z.string().nullable(),
   report_url: z.string().nullable(),
+  /**
+   * `scored_not_committed`: in the ledger, but no forecast was ever committed under this hash.
+   * `scored_before_commit`: scored before the memo committing the hash confirmed on-chain.
+   */
+  flags: z.array(z.enum(["scored_not_committed", "scored_before_commit"])),
   note: z.string().nullable(),
 });
 export type ValidationEntry = z.infer<typeof ValidationEntry>;
@@ -261,10 +266,14 @@ export const ConfirmatoryResult = z.strictObject({
   analysis_at: UnixSeconds,
   head: z.literal(72),
   hashes: z.array(Hex64),
+  rates_hashes: z.array(Hex64),
+  resolve_batches: z.array(z.string()),
+  rows_sha256: Hex64,
   n: Count,
   pools: Count,
   deaths: Count,
   unresolvable: Count,
+  dropped_no_pa: Count,
   brier_model: MaybeFinite,
   brier_a: MaybeFinite,
   delta_brier: MaybeFinite,

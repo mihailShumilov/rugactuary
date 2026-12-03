@@ -15,7 +15,7 @@ import {
 
 const BatchRowSchema = z.object({
   batchId: z.string(),
-  kind: z.enum(["protocol", "commit", "resolve", "model"]),
+  kind: z.enum(["protocol", "commit", "resolve", "model", "confirmatory"]),
   createdAt: z.number().int(),
   n: z.number().int(),
   merkleRoot: z.string().nullable(),

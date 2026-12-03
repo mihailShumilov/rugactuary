@@ -37,16 +37,9 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import { d1Source } from "./data/d1-source";
 import { fixtureSource, loadFixtureTables } from "./data/fixture-source";
-import {
-  type BatchRow,
-  batchFileKey,
-  type DataSource,
-  manifestKey,
-  validationLedgerKey,
-  validationReportKey,
-} from "./data/source";
+import { type BatchRow, batchFileKey, type DataSource, manifestKey, validationReportKey } from "./data/source";
 import { assembleTrackRecord } from "./track-record";
-import { validationEntries } from "./validation";
+import { loadValidationEntries } from "./validation";
 
 export type WebBindings = Pick<Env, "MODE" | "MODEL_HASH" | "DB" | "PUBLIC" | "PUBLIC_BASE_URL"> & {
   /** Absent in MODE=fixtures (no committer: fixture transactions are synthetic). */
@@ -366,27 +359,6 @@ function parseStored<T>(schema: z.ZodType<T>, json: string, what: string): T {
   return r.data;
 }
 
-/** model.json `kind` per hash (null when missing or unreadable). */
-async function modelKinds(source: DataSource, hashes: readonly string[]): Promise<Map<string, string | null>> {
-  const Kind = z.object({ kind: z.string() });
-  const out = new Map<string, string | null>();
-  await Promise.all(
-    hashes.map(async (hash) => {
-      const raw = await source.getModelJson(hash);
-      let kind: string | null = null;
-      if (raw !== null) {
-        try {
-          kind = Kind.parse(JSON.parse(raw)).kind;
-        } catch (e) {
-          if (!(e instanceof SyntaxError || e instanceof z.ZodError)) throw e;
-        }
-      }
-      out.set(hash, kind);
-    }),
-  );
-  return out;
-}
-
 app.get("/api/track-record", async (c) => {
   parse(z.strictObject({}), c.req.query(), "query");
   return edgeCached(c, async () => {
@@ -401,7 +373,6 @@ app.get("/api/track-record", async (c) => {
       snapRow,
       nightlyRow,
       confirmatoryRow,
-      ledgerText,
       totals,
       protocol,
       commits,
@@ -413,7 +384,6 @@ app.get("/api/track-record", async (c) => {
       source.latestSnapshot(),
       source.latestSnapshot("nightly"),
       source.confirmatoryResult(CONFIRMATORY_ANALYSIS_AT),
-      source.getPublicText(validationLedgerKey),
       source.batchTotals(),
       source.listBatches({ kind: "protocol", limit: 1, after: null }),
       source.listBatches({ kind: "commit", limit: 1, after: null }),
@@ -421,16 +391,11 @@ app.get("/api/track-record", async (c) => {
     const hashes = [
       ...new Set(predictionCounts.filter((r) => r.status === "committed").map((r) => r.model_hash)),
     ].sort();
-    const kinds = await modelKinds(source, hashes);
-    const reports = new Map<string, { text: string; sha256: string }>();
-    await Promise.all(
-      hashes
-        .filter((h) => kinds.get(h) !== "rates")
-        .map(async (h) => {
-          const text = await source.getPublicText(validationReportKey(h));
-          if (text !== null) reports.set(h, { text, sha256: await sha256Hex(text) });
-        }),
-    );
+    const validation = await loadValidationEntries(source, {
+      committed: hashes,
+      reportUrl: (h) => `${base}/${validationReportKey(h)}`,
+      sha256: sha256Hex,
+    });
     const total = (kind: string) => totals.find((t) => t.kind === kind);
     const resolvedRecords = outcomeCounts.filter((r) => r.status !== "unresolvable").reduce((s, r) => s + r.n, 0);
     const body = assembleTrackRecord({
@@ -445,13 +410,7 @@ app.get("/api/track-record", async (c) => {
       confirmatory: confirmatoryRow
         ? parseStored(ConfirmatoryResult, confirmatoryRow.json, "confirmatory result")
         : null,
-      validation: validationEntries({
-        hashes,
-        kinds,
-        ledgerText,
-        reports,
-        reportUrl: (h) => `${base}/${validationReportKey(h)}`,
-      }),
+      validation,
       protocol: protocol[0] ? summary(protocol[0], base, explorer) : null,
       latestCommit: commits[0] ? summary(commits[0], base, explorer) : null,
       totals: {

@@ -2,7 +2,9 @@ import { env, exports } from "cloudflare:workers";
 import {
   buildBatch,
   buildPredictionRecords,
+  ConfirmatoryResult,
   canonicalize,
+  confirmatoryResultSha256,
   type DecisionPointInput,
   type HeadInput,
   leafHash,
@@ -15,6 +17,7 @@ import { describe, expect, it } from "vitest";
 import {
   advanceBatch,
   batchFileKey,
+  commitConfirmatory,
   commitPredictionBatch,
   commitProtocol,
   manifestKey,
@@ -413,6 +416,86 @@ describe("committer: protocol memo", () => {
     const row = await new D1CommitterStore(env.DB).getBatch(`protocol-${sha.slice(0, 12)}`);
     expect(row).toMatchObject({ kind: "protocol", status: "confirmed", n: 0 });
     expect(await advanceBatch(deps(chain), row as NonNullable<typeof row>)).toMatchObject({ state: "confirmed" });
+  });
+});
+
+describe("committer: confirmatory memo", () => {
+  it("commits RA1|confirmatory once per analysis time and refuses a different result hash", async () => {
+    const chain = new FakeChain({}, NOW, null);
+    const at = 1_797_292_800;
+    const sha = "9".repeat(64);
+    const res = await commitConfirmatory(deps(chain), { analysisAt: at, resultSha256: sha });
+    expect(res).toMatchObject({ state: "confirmed", batchId: `confirmatory-${at}` });
+    expect(chain.prepares).toEqual([`RA1|confirmatory|${sha}|at=${at}`]);
+    await commitConfirmatory(deps(chain), { analysisAt: at, resultSha256: sha });
+    expect(chain.prepares).toHaveLength(1);
+    await expect(commitConfirmatory(deps(chain), { analysisAt: at, resultSha256: "8".repeat(64) })).rejects.toThrow(
+      InvariantViolation,
+    );
+    expect(await new D1CommitterStore(env.DB).getBatch(`confirmatory-${at}`)).toMatchObject({
+      kind: "confirmatory",
+      status: "confirmed",
+      n: 0,
+    });
+  });
+});
+
+describe("admin: confirmatory commit route", () => {
+  const auth = { authorization: "Bearer test-admin-token-0123456789-abcdefgh", "content-type": "application/json" };
+  const at = 1_797_300_000;
+  const result = ConfirmatoryResult.parse({
+    v: 1,
+    computed_at: at + 3600,
+    status: "not_evaluable",
+    analysis_at: at,
+    head: 72,
+    hashes: [MODEL],
+    rates_hashes: [],
+    resolve_batches: ["r-2026-12-14T03:07Z-72-cccccccc"],
+    rows_sha256: "7".repeat(64),
+    n: 12,
+    pools: 9,
+    deaths: 3,
+    unresolvable: 0,
+    dropped_no_pa: 0,
+    brier_model: 0.2,
+    brier_a: 0.21,
+    delta_brier: -0.01,
+    ci_pool: null,
+    ci_day: null,
+    ci_used: null,
+    resamples: 1000,
+    seed: 20261203,
+  });
+  const post = (body: unknown, headers: Record<string, string> = auth) =>
+    exports.default.fetch("http://engine/admin/commit/confirmatory", {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+    });
+
+  it("requires the token, 404s without a stored result, and dry-runs by default (nothing sent)", async () => {
+    expect((await post({ analysis_at: at }, { "content-type": "application/json" })).status).toBe(401);
+    expect((await post({ analysis_at: at })).status).toBe(404);
+    expect((await post({ analysis_at: "x" })).status).toBe(400);
+    await env.DB.prepare("INSERT INTO confirmatory_results (analysis_at, computed_at, json) VALUES (?, ?, ?)")
+      .bind(at, result.computed_at, JSON.stringify(result))
+      .run();
+    const res = await post({ analysis_at: at });
+    expect(res.status).toBe(200);
+    const sha = await confirmatoryResultSha256(result);
+    expect(await res.json()).toMatchObject({
+      dry_run: true,
+      analysis_at: at,
+      result_sha256: sha,
+      memo: `RA1|confirmatory|${sha}|at=${at}`,
+      status: "not_evaluable",
+      simulation: null, // committer secrets are not configured in tests
+    });
+    // A real send needs the committer; without its secrets it is refused and nothing is built.
+    const send = await post({ analysis_at: at, dry_run: false });
+    expect(send.status).toBe(503);
+    expect(await new D1CommitterStore(env.DB).getBatch(`confirmatory-${at}`)).toBeNull();
   });
 });
 

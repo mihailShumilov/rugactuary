@@ -239,7 +239,7 @@ export function assembleTrackRecord(inputs: TrackRecordInputs): TrackRecord {
       analysis_at: CONFIRMATORY_ANALYSIS_AT,
       head: CONFIRMATORY_HEAD,
       result: inputs.confirmatory,
-      verdict: confirmatoryVerdict(inputs.confirmatory),
+      verdict: confirmatoryVerdict(inputs.confirmatory, { now: inputs.now }),
     },
     frozen_at: inputs.mode === "replay" ? (inputs.latestCommit?.block_time ?? null) : null,
     heads,

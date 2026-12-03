@@ -4,8 +4,15 @@
  * Point metrics per (head, model hash) cell and pooled cells, the §8 unresolvable bounds, the delisted-as-alive
  * sensitivity, and the pool-grouped percentile bootstrap (seed 20261203).
  */
-import { CONFIRMATORY_ANALYSIS_AT, type MetricsSnapshot, type MetricsSnapshotCell } from "./api-types";
+import {
+  CONFIRMATORY_ANALYSIS_AT,
+  type ConfirmatoryResult,
+  type MetricsSnapshot,
+  type MetricsSnapshotCell,
+} from "./api-types";
 import { compareUtf8 } from "./batch";
+import { sha256Hex } from "./hash";
+import { canonicalize } from "./jcs";
 import { windowEnd } from "./labels";
 import { brierScore } from "./metrics";
 import { HEADS_H, type HeadH } from "./records";
@@ -426,8 +433,17 @@ export function buildMetricsSnapshot(
 
 export const CONFIRMATORY_TEST_HEAD = 72;
 
-/** A committed record with its outcome. `resolvedAt` = outcome resolution time; the resolve batch is confirmed. */
-export type ConfirmatoryRow = { h: number; model_hash: string; resolvedAt: number; ev: EvalRow };
+/**
+ * A committed record with an outcome in a confirmed resolve batch. `resolveConfirmedAt` = that resolve batch's
+ * on-chain block time: an outcome counts as known at the analysis time only if it was on-chain by then.
+ */
+export type ConfirmatoryRow = {
+  h: number;
+  model_hash: string;
+  resolveBatchId: string;
+  resolveConfirmedAt: number;
+  ev: EvalRow;
+};
 
 export type ConfirmatoryOutcome = {
   status: "beats_a" | "does_not_beat_a" | "not_evaluable";
@@ -435,11 +451,19 @@ export type ConfirmatoryOutcome = {
   head: 72;
   /** Non-rates hashes pooled by the test. */
   hashes: string[];
+  /** Rates hashes (baseline A itself: M0, M0.1) whose rows were left out. */
+  rates_hashes: string[];
+  /** Confirmed resolve batches (block time ≤ analysis_at) holding the outcomes of the paired rows. */
+  resolve_batches: string[];
+  /** sha256 of the paired rows' prediction ids, sorted (UTF-8 order) and joined with "\n". */
+  rows_sha256: string;
   /** Paired rows: resolved (dead | alive) with a committed p_a. */
   n: number;
   pools: number;
   deaths: number;
   unresolvable: number;
+  /** Resolved non-rates 72 h rows dropped because they carry no committed p_a. */
+  dropped_no_pa: number;
   brier_model: number | null;
   brier_a: number | null;
   delta_brier: number | null;
@@ -452,34 +476,40 @@ export type ConfirmatoryOutcome = {
 };
 
 /**
- * Protocol P1 §7 confirmatory test: 72 h records committed under non-`rates` hashes (`ratesHashes` = M0-type
- * baseline-A models), outcome resolved at or before `analysisAt` (callers pass only outcomes in confirmed resolve
- * batches), pooled. ΔBrier = Brier(model) − Brier(committed p_a), paired 95% percentile bootstrap. Below the minimum
- * sample on the paired rows: "not_evaluable". "beats_a" iff the upper bound of the wider CI is < 0.
+ * Protocol P1 §7 confirmatory test: 72 h records committed under non-`rates` hashes ("non-M0": `ratesHashes` = M0,
+ * M0.1 and any other baseline-A model), whose outcome's resolve batch was confirmed on-chain at or before
+ * `analysisAt`, pooled. ΔBrier = Brier(model) − Brier(committed p_a), paired 95% percentile bootstrap. Below the
+ * minimum sample on the paired rows: "not_evaluable". "beats_a" iff the upper bound of the wider CI is < 0.
  */
-export function confirmatoryTest(
+export async function confirmatoryTest(
   rows: readonly ConfirmatoryRow[],
   ratesHashes: ReadonlySet<string>,
   opts: { analysisAt?: number; resamples?: number; seed?: number } = {},
-): ConfirmatoryOutcome {
+): Promise<ConfirmatoryOutcome> {
   const analysisAt = opts.analysisAt ?? CONFIRMATORY_ANALYSIS_AT;
   const resamples = opts.resamples ?? BOOTSTRAP_RESAMPLES;
   const seed = opts.seed ?? BOOTSTRAP_SEED;
-  const inTest = rows.filter(
-    (r) => r.h === CONFIRMATORY_TEST_HEAD && !ratesHashes.has(r.model_hash) && r.resolvedAt <= analysisAt,
-  );
-  const paired = inTest.filter((r) => r.ev.status !== "unresolvable" && r.ev.pA !== null).map((r) => r.ev);
+  const known = rows.filter((r) => r.h === CONFIRMATORY_TEST_HEAD && r.resolveConfirmedAt <= analysisAt);
+  const inTest = known.filter((r) => !ratesHashes.has(r.model_hash));
+  const resolved = inTest.filter((r) => r.ev.status !== "unresolvable");
+  const pairedRows = resolved.filter((r) => r.ev.pA !== null);
+  const paired = pairedRows.map((r) => r.ev);
   const deaths = paired.filter((r) => r.status === "dead").length;
   const pools = new Set(paired.map((r) => r.pool)).size;
   const d = pairedDelta(paired, (r) => r.pA);
+  const ids = paired.map((r) => r.id).sort(compareUtf8);
   const base = {
     analysis_at: analysisAt,
     head: 72 as const,
     hashes: [...new Set(inTest.map((r) => r.model_hash))].sort(),
+    rates_hashes: [...new Set(known.filter((r) => ratesHashes.has(r.model_hash)).map((r) => r.model_hash))].sort(),
+    resolve_batches: [...new Set(pairedRows.map((r) => r.resolveBatchId))].sort(compareUtf8),
+    rows_sha256: await sha256Hex(ids.join("\n")),
     n: paired.length,
     pools,
     deaths,
-    unresolvable: inTest.filter((r) => r.ev.status === "unresolvable").length,
+    unresolvable: inTest.length - resolved.length,
+    dropped_no_pa: resolved.length - pairedRows.length,
     brier_model: paired.length ? fin(brierScore(scoredRows(paired))) : null,
     brier_a: paired.length ? fin(d.brier) : null,
     delta_brier: paired.length ? fin(d.delta) : null,
@@ -504,21 +534,43 @@ export function confirmatoryTest(
   };
 }
 
-const fmt3 = (x: number | null) => (x === null ? "n/a" : x.toFixed(3));
+/**
+ * sha256 of JCS(the stored confirmatory result): the value committed in its `RA1|confirmatory|<sha256>|at=…` memo.
+ * Anyone can recompute it from `/api/track-record` `confirmatory.result`.
+ */
+export function confirmatoryResultSha256(result: ConfirmatoryResult): Promise<string> {
+  return sha256Hex(canonicalize(result));
+}
 
-/** The protocol P1 §9 sentence for the confirmatory result, including the negative and not-evaluable cases. */
+const fmt3 = (x: number | null) => (x === null ? "n/a" : x.toFixed(3));
+const pooledNames = (hashes: readonly string[]) =>
+  hashes.length ? hashes.map((h) => h.slice(0, 12)).join(", ") : "none committed";
+
+/**
+ * The protocol P1 §9 sentence for the confirmatory result, including the negative and not-evaluable cases. With no
+ * stored result it says when the test runs, or (`now` past the analysis time) that it is pending.
+ */
 export function confirmatoryVerdict(
-  r: Pick<ConfirmatoryOutcome, "status" | "n" | "pools" | "delta_brier" | "ci_pool" | "ci_day" | "ci_used"> | null,
-  analysisAt: number = CONFIRMATORY_ANALYSIS_AT,
+  r: Pick<
+    ConfirmatoryOutcome,
+    "status" | "hashes" | "n" | "pools" | "delta_brier" | "ci_pool" | "ci_day" | "ci_used"
+  > | null,
+  opts: { analysisAt?: number; now?: number } = {},
 ): string {
+  const analysisAt = opts.analysisAt ?? CONFIRMATORY_ANALYSIS_AT;
   const when = new Date(analysisAt * 1000).toISOString().replace(".000Z", " UTC").replace("T", " ");
-  if (r === null)
+  if (r === null) {
+    if (opts.now !== undefined && opts.now >= analysisAt)
+      return `Pending: the confirmatory test is computed at the first nightly run after ${when}. Until it is stored, every number here is descriptive.`;
     return `The confirmatory test runs once at ${when} on the 72 h head. Until then every number here is descriptive, and nothing supports a "beats baseline A" claim.`;
+  }
+  const who = `the committed non-baseline models (pooled: ${pooledNames(r.hashes)})`;
   if (r.status === "not_evaluable")
-    return `Not evaluable: at ${when} the pooled 72 h rows of non-baseline models (${r.n} rows, ${r.pools} pools) were below the protocol minimum sample, so no claim is made either way.`;
+    return `Not evaluable: at ${when} the 72 h rows of ${who} paired with baseline A (${r.n} rows, ${r.pools} pools) were below the protocol minimum sample, so no claim is made either way.`;
   const ci = r.ci_used === "day" ? r.ci_day : r.ci_pool;
   const range = ci ? `95% CI ${fmt3(ci.lo)} to ${fmt3(ci.hi)}, ${r.ci_used} bootstrap` : "no interval";
+  const Who = who.charAt(0).toUpperCase() + who.slice(1);
   if (r.status === "beats_a")
-    return `The model beats baseline A on the pre-registered test: ΔBrier ${fmt3(r.delta_brier)} (${range}) over ${r.n} rows from ${r.pools} pools; the whole interval is below zero.`;
-  return `The model does not beat baseline A on the pre-registered test: ΔBrier ${fmt3(r.delta_brier)} (${range}) over ${r.n} rows from ${r.pools} pools; the interval does not lie below zero. Per protocol §9, the best-calibrated model is shipped.`;
+    return `${Who} beat baseline A on the pre-registered test: ΔBrier ${fmt3(r.delta_brier)} (${range}) over ${r.n} rows from ${r.pools} pools; the whole interval is below zero.`;
+  return `${Who} do not beat baseline A on the pre-registered test: ΔBrier ${fmt3(r.delta_brier)} (${range}) over ${r.n} rows from ${r.pools} pools; the interval does not lie below zero. Protocol §9 then calls for shipping the best-calibrated model.`;
 }

@@ -118,7 +118,7 @@ export const batches = sqliteTable(
   "batches",
   {
     batchId: text("batch_id").primaryKey(),
-    kind: text("kind", { enum: ["protocol", "commit", "resolve", "model"] }).notNull(),
+    kind: text("kind", { enum: ["protocol", "commit", "resolve", "model", "confirmatory"] }).notNull(),
     createdAt: integer("created_at").notNull(),
     n: integer("n").notNull(),
     merkleRoot: text("merkle_root"),

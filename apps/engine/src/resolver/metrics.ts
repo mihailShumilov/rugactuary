@@ -14,6 +14,7 @@ import {
   CONFIRMATORY_ANALYSIS_AT,
   ConfirmatoryResult,
   type ConfirmatoryRow,
+  computeModelHash,
   confirmatoryTest,
   type EvalRow,
   HEADS_H,
@@ -39,6 +40,8 @@ const Row = z.object({
   reason: z.enum(["ohlcv", "reserve"]).nullable(),
   death_reason: z.enum(["price", "reserve", "delisted", "inactive"]).nullable(),
   resolved_at: z.number().int().nullable(),
+  resolve_batch_id: z.string().nullable(),
+  resolve_confirmed_at: z.number().int().nullable(),
   resolver_status: z.string().nullable(),
 });
 type Row = z.infer<typeof Row>;
@@ -49,7 +52,12 @@ const Skips = z.object({
   reason: z.string().nullable(),
   n: z.number().int(),
 });
-const ModelKind = z.object({ kind: z.string() });
+const ModelKindJson = z.looseObject({ kind: z.enum(["rates", "lightgbm", "logistic"]), model_hash: z.string() });
+
+/** A model hash whose kind cannot be established from its content-addressed model.json. */
+export class ModelKindUnknown extends Error {
+  override name = "ModelKindUnknown";
+}
 
 const day = (t: number) => new Date(t * 1000).toISOString().slice(0, 10);
 
@@ -60,12 +68,14 @@ async function loadRows(db: D1Database): Promise<Row[]> {
       `SELECT p.id AS id, p.pool_address AS pool, p.h AS h, p.model_hash AS model_hash, p.p_death AS p_death,
               p.record_jcs AS record_jcs, b.block_time AS block_time,
               o.status AS status, o.reason AS reason, o.death_reason AS death_reason, o.resolved_at AS resolved_at,
+              rb.batch_id AS resolve_batch_id, rb.block_time AS resolve_confirmed_at,
               r.status AS resolver_status
        FROM predictions p
        JOIN batches b ON b.batch_id = p.batch_id AND b.kind = 'commit' AND b.status = 'confirmed'
        LEFT JOIN outcomes o ON o.prediction_id = p.id
-         AND EXISTS (SELECT 1 FROM batches rb WHERE rb.batch_id = o.resolve_batch_id
-                     AND rb.kind = 'resolve' AND rb.status = 'confirmed')
+         AND EXISTS (SELECT 1 FROM batches x WHERE x.batch_id = o.resolve_batch_id
+                     AND x.kind = 'resolve' AND x.status = 'confirmed')
+       LEFT JOIN batches rb ON rb.batch_id = o.resolve_batch_id AND rb.kind = 'resolve' AND rb.status = 'confirmed'
        LEFT JOIN resolver_ohlcv r ON r.prediction_id = p.id
        WHERE p.status = 'committed' AND b.block_time IS NOT NULL`,
     )
@@ -90,8 +100,30 @@ function evalRow(r: Row): EvalRow | null {
 }
 
 /**
- * Hashes of `rates` models (baseline A itself: M0, M0.1), from R2 PUBLIC `public/models/<hash>.json`. A hash whose
- * model.json is missing or unreadable is logged and treated as not rates.
+ * The kind of a committed model hash, from R2 PUBLIC `public/models/<hash>.json`, verified by recomputing the hash
+ * (sha256 of JCS without `model_hash`). The hash is content-addressed and committed on-chain in every commit batch
+ * memo (and the protocol / model memos), so a verified file fixes the kind durably. Throws `ModelKindUnknown` when
+ * the file is missing, unreadable, or does not hash to `hash`.
+ */
+export async function verifiedModelKind(bucket: R2Bucket, hash: string): Promise<"rates" | "lightgbm" | "logistic"> {
+  const obj = await bucket.get(`public/models/${hash}.json`);
+  if (!obj) throw new ModelKindUnknown(`model ${hash.slice(0, 12)}: model.json not found`);
+  let json: unknown;
+  try {
+    json = JSON.parse(await obj.text());
+  } catch {
+    throw new ModelKindUnknown(`model ${hash.slice(0, 12)}: model.json is not JSON`);
+  }
+  const m = ModelKindJson.safeParse(json);
+  if (!m.success) throw new ModelKindUnknown(`model ${hash.slice(0, 12)}: no known kind`);
+  if (m.data.model_hash !== hash || (await computeModelHash(m.data)) !== hash)
+    throw new ModelKindUnknown(`model ${hash.slice(0, 12)}: content does not hash to ${hash.slice(0, 12)}`);
+  return m.data.kind;
+}
+
+/**
+ * Rates hashes (baseline A itself: M0, M0.1) for the descriptive snapshots. Fail-open: a hash whose kind cannot be
+ * verified is logged and treated as not rates. The confirmatory test uses `strictRatesHashes` instead.
  */
 export async function loadRatesHashes(
   bucket: R2Bucket | undefined,
@@ -102,16 +134,19 @@ export async function loadRatesHashes(
   if (!bucket) return out;
   for (const hash of new Set(hashes)) {
     try {
-      const obj = await bucket.get(`public/models/${hash}.json`);
-      if (!obj) {
-        log("warn", "metrics.model_json_missing", { hash });
-        continue;
-      }
-      if (ModelKind.parse(await obj.json()).kind === "rates") out.add(hash);
+      if ((await verifiedModelKind(bucket, hash)) === "rates") out.add(hash);
     } catch (e) {
-      log("warn", "metrics.model_json_unreadable", { hash, error: e instanceof Error ? e.name : "unknown" });
+      log("warn", "metrics.model_kind_unknown", { hash, error: e instanceof Error ? e.message : "unknown" });
     }
   }
+  return out;
+}
+
+/** Rates hashes for the confirmatory test: every hash's kind must be verified, otherwise this throws. */
+export async function strictRatesHashes(bucket: R2Bucket | undefined, hashes: Iterable<string>): Promise<Set<string>> {
+  if (!bucket) throw new ModelKindUnknown("no PUBLIC bucket: model kinds cannot be verified");
+  const out = new Set<string>();
+  for (const hash of new Set(hashes)) if ((await verifiedModelKind(bucket, hash)) === "rates") out.add(hash);
   return out;
 }
 
@@ -175,8 +210,10 @@ export async function writeMetricsSnapshot(
 
 /**
  * The protocol P1 §7 confirmatory test, run once: a no-op before `analysisAt` or when a result for it is stored.
- * Rows: committed 72 h records whose outcome is in a confirmed resolve batch with `resolved_at` ≤ analysisAt.
- * The row is inserted with `INSERT OR IGNORE`; triggers (migration 0006) forbid any later UPDATE / DELETE.
+ * Rows: committed 72 h records whose outcome is in a resolve batch confirmed on-chain (block time) at or before
+ * analysisAt. Every committed hash's kind must be verified (`strictRatesHashes`); otherwise this throws and stores
+ * nothing, so the next nightly run retries. The row is inserted with `INSERT OR IGNORE`; triggers (migration 0006)
+ * forbid any later UPDATE / DELETE.
  */
 export async function runConfirmatoryOnce(
   db: D1Database,
@@ -193,14 +230,23 @@ export async function runConfirmatoryOnce(
   if (existing) return null;
   const rows: ConfirmatoryRow[] = (await loadRows(db)).flatMap((r) => {
     const ev = evalRow(r);
-    return ev && r.resolved_at !== null ? [{ h: r.h, model_hash: r.model_hash, resolvedAt: r.resolved_at, ev }] : [];
+    return ev && r.resolve_batch_id !== null && r.resolve_confirmed_at !== null
+      ? [
+          {
+            h: r.h,
+            model_hash: r.model_hash,
+            resolveBatchId: r.resolve_batch_id,
+            resolveConfirmedAt: r.resolve_confirmed_at,
+            ev,
+          },
+        ]
+      : [];
   });
-  const rates = await loadRatesHashes(
+  const rates = await strictRatesHashes(
     opts.bucket,
-    rows.map((r) => r.model_hash),
-    log,
+    rows.filter((r) => r.h === 72).map((r) => r.model_hash),
   );
-  const outcome = confirmatoryTest(rows, rates, {
+  const outcome = await confirmatoryTest(rows, rates, {
     analysisAt,
     ...(opts.resamples === undefined ? {} : { resamples: opts.resamples }),
   });
@@ -209,6 +255,12 @@ export async function runConfirmatoryOnce(
     .prepare("INSERT OR IGNORE INTO confirmatory_results (analysis_at, computed_at, json) VALUES (?, ?, ?)")
     .bind(analysisAt, now, JSON.stringify(result))
     .run();
-  log("info", "confirmatory.stored", { status: result.status, n: result.n, pools: result.pools });
+  log("info", "confirmatory.stored", {
+    status: result.status,
+    n: result.n,
+    pools: result.pools,
+    dropped_no_pa: result.dropped_no_pa,
+    resolve_batches: result.resolve_batches.length,
+  });
   return result;
 }

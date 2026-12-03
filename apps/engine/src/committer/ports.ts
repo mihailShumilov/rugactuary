@@ -1,7 +1,7 @@
 /** Ports of the committer state machine: storage, public files, chain, clock, log. */
 import type { CommitStatus, PreparedMemo, Signature } from "@rug-actuary/solana";
 
-export type BatchKind = "protocol" | "commit" | "resolve" | "model";
+export type BatchKind = "protocol" | "commit" | "resolve" | "model" | "confirmatory";
 export type BatchStatus = "built" | "sent" | "confirmed" | "failed";
 
 export type BatchRow = {

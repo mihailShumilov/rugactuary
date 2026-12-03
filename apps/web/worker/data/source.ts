@@ -2,7 +2,7 @@
  * Read-only data access for the public API. Two implementations: D1 + R2 (`live` / `replay`) and the
  * committed fixture pack (`fixtures`, `pnpm demo`). Both return the same rows; the route code is shared.
  */
-import { BatchId, Head } from "@rug-actuary/core";
+import { BatchId, BatchKindSchema, Head } from "@rug-actuary/core";
 import { z } from "zod";
 
 const Hex64 = z.string().regex(/^[0-9a-f]{64}$/);
@@ -11,7 +11,7 @@ const Int = z.number().int();
 /** A `batches` row (snake_case D1 columns) without internal committer fields. */
 export const BatchRow = z.object({
   batch_id: BatchId,
-  kind: z.enum(["protocol", "commit", "resolve", "model"]),
+  kind: BatchKindSchema,
   created_at: Int,
   n: Int,
   merkle_root: Hex64.nullable(),

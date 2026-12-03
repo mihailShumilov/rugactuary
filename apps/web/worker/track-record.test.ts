@@ -174,10 +174,14 @@ describe("assembleTrackRecord", () => {
       analysis_at: 1797292800,
       head: 72,
       hashes: [H],
+      rates_hashes: [],
+      resolve_batches: ["r-2026-12-14T03:07Z-72-aaaaaaaa"],
+      rows_sha256: "1".repeat(64),
       n: 400,
       pools: 150,
       deaths: 120,
       unresolvable: 4,
+      dropped_no_pa: 0,
       brier_model: 0.2,
       brier_a: 0.19,
       delta_brier: 0.01,
@@ -189,7 +193,14 @@ describe("assembleTrackRecord", () => {
     };
     const after = assembleTrackRecord(inputs({ dead: 1, alive: 1, pools: 2, confirmatory: result }));
     expect(after.confirmatory.result).toEqual(result);
-    expect(after.confirmatory.verdict).toMatch(/^The model does not beat baseline A.*-0\.006 to 0\.030, day bootstrap/);
+    expect(after.confirmatory.verdict).toMatch(
+      /^The committed non-baseline models \(pooled: aaaaaaaaaaaa\) do not beat baseline A.*-0\.006 to 0\.030, day bootstrap/,
+    );
+    // Past the analysis time without a stored result: pending, not "runs once".
+    const pending = assembleTrackRecord({ ...inputs({ dead: 1, alive: 1, pools: 2 }), now: 1797292800 + 600 });
+    expect(pending.confirmatory.verdict).toMatch(
+      /^Pending: the confirmatory test is computed at the first nightly run/,
+    );
   });
 
   it("replay mode exposes the freeze time (latest commit); other modes do not", () => {

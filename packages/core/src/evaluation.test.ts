@@ -21,6 +21,7 @@ import {
   type SnapshotRecord,
   scoredRows,
 } from "./evaluation";
+import { sha256Hex } from "./hash";
 import { windowEnd } from "./labels";
 import { brierScore } from "./metrics";
 
@@ -367,57 +368,99 @@ describe("confirmatoryTest (protocol P1 §7)", () => {
       return {
         h: 72,
         model_hash: MAIN,
-        resolvedAt: AT - 3600,
+        resolveBatchId: `r-${i % 3}`,
+        resolveConfirmedAt: AT - 3600,
         ev: row(i, p, dead ? "dead" : "alive", { pA, pool: `p${i % pools}`, commitDay: `2026-12-0${(i % 5) + 4}` }),
         ...over,
       };
     });
   }
 
-  it("beats baseline A only when the upper CI bound is below zero; reports both CIs and the one used", () => {
-    const r = confirmatoryTest(rows(400, 150, 0.2), new Set([RATES]), { resamples: 200 });
+  it("beats baseline A only when the upper CI bound is below zero; reports both CIs and the one used", async () => {
+    const r = await confirmatoryTest(rows(400, 150, 0.2), new Set([RATES]), { resamples: 200 });
     expect(r.status).toBe("beats_a");
     expect(r.ci_pool?.hi).toBeLessThan(0);
     const w = (c: { lo: number; hi: number } | null) => (c ? c.hi - c.lo : -1);
     expect(r.ci_used).toBe(w(r.ci_day) > w(r.ci_pool) ? "day" : "pool");
     expect(r.hashes).toEqual([MAIN]);
-    expect(confirmatoryVerdict(r)).toMatch(/^The model beats baseline A/);
+    expect(confirmatoryVerdict(r)).toMatch(
+      /^The committed non-baseline models \(pooled: cccccccccccc\) beat baseline A on the pre-registered test/,
+    );
   });
 
-  it("a model no better than baseline A does not beat it, and the verdict says so", () => {
-    const r = confirmatoryTest(rows(400, 150, -0.05), new Set(), { resamples: 200 });
+  it("a model no better than baseline A does not beat it, and the verdict says so without claiming a ship", async () => {
+    const r = await confirmatoryTest(rows(400, 150, -0.05), new Set(), { resamples: 200 });
     expect(r.status).toBe("does_not_beat_a");
     expect(r.delta_brier).toBeGreaterThan(0);
-    expect(confirmatoryVerdict(r)).toMatch(/^The model does not beat baseline A.*best-calibrated model is shipped/);
+    const v = confirmatoryVerdict(r);
+    expect(v).toMatch(/^The committed non-baseline models \(pooled: cccccccccccc\) do not beat baseline A/);
+    expect(v).toMatch(/Protocol §9 then calls for shipping the best-calibrated model\.$/);
+    expect(v).not.toMatch(/is shipped/);
   });
 
-  it("excludes the 24 h head, rates hashes, unresolvable rows and outcomes resolved after the analysis time", () => {
+  it("selects outcomes by the on-chain confirmation time of their resolve batch, not by resolution time", async () => {
+    const before = rows(10, 10, 0.1, { resolveBatchId: "r-before", resolveConfirmedAt: AT - 1 });
+    // Resolved before AT but in a batch confirmed after AT: not known on-chain at the analysis time.
+    const after = rows(10, 10, 0.1, { resolveBatchId: "r-after", resolveConfirmedAt: AT + 1 }).map((r, i) => ({
+      ...r,
+      ev: { ...r.ev, id: `late${i}` },
+    }));
+    const r = await confirmatoryTest([...before, ...after], new Set(), { resamples: 20 });
+    expect(r.n).toBe(10);
+    expect(r.resolve_batches).toEqual(["r-before"]);
+    const same = await confirmatoryTest(before, new Set(), { resamples: 20 });
+    expect(r.rows_sha256).toBe(same.rows_sha256);
+    expect(r.rows_sha256).toBe(
+      await sha256Hex(
+        before
+          .map((x) => x.ev.id)
+          .sort()
+          .join("\n"),
+      ),
+    );
+    const atEdge = await confirmatoryTest(rows(10, 10, 0.1, { resolveConfirmedAt: AT }), new Set(), { resamples: 20 });
+    expect(atEdge.n).toBe(10);
+  });
+
+  it("excludes the 24 h head, rates hashes and unresolvable rows; counts rows dropped for a missing p_a", async () => {
     const base = rows(400, 150, 0.2);
     const noise = [
       ...rows(50, 50, -0.3, { h: 24 }),
       ...rows(50, 50, -0.3, { model_hash: RATES }),
-      ...rows(50, 50, -0.3, { resolvedAt: AT + 1 }),
+      ...rows(50, 50, -0.3, { resolveConfirmedAt: AT + 1 }),
     ].map((r, i) => ({ ...r, ev: { ...r.ev, id: `x${i}` } }));
     const unres = rows(5, 5, 0).map((r, i) => ({
       ...r,
       ev: { ...r.ev, id: `u${i}`, status: "unresolvable" as const },
     }));
-    const r = confirmatoryTest([...base, ...noise, ...unres], new Set([RATES]), { resamples: 50 });
-    const clean = confirmatoryTest(base, new Set([RATES]), { resamples: 50 });
+    const noPa = rows(7, 7, 0).map((r, i) => ({ ...r, ev: { ...r.ev, id: `n${i}`, pA: null } }));
+    const r = await confirmatoryTest([...base, ...noise, ...unres, ...noPa], new Set([RATES]), { resamples: 50 });
+    const clean = await confirmatoryTest(base, new Set([RATES]), { resamples: 50 });
     expect(r.n).toBe(400);
     expect(r.unresolvable).toBe(5);
+    expect(r.dropped_no_pa).toBe(7);
+    expect(r.rates_hashes).toEqual([RATES]);
+    expect(r.resolve_batches).toEqual(["r-0", "r-1", "r-2"]);
     expect(r.delta_brier).toBe(clean.delta_brier);
+    expect(r.rows_sha256).toBe(clean.rows_sha256);
   });
 
-  it("is not evaluable below the minimum sample on the paired rows, with no CI and no claim", () => {
-    const r = confirmatoryTest(rows(400, 90, 0.2), new Set(), { resamples: 50 });
+  it("is not evaluable below the minimum sample on the paired rows, with no CI and no claim", async () => {
+    const r = await confirmatoryTest(rows(400, 90, 0.2), new Set(), { resamples: 50 });
     expect(r).toMatchObject({ status: "not_evaluable", pools: 90, ci_pool: null, ci_used: null });
-    expect(confirmatoryVerdict(r)).toMatch(/^Not evaluable.*no claim is made either way/);
-    expect(confirmatoryVerdict(null)).toMatch(/runs once at 2026-12-15 00:00:00 UTC/);
+    expect(confirmatoryVerdict(r)).toMatch(/^Not evaluable.*pooled: cccccccccccc.*no claim is made either way/);
   });
 
-  it("its result validates against the stored ConfirmatoryResult schema", () => {
-    const r = confirmatoryTest(rows(400, 150, 0.2), new Set(), { resamples: 50 });
-    expect(() => ConfirmatoryResult.parse({ v: 1, computed_at: AT + 10, ...r, hashes: [MAIN] })).not.toThrow();
+  it("without a stored result: scheduled before the analysis time, pending after it", () => {
+    expect(confirmatoryVerdict(null)).toMatch(/runs once at 2026-12-15 00:00:00 UTC/);
+    expect(confirmatoryVerdict(null, { now: AT - 1 })).toMatch(/runs once at/);
+    expect(confirmatoryVerdict(null, { now: AT + 60 })).toMatch(
+      /^Pending: the confirmatory test is computed at the first nightly run after 2026-12-15 00:00:00 UTC/,
+    );
+  });
+
+  it("its result validates against the stored ConfirmatoryResult schema", async () => {
+    const r = await confirmatoryTest(rows(400, 150, 0.2), new Set(), { resamples: 50 });
+    expect(() => ConfirmatoryResult.parse({ v: 1, computed_at: AT + 10, ...r })).not.toThrow();
   });
 });
