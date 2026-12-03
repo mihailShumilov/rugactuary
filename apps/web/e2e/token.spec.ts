@@ -22,7 +22,9 @@ test("in-scope token with a trained-like model: hero, sizing with EL and tail, r
 
   const sizing = page.getByRole("region", { name: "how much should I ape?" });
   await expect(
-    sizing.getByText(/expected loss \$[\d,.]+ · if it dies you lose ≈ \$[\d,.]+ \(Rug Actuary estimate\)/),
+    sizing.getByText(
+      /expected loss \$[\d,.]+ · in a bad death \(90th pct\) you lose ≈ \$[\d,.]+ \(Rug Actuary estimate\)/,
+    ),
   ).toBeVisible();
   await expect(sizing.getByText(/constant-product estimate/)).toBeVisible();
   // PumpSwap's assumed default fee is 0.25%, not rounded to 0.3%.

@@ -4,6 +4,7 @@
  * core (sizing only through `sizeFromPrediction`).
  */
 import {
+  BudgetUsd,
   BuyQuote,
   type CohortCurve,
   CohortsResponse,
@@ -101,7 +102,8 @@ const CACHE = {
 } as const;
 
 const MintParam = z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/, "base58 token address");
-const BudgetParam = z.coerce.number().finite().gt(0).max(MAX_BUDGET_USD);
+/** Same bounds as the capped buy (1–1,000 USD), so the page never shows an S* the buy would refuse. */
+const BudgetParam = BudgetUsd;
 
 // ---------- source ----------
 
@@ -197,11 +199,11 @@ const featureValues = (f: Record<string, number | null> | null): number[] =>
 
 type Ok = Extract<Ctx, { kind: "ok" }>;
 
-function marketOf(ctx: Ok): { dex: ScopeDex; reserve: number; fee: number; feeAssumed: boolean } | null {
+function marketOf(ctx: Ok): { dex: ScopeDex; reserve: number; price: number; fee: number; feeAssumed: boolean } | null {
   const t = ctx.records.get(PRIMARY_HEAD) ?? [...ctx.records.values()][0];
   if (!t || !isScopeDex(ctx.pool.dex_id)) return null;
   const f = poolFee(ctx.pool.dex_id, null); // pool_fee_percentage is not stored: the DEX default, flagged
-  return { dex: ctx.pool.dex_id, reserve: t.reserve_t0, ...f, feeAssumed: f.feeAssumed };
+  return { dex: ctx.pool.dex_id, reserve: t.reserve_t0, price: t.price_t0, ...f, feeAssumed: f.feeAssumed };
 }
 
 function slippageOf(ctx: Ok): SlippageView {
@@ -407,7 +409,12 @@ async function rawBuyQuote(env: TokenBindings, mint: string, nowS: number): Prom
       batchId: inputs.batchId,
       modelHash: ctx.model.model_hash,
     },
-    market: { reserveT0Usd: inputs.mk.reserve, fee: inputs.mk.fee, feeAssumed: inputs.mk.feeAssumed },
+    market: {
+      reserveT0Usd: inputs.mk.reserve,
+      priceT0Usd: inputs.mk.price,
+      fee: inputs.mk.fee,
+      feeAssumed: inputs.mk.feeAssumed,
+    },
   };
 }
 
@@ -706,11 +713,11 @@ tokenApp.get("/api/token/:mint/size", async (c) => {
   const mint = mintOf(c);
   // T: `max_loss` (the old `budget` param is read as T); B: optional `avg_loss` (empty = not set).
   const t = BudgetParam.safeParse(c.req.query("max_loss") ?? c.req.query("budget") ?? DEFAULT_MAX_LOSS_USD);
-  if (!t.success) throw new ApiFailure(400, "bad_request", `max_loss must be a number in (0, ${MAX_BUDGET_USD}] USD`);
+  if (!t.success) throw new ApiFailure(400, "bad_request", `max_loss must be a number from 1 to ${MAX_BUDGET_USD} USD`);
   const rawB = c.req.query("avg_loss");
   const b = rawB === undefined || rawB === "" ? null : BudgetParam.safeParse(rawB);
   if (b !== null && !b.success)
-    throw new ApiFailure(400, "bad_request", `avg_loss must be a number in (0, ${MAX_BUDGET_USD}] USD`);
+    throw new ApiFailure(400, "bad_request", `avg_loss must be a number from 1 to ${MAX_BUDGET_USD} USD`);
   const limits: Limits = { tail: t.data, el: b === null ? null : b.data };
   const source = await sourceOf(c.env);
   const ctx = await resolveContext(source, mint);

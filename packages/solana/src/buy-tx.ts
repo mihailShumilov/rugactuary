@@ -82,6 +82,11 @@ export type CappedBuyInput = {
   lamports: bigint;
   slippageBps: number;
   memo: string;
+  /**
+   * Extra check on Jupiter's validated route, before any further RPC work (e.g. the live-price drift check, ADR 008).
+   * Throw to refuse the build.
+   */
+  checkBuild?: (build: JupiterBuildResponse) => void | Promise<void>;
 };
 
 export type CappedBuyResult = AssembledBuy & {
@@ -153,6 +158,20 @@ function tokenAmountFor(acc: RawAccount, mint: Address, owner: Address): bigint 
   const same = (x: Uint8Array, y: Uint8Array) => x.length === y.length && x.every((v, i) => v === y[i]);
   if (!same(bytes.subarray(0, 32), enc(mint)) || !same(bytes.subarray(32, 64), enc(owner))) return null;
   return new DataView(bytes.buffer, bytes.byteOffset).getBigUint64(64, true);
+}
+
+/** SPL mint (Token or Token-2022 base layout): decimals u8 at offset 44; owner must be a token program. */
+export async function readMintDecimals(rpc: BuyRpc, mint: string): Promise<number | null> {
+  const res = await rpc.getMultipleAccounts([address(mint)], { encoding: "base64", commitment: "confirmed" }).send();
+  const acc = (res.value as unknown as readonly (RawAccount & { owner?: string })[])[0];
+  if (!acc) return null;
+  if (acc.owner !== TOKEN_PROGRAM_ADDRESS && acc.owner !== TOKEN_2022_PROGRAM_ADDRESS) return null;
+  const raw = acc.data[0];
+  if (typeof raw !== "string") return null;
+  const bytes = new Uint8Array(b64.encode(raw));
+  if (bytes.length < 82) return null;
+  const decimals = bytes[44];
+  return decimals === undefined || decimals > 18 ? null : decimals;
 }
 
 /** Output-token balance over the two candidate ATAs (Token, Token-2022); 0 when neither exists. */
@@ -230,6 +249,7 @@ export async function buildCappedBuy(x: CappedBuyInput): Promise<CappedBuyResult
     maxBytes: JUPITER_MAX_BYTES,
   });
   validateSwapBuild(build, { taker: x.taker, outputMint: x.mint, lamports: x.lamports, slippageBps: x.slippageBps });
+  if (x.checkBuild) await x.checkBuild(build);
   await assertAllowedSwapInstructions(build, { taker: x.taker, outputMint: x.mint, lamports: x.lamports });
   const lookupTables = await resolveLookupTables(x.rpc, build);
 

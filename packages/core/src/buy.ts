@@ -8,6 +8,7 @@
  *   B = "average loss I'm ok with" (EL(S*) ≤ B). The Blink's `budget` query param is T (backward compatible).
  * - The amount is S*(T, B) by default. An explicit amount above S* is refused, never silently built.
  * - Staleness: no buy when asOf − t0 > MAX_ESTIMATE_AGE_S (6 h, ADR 008): reserve_t0 and p are as of t0.
+ * - Live drift: no buy when the live route prices the token at ≤ MARKET_DRIFT_MIN_RATIO × price_t0 (`marketDrift`).
  * - Shared HTTP schemas for `POST /api/buy/build` live here (both the Worker and the SPA import them).
  */
 import { z } from "zod";
@@ -39,8 +40,10 @@ export const NOT_ADVICE = "not financial advice";
 
 /** Base58 public key shape (32–44 chars). The exact 32-byte check happens where Kit is available. */
 export const Base58Pubkey = z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/, "base58 address");
-/** A limit in USD (T or B), 1–1,000. */
+/** A limit in USD (T or B), 1–1,000, from a query string (coerced). The page /size route and the Blink use it. */
 export const BudgetUsd = z.coerce.number().finite().min(BUY_BUDGET_MIN_USD).max(BUY_BUDGET_MAX_USD);
+/** The same bounds for a JSON body: a real number, no string coercion. */
+export const BudgetUsdJson = z.number().finite().min(BUY_BUDGET_MIN_USD).max(BUY_BUDGET_MAX_USD);
 
 /** The user's limits for a capped buy: T (max loss if it dies) and optional B (average loss). */
 export type BuyLimits = { maxLossUsd: number; avgLossUsd: number | null };
@@ -74,6 +77,8 @@ export const BuyQuote = z.strictObject({
   market: z
     .strictObject({
       reserveT0Usd: z.number().positive(),
+      /** Token price (USD) at t0, for the live drift check (ADR 008). */
+      priceT0Usd: z.number().positive(),
       fee: z.number().min(0).lt(1),
       feeAssumed: z.boolean(),
     })
@@ -226,6 +231,55 @@ function slippageOf(m: NonNullable<BuyQuote["market"]>) {
   return constantProductSlippage(m.reserveT0Usd, m.fee);
 }
 
+// ---------- live drift (ADR 008) ----------
+
+/** Refuse a buy when the live price (or reserve, when known) is at or below this share of its t0 value. */
+export const MARKET_DRIFT_MIN_RATIO = 0.5;
+
+export type MarketDriftInput = {
+  priceT0Usd: number;
+  reserveT0Usd: number;
+  /** Jupiter route: lamports in and token base units out (ExactIn). */
+  inLamports: bigint;
+  outAmount: bigint;
+  decimals: number;
+  solPriceUsd: number;
+  /** Live reserve (USD) when a source has it; null = not checked. */
+  liveReserveUsd: number | null;
+};
+
+export type MarketDrift =
+  | { ok: true; livePriceUsd: number; priceRatio: number }
+  | { ok: false; livePriceUsd: number; priceRatio: number; message: string };
+
+/**
+ * Live price implied by the route: (lamports in × SOL/USD) / (tokens out). It includes the route's own slippage and
+ * fees, so it reads slightly above the pool price, which only makes the check more lenient, never stricter.
+ * Refused when ≤ 0.5 × price_t0, or when a live reserve is known and < 0.5 × reserve_t0: S* was sized on t0 numbers.
+ */
+export function marketDrift(x: MarketDriftInput): MarketDrift {
+  const tokens = Number(x.outAmount) / 10 ** x.decimals;
+  const usdIn = (Number(x.inLamports) / Number(LAMPORTS_PER_SOL)) * x.solPriceUsd;
+  const livePriceUsd = tokens > 0 ? usdIn / tokens : Number.POSITIVE_INFINITY;
+  const priceRatio = livePriceUsd / x.priceT0Usd;
+  const moved = `so the max size, sized on the t0 numbers, no longer applies. no capped buy.`;
+  if (!(priceRatio > MARKET_DRIFT_MIN_RATIO))
+    return {
+      ok: false,
+      livePriceUsd,
+      priceRatio,
+      message: `the live price is ${formatPctInt(priceRatio)} of the price at the ${ESTIMATE_LABEL}'s t0, ${moved}`,
+    };
+  if (x.liveReserveUsd !== null && x.liveReserveUsd < MARKET_DRIFT_MIN_RATIO * x.reserveT0Usd)
+    return {
+      ok: false,
+      livePriceUsd,
+      priceRatio,
+      message: `the pool's reserve fell below ${formatPctInt(MARKET_DRIFT_MIN_RATIO)} of its t0 value, ${moved}`,
+    };
+  return { ok: true, livePriceUsd, priceRatio };
+}
+
 // ---------- amount ----------
 
 export type CappedAmount = { ok: true; amountUsd: number } | { ok: false; code: "above_cap"; message: string };
@@ -278,7 +332,7 @@ export function limitsText(d: Pick<BuySizing, "maxLossUsd" | "avgLossUsd">): str
 export function buySummary(d: Extract<BuyDecision, { ok: true }>): string {
   return (
     `${headLabel(d.h)} ${formatPctInt(d.p)} · max size for ${limitsText(d)}: ${formatUsdCents(d.sStar)} · ` +
-    `expected loss ${formatUsdCents(d.el)} · if it dies ≈ ${formatUsdCents(d.tail)}`
+    `expected loss ${formatUsdCents(d.el)} · in a bad death (90th pct) ≈ ${formatUsdCents(d.tail)}`
   );
 }
 
@@ -290,7 +344,8 @@ export function blinkButtonLabel(d: Extract<BuyDecision, { ok: true }>): string 
 export function buyConfirmMessage(d: Extract<BuyDecision, { ok: true }>, amountUsd: number): string {
   return (
     `capped at ${formatUsdCents(amountUsd)} for ${limitsText(d)}. ` +
-    `expected loss ${formatUsdCents(d.el)}, if it dies ≈ ${formatUsdCents(d.tail)}. ${ESTIMATE_LABEL}, ${NOT_ADVICE}.`
+    `expected loss ${formatUsdCents(d.el)}, in a bad death (90th pct) ≈ ${formatUsdCents(d.tail)}. ` +
+    `${ESTIMATE_LABEL}, ${NOT_ADVICE}.`
   );
 }
 
@@ -300,9 +355,9 @@ export const BuyBuildRequest = z.strictObject({
   mint: Base58Pubkey,
   account: Base58Pubkey,
   /** T: max loss if it dies (USD). */
-  max_loss_usd: BudgetUsd,
+  max_loss_usd: BudgetUsdJson,
   /** B: average loss the user is ok with (USD); omitted = not set. */
-  avg_loss_usd: BudgetUsd.optional(),
+  avg_loss_usd: BudgetUsdJson.optional(),
   /** Optional explicit amount; refused when above S*. Default S*. */
   amount_usd: z.number().finite().positive().max(25_000).optional(),
 });

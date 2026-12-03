@@ -10,6 +10,8 @@ import {
   capAmount,
   decideBuy,
   lamportsToUsd,
+  MARKET_DRIFT_MIN_RATIO,
+  marketDrift,
   usdToLamports,
 } from "./buy";
 import { constantProductSlippage, expectedLoss, MAX_ESTIMATE_AGE_S, tailLoss } from "./sizing";
@@ -30,7 +32,7 @@ const base: BuyQuote = {
     batchId: "c-1",
     modelHash: null,
   },
-  market: { reserveT0Usd: 120_000, fee: 0.0025, feeAssumed: false },
+  market: { reserveT0Usd: 120_000, priceT0Usd: 0.01, fee: 0.0025, feeAssumed: false },
   sizingBlock: null,
   synthetic: false,
   asOf: 1_765_000_000 + 3_600,
@@ -45,11 +47,12 @@ describe("decideBuy", () => {
     expect(d.ok).toBe(true);
     if (!d.ok) return;
     expect(d.sStar).toBeGreaterThan(0);
+    expect(d.sStar).toBeLessThanOrEqual(50);
     expect(d.tail).toBeLessThanOrEqual(50);
     expect(d.tail).toBeGreaterThanOrEqual(d.el);
     expect(d).toMatchObject({ binding: "tail", maxLossUsd: 50, avgLossUsd: null });
     expect(buySummary(d)).toMatch(
-      /P\(dead at hour 72\) 40% · max size for \$50 max loss if it dies: \$[\d,.]+ · expected loss \$[\d.]+ · if it dies ≈ \$[\d.]+/,
+      /P\(dead at hour 72\) 40% · max size for \$50 max loss if it dies: \$[\d,.]+ · expected loss \$[\d.]+ · in a bad death \(90th pct\) ≈ \$[\d.]+/,
     );
     expect(blinkButtonLabel(d)).toMatch(/^\$50 max loss if it dies · ape \$[\d.]+ \(capped\)$/);
     expect(buyConfirmMessage(d, d.sStar)).toContain("for $50 max loss if it dies.");
@@ -124,7 +127,7 @@ describe("decideBuy", () => {
           const q: BuyQuote = {
             ...base,
             prediction: { ...(base.prediction as NonNullable<BuyQuote["prediction"]>), p },
-            market: { reserveT0Usd: reserve, fee: 0.0025, feeAssumed: false },
+            market: { reserveT0Usd: reserve, priceT0Usd: 0.01, fee: 0.0025, feeAssumed: false },
           };
           const lo = decideBuy(q, { maxLossUsd: t, avgLossUsd: b });
           const hiT = decideBuy(q, { maxLossUsd: t + 1, avgLossUsd: b });
@@ -133,6 +136,7 @@ describe("decideBuy", () => {
           expect(s(hiT)).toBeGreaterThanOrEqual(s(lo));
           expect(s(hiB)).toBeGreaterThanOrEqual(s(lo));
           if (lo.ok) {
+            expect(lo.sStar).toBeLessThanOrEqual(t);
             expect(lo.tail).toBeLessThanOrEqual(t + 1e-9);
             if (b !== null) expect(lo.el).toBeLessThanOrEqual(b + 1e-9);
             expect(lo.tail).toBeGreaterThanOrEqual(lo.el - 1e-9);
@@ -150,7 +154,48 @@ describe("decideBuy", () => {
     const x = { ...pred, lgdP90: pred.lgdP90 as number, ...constantProductSlippage(m.reserveT0Usd, m.fee) };
     expect(d.el).toBeCloseTo(expectedLoss(x, d.sStar), 9);
     expect(d.tail).toBeCloseTo(tailLoss(x, d.sStar), 9);
-    expect(tailLoss(x, d.sStar + 0.02)).toBeGreaterThan(25);
+    // T binds through S ≤ T here: one more cent is above T.
+    expect(d.sStar + 0.02).toBeGreaterThan(25);
+  });
+});
+
+describe("marketDrift", () => {
+  // $30 of SOL (0.2 SOL at $150) for 100 tokens of 6 decimals → live price $0.30.
+  const x = {
+    priceT0Usd: 0.3,
+    reserveT0Usd: 100_000,
+    inLamports: 200_000_000n,
+    outAmount: 100_000_000n,
+    decimals: 6,
+    solPriceUsd: 150,
+    liveReserveUsd: null,
+  };
+  it("passes near price_t0 and refuses at ≤ 50% of it", () => {
+    const same = marketDrift(x);
+    expect(same.ok).toBe(true);
+    expect(same.livePriceUsd).toBeCloseTo(0.3, 12);
+    expect(marketDrift({ ...x, priceT0Usd: 0.59 }).ok).toBe(true);
+    expect(marketDrift({ ...x, priceT0Usd: 0.6 })).toMatchObject({ ok: false });
+    expect(marketDrift({ ...x, priceT0Usd: 1 })).toMatchObject({ ok: false, priceRatio: 0.3 });
+    expect(marketDrift({ ...x, outAmount: 0n }).ok).toBe(true); // infinite live price is not a collapse
+  });
+  it("refuses a live reserve below 50% of reserve_t0 when one is known", () => {
+    expect(marketDrift({ ...x, liveReserveUsd: 50_000 }).ok).toBe(true);
+    const r = marketDrift({ ...x, liveReserveUsd: 49_999 });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.message).toContain("reserve fell below 50%");
+  });
+  it("property: refused iff live price ≤ 0.5 × price_t0 (no reserve)", () => {
+    fc.assert(
+      fc.property(
+        fc.double({ min: 1e-9, max: 1e3, noNaN: true }),
+        fc.double({ min: 0.01, max: 10, noNaN: true }),
+        (p0, k) => {
+          const d = marketDrift({ ...x, priceT0Usd: p0 * k });
+          expect(d.ok).toBe(d.livePriceUsd / (p0 * k) > MARKET_DRIFT_MIN_RATIO);
+        },
+      ),
+    );
   });
 });
 
@@ -186,6 +231,9 @@ describe("BuyBuildRequest", () => {
     expect(BuyBuildRequest.safeParse({ ...ok, x: 1 }).success).toBe(false);
     expect(BuyBuildRequest.safeParse({ ...ok, max_loss_usd: 5000 }).success).toBe(false);
     expect(BuyBuildRequest.safeParse({ ...ok, avg_loss_usd: 0.5 }).success).toBe(false);
+    // JSON body: numbers only, no string coercion.
+    expect(BuyBuildRequest.safeParse({ ...ok, max_loss_usd: "25" }).success).toBe(false);
+    expect(BuyBuildRequest.safeParse({ ...ok, avg_loss_usd: "10" }).success).toBe(false);
     // The old field name is gone (strict), so an old client fails loudly instead of being sized differently.
     expect(BuyBuildRequest.safeParse({ mint: MINT, account: MINT, budget_usd: 25 }).success).toBe(false);
   });

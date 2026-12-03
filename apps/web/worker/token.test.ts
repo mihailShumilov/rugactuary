@@ -99,6 +99,9 @@ describe("/api/token/:mint/size", () => {
     expect((await get(`/api/token/${demo.trained}/size?max_loss=-1`)).status).toBe(400);
     expect((await get(`/api/token/${demo.trained}/size?budget=5000`)).status).toBe(400);
     expect((await get(`/api/token/${demo.trained}/size?max_loss=50&avg_loss=5000`)).status).toBe(400);
+    // Same bounds as the buy (1–1,000): below $1 the page refuses too, so it never shows an S* the buy refuses.
+    expect((await get(`/api/token/${demo.trained}/size?max_loss=0.5`)).status).toBe(400);
+    expect((await get(`/api/token/${demo.trained}/size?max_loss=50&avg_loss=0.5`)).status).toBe(400);
   });
 });
 

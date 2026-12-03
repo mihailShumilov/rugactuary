@@ -11,14 +11,16 @@
  *   S*      = max S ∈ [0, S_cap] with Tail(S) ≤ T and, when B is set, EL(S) ≤ B   (binary search)
  *
  * Two limits (ADR 005, revision 2): T = "max I can lose if it dies" is the primary input and always binds; B =
- * "average loss I'm ok with" is optional (null = not set). Tail does not depend on p, so with only T set S* barely
- * moves with p: when LGD_p90 ≈ 1, S* ≈ T. p then shows in EL(S*) and in the odds, not in the size.
+ * "average loss I'm ok with" is optional (null = not set). Hard constraint S ≤ T (model-critic): a position can lose
+ * at most what was put in, so "max I can lose" holds for any outcome, not only at LGD_p90. Since Tail(S) ≤ S, the
+ * Tail ≤ T check is then implied; it is kept as a guard. With only T set, S* = min(T, S_cap) whatever p is: p shows
+ * in EL(S*) and in the odds, not in the size.
  *
  * The exit is sold at what is left of the position: S·(1−LGD) if it dies (priced at the collapse threshold,
  * reserve_t0 × 0.15), S·(1−Ls⁺) if it survives (priced at reserve_t0). Entry slippage is paid in both cases.
  *
  * - S* is either 0 or at least S_MIN_USD: if even S_min breaks a limit (or S_cap < S_min) nothing is suggested.
- * - S* is rounded down to whole cents, so Tail(S*) ≤ T and EL(S*) ≤ B always hold.
+ * - S* is rounded down to whole cents, so S* ≤ T, Tail(S*) ≤ T and EL(S*) ≤ B always hold.
  * - Loss ordering is enforced, not assumed (ADR 005): LGD_eff = max(LGD, Ls⁺) is used in EL and
  *   LGD_p90_eff = max(LGD_p90, LGD_eff) in Tail. `lossesAdjusted` reports when either was raised, so the UI and the
  *   model card can say so. Then, for any LGD, LGD_p90 and Ls, EL is non-decreasing in p and Tail ≥ EL.
@@ -188,8 +190,10 @@ export function tailLoss(x: Core, sizeUsd: number): number {
   return sizeUsd * (si + (1 - si) * branchLoss(p90Eff, x.slipOutDead, sizeUsd * (1 - si)));
 }
 
-/** Both limits at S: Tail(S) ≤ T and, when B is set, EL(S) ≤ B. */
+/** Both limits at S: S ≤ T, Tail(S) ≤ T and, when B is set, EL(S) ≤ B. */
 function fits(x: SizingInput, sizeUsd: number): boolean {
+  // S ≤ T: the whole position is the most it can lose, so T is a true cap on the loss in any outcome.
+  if (sizeUsd > x.tailLimitUsd) return false;
   if (tailLoss(x, sizeUsd) > x.tailLimitUsd) return false;
   return x.elLimitUsd === null || expectedLoss(x, sizeUsd) <= x.elLimitUsd;
 }
@@ -206,12 +210,15 @@ function solve(x: SizingInput): { sStar: number; binding: SizingBinding } {
   validate(x);
   const cap = sizeCap(x.reserveT0Usd);
   // The limit that breaks first at an infeasible size.
-  const breaker = (s: number): SizingBinding => (tailLoss(x, s) > x.tailLimitUsd ? "tail" : "el");
+  const breaker = (s: number): SizingBinding => (s > x.tailLimitUsd || tailLoss(x, s) > x.tailLimitUsd ? "tail" : "el");
   if (cap < S_MIN_USD) return { sStar: 0, binding: "cap" };
   if (!fits(x, S_MIN_USD)) return { sStar: 0, binding: breaker(S_MIN_USD) };
   if (fits(x, cap)) return { sStar: floorCents(cap), binding: "cap" };
+  // S ≤ T bounds the search: when S = T itself fits, S* = T exactly (no bisection rounding below it).
+  const top = Math.min(cap, x.tailLimitUsd);
+  if (top < cap && fits(x, top)) return { sStar: floorCents(top), binding: "tail" };
   let lo = S_MIN_USD; // feasible
-  let hi = cap; // infeasible
+  let hi = top; // infeasible
   for (let i = 0; i < BISECT_STEPS; i++) {
     const mid = (lo + hi) / 2;
     if (fits(x, mid)) lo = mid;

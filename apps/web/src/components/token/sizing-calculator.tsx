@@ -33,8 +33,8 @@ function shareUrl(report: OkReport): string {
 const inRange = (v: string) => v.trim() !== "" && Number(v) >= 1 && Number(v) <= MAX_BUDGET_USD;
 
 /**
- * Which limit sets S*, said plainly (ADR 005 rev. 2). Under the tail rule a bad death loses most of the position, so
- * S* stays close to T whatever P(death) is: the odds show in the expected loss, not in the size.
+ * Which limit sets S*, said plainly (ADR 005 rev. 2). A position can lose at most itself, so under the max-loss rule
+ * S* = T whatever P(death) is: the odds show in the expected loss, not in the size.
  */
 function bindingNote(s: Avail): string {
   if (s.s_star === 0) return "no size fits these limits, so the answer is $0.";
@@ -43,8 +43,9 @@ function bindingNote(s: Avail): string {
   if (s.binding === "el") return "your average-loss limit sets this size: it is tighter than your max loss if it dies.";
   const share = formatPctInt(s.tail_at_s_star / s.s_star);
   return (
-    `your max loss sets this size. a bad death (90th percentile) takes about ${share} of the position, so the size ` +
-    "stays close to your max loss whatever the odds. the odds of death show in the expected loss, not in the size."
+    "your max loss sets this size: the most you can lose is what you put in, so the size equals your max loss " +
+    `whatever the odds. a bad death (90th pct) takes about ${share} of it. the odds of death show in the expected ` +
+    "loss, not in the size."
   );
 }
 
@@ -148,8 +149,8 @@ export function SizingCalculator({ report, xray }: { report: OkReport; xray: boo
                   <span className="ml-2 align-middle">
                     <InfoPop label="Max size (S*)">
                       <p>
-                        Largest position whose loss if it dies (a bad death, the 90th percentile) stays within your max
-                        loss of {usd2(s.tail_limit_usd)}
+                        Largest position up to your max loss of {usd2(s.tail_limit_usd)} (you can never lose more than
+                        you put in)
                         {s.el_limit_usd === null ? "" : ` and whose expected loss stays within ${usd2(s.el_limit_usd)}`}
                         , capped at {usd2(s.s_cap)} (2% of the pool).
                       </p>
@@ -159,7 +160,7 @@ export function SizingCalculator({ report, xray }: { report: OkReport; xray: boo
                 </dd>
               </div>
               <div>
-                <dt className="text-sm text-muted">if it dies you lose ≈</dt>
+                <dt className="text-sm text-muted">in a bad death (90th pct) you lose ≈</dt>
                 <dd className="font-mono text-xl font-medium">{usd2(s.tail_at_s_star)}</dd>
                 <dd className="text-xs text-muted">limit {usd2(s.tail_limit_usd)}</dd>
               </div>
@@ -173,7 +174,8 @@ export function SizingCalculator({ report, xray }: { report: OkReport; xray: boo
               </div>
             </dl>
             <p className="mt-3 text-sm">
-              expected loss {usd2(s.el_at_s_star)} · if it dies you lose ≈ {usd2(s.tail_at_s_star)} ({ESTIMATE_LABEL})
+              expected loss {usd2(s.el_at_s_star)} · in a bad death (90th pct) you lose ≈ {usd2(s.tail_at_s_star)} (
+              {ESTIMATE_LABEL})
             </p>
             <p className="mt-2 text-sm" data-testid="sizing-binding">
               {bindingNote(s)}

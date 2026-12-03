@@ -213,7 +213,7 @@ export default function CappedBuyPanel({
                   <dd className="font-mono">
                     {formatUsdCents(s.amount_usd)} ≈ {(Number(s.in_lamports) / 1e9).toFixed(4)} SOL
                   </dd>
-                  <dt className="text-muted">if it dies</dt>
+                  <dt className="text-muted">bad death (90th pct)</dt>
                   <dd className="font-mono">
                     ≈ {formatUsdCents(s.tail_usd)} (limit {formatUsdCents(s.max_loss_usd)})
                   </dd>

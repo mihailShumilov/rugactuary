@@ -28,8 +28,21 @@ buttons, and the token page shows a disabled "ape (capped), unavailable". This i
 **Two limits (ADR 005 rev. 2).** S\* is the largest size whose loss if it dies stays within T ("max I can lose if it
 dies") and, when set, whose expected loss stays within B ("average loss I'm ok with"). The Blink's `budget` query
 param keeps its name and means T, so old links still work; an optional `avg_loss` param is B (empty = not set). Blink
-buttons read "$50 max loss if it dies · ape $X (capped)". `POST /api/buy/build` takes `max_loss_usd` and optional
+buttons read "$50 max loss if it dies · ape $X (capped)". S\* ≤ T always (ADR 005 rev. 2), and the Tail figure is
+labelled "in a bad death (90th pct)" in the Blink description, the confirm message and the buy panel. `POST /api/buy/build` takes `max_loss_usd` and optional
 `avg_loss_usd` (strict schema: the old `budget_usd` is refused, not silently reinterpreted).
+
+**Live drift check** (model-critic, 3 Dec). S\* is sized on reserve_t0 and price_t0; the 6 h staleness rule bounds
+their age but a long-tail pool can collapse within minutes. After Jupiter's route is validated and before any further
+RPC work, the server reads the token's mint decimals (one `getMultipleAccounts`; owner must be Token or Token-2022)
+and computes the live price the route implies: (lamports in × SOL/USD) / (tokens out). That price includes the
+route's slippage and fees, so it reads slightly high, which only makes the check more lenient. When it is ≤ 0.5 ×
+price_t0 (`MARKET_DRIFT_MIN_RATIO`, `marketDrift` in core) the build is refused with 422 `market_moved` ("the live
+price is N% of the price at the Rug Actuary estimate's t0, so the max size, sized on the t0 numbers, no longer
+applies. no capped buy."). An unreadable mint fails closed (422 `market_unverified`). `marketDrift` also refuses a
+live reserve < 0.5 × reserve_t0, but the web Worker has no live reserve source (no CoinGecko key, golden rule 1;
+Jupiter's route carries no reserve), so only the price check runs in production. The quote carries `priceT0Usd` from
+the committed record.
 
 **One S\* everywhere.** The quote behind the Blink and `/api/buy/build` is `buyQuoteFor` in `worker/token.ts`: the
 same context (`resolveContext`) and the same `sizeFromPrediction` inputs as the token page's sizing (`sizingOf`,

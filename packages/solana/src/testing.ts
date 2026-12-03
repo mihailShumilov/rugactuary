@@ -158,6 +158,15 @@ export function tokenAccountData(mint: string, owner: string, amount: bigint): [
   return [b64.decode(bytes), "base64"];
 }
 
+/** Base64 `[data, "base64"]` of an 82-byte SPL mint with `decimals` (initialized, no authorities). */
+export function mintAccountData(decimals: number, supply = 1_000_000_000_000n): [string, "base64"] {
+  const bytes = new Uint8Array(82);
+  bytes.set(getU64Encoder().encode(supply), 36);
+  bytes[44] = decimals;
+  bytes[45] = 1; // is_initialized
+  return [b64.decode(bytes), "base64"];
+}
+
 const account = (lamports: bigint, owner: string, d: [string, "base64"] = ["", "base64"]) => ({
   lamports: Number(lamports),
   owner,

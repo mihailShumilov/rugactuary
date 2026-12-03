@@ -147,24 +147,28 @@ describe("sizing: the tail limit T (ADR 005 rev. 2)", () => {
   // LGD 0.5 and Ls 0.5 keep LGD_p90 = 0.75 unadjusted (p90_eff = max(LGD_p90, LGD_eff)); EL rate = 0.5 at any p.
   const T30 = { reserveT0Usd: 1_000_000, tailLimitUsd: 30, lgd: 0.5, lgdP90: 0.75, survivorLoss: 0.5 } as const;
 
-  it("no slippage: Tail rate = LGD_p90, S* = T / LGD_p90, binding = tail", () => {
-    // S* = $30 / 0.75 = $40; EL(40) = 40·0.5 = $20 (shown, not limited).
+  it("S ≤ T is a hard limit: S* = T even when a p90 death would allow more (binding = tail)", () => {
+    // Tail alone would allow $30 / 0.75 = $40, but a position can lose all of itself: S* = T = $30.
+    // Tail(30) = 30·0.75 = $22.50, EL(30) = 30·0.5 = $15 (shown, not limited).
     const r = sizePosition(input({ ...noSlip, ...T30, elLimitUsd: null }));
-    expect(r.sStar).toBe(40);
-    expect(r.tailAtSStar).toBeCloseTo(30, 9);
-    expect(r.elAtSStar).toBeCloseTo(20, 9);
+    expect(r.sStar).toBe(30);
+    expect(r.tailAtSStar).toBeCloseTo(22.5, 9);
+    expect(r.elAtSStar).toBeCloseTo(15, 9);
     expect(r).toMatchObject({ binding: "tail", tailLimitUsd: 30, elLimitUsd: null });
   });
 
   it("with B set, the tighter limit binds", () => {
-    // Tail-only S* = $40 (above). B = $15 → S* = $15 / 0.5 = $30, binding = el; B = $25 → tail still binds.
+    // T-only S* = $30 (above). B = $10 → S* = $10 / 0.5 = $20, binding = el; B = $25 → T still binds.
     const x = { ...noSlip, ...T30 };
     // Bisection lands within a cent below the exact boundary.
-    const el = sizePosition(input({ ...x, elLimitUsd: 15 }));
+    const el = sizePosition(input({ ...x, elLimitUsd: 10 }));
     expect(el.binding).toBe("el");
-    expect(el.sStar).toBeLessThanOrEqual(30);
-    expect(el.sStar).toBeGreaterThanOrEqual(29.99);
-    expect(sizePosition(input({ ...x, elLimitUsd: 25 }))).toMatchObject({ sStar: 40, binding: "tail" });
+    expect(el.sStar).toBeLessThanOrEqual(20);
+    expect(el.sStar).toBeGreaterThanOrEqual(19.99);
+    const t = sizePosition(input({ ...x, elLimitUsd: 25 }));
+    expect(t.binding).toBe("tail");
+    expect(t.sStar).toBeLessThanOrEqual(30);
+    expect(t.sStar).toBeGreaterThanOrEqual(29.99);
   });
 
   it("S* = S_cap with binding = cap when both limits are loose", () => {
@@ -191,15 +195,17 @@ describe("sizing: the tail limit T (ADR 005 rev. 2)", () => {
     const a = at(0.1);
     const b = at(0.44);
     expect(a.sStar).toBe(b.sStar);
-    expect(b.sStar).toBe(51.53);
+    // S ≤ T: $50, not the $51.53 the p90 tail alone would allow. Tail(50) ≈ $48.51, EL(50) ≈ $23.16.
+    expect(b.sStar).toBe(50);
     expect(b.tailAtSStar).toBeLessThanOrEqual(50);
     expect(b.elAtSStar).toBeGreaterThan(a.elAtSStar);
   });
 
   it("sizeFromPrediction carries both limits through", () => {
-    const market = { reserveT0Usd: 1_000_000, tailLimitUsd: 30, elLimitUsd: null, ...noSlip };
+    const market = { reserveT0Usd: 1_000_000, tailLimitUsd: 30, elLimitUsd: 10, ...noSlip };
     const r = sizeFromPrediction({ p: 0.5, lgd: 0.5, lgdP90: 0.75, survivorLoss: 0.5 }, market);
-    expect(r).toMatchObject({ sStar: 40, binding: "tail" });
+    expect(r).toMatchObject({ binding: "el", tailLimitUsd: 30, elLimitUsd: 10 });
+    expect(r?.sStar).toBeGreaterThanOrEqual(19.99);
   });
 });
 
@@ -265,7 +271,7 @@ describe("sizing (properties)", () => {
     );
   });
 
-  it("S* ∈ {0} ∪ [S_min, S_cap], Tail(S*) ≤ T, EL(S*) ≤ B when set, and S* is maximal to the cent", () => {
+  it("S* ∈ {0} ∪ [S_min, S_cap], S* ≤ T, Tail(S*) ≤ T, EL(S*) ≤ B when set, and S* is maximal to the cent", () => {
     fc.assert(
       fc.property(prob, prob, prob, ls, reserve, fee, budget, optBudget, (p, lgd, p90, l, r, f, t, b) => {
         const x = mk(p, lgd, l, r, f, t, b, p90);
@@ -273,10 +279,11 @@ describe("sizing (properties)", () => {
         const s = res.sStar;
         expect(s).toBeLessThanOrEqual(sizeCap(r));
         expect(s === 0 || s >= S_MIN_USD).toBe(true);
+        expect(s).toBeLessThanOrEqual(t);
         expect(tailLoss(x, s)).toBeLessThanOrEqual(t + 1e-9);
         if (b !== null) expect(expectedLoss(x, s)).toBeLessThanOrEqual(b + 1e-9);
         // One more cent breaks the limit named by `binding` (or the cap).
-        if (s > 0 && res.binding === "tail") expect(tailLoss(x, s + 0.02)).toBeGreaterThan(t);
+        if (s > 0 && res.binding === "tail") expect(s + 0.02 > t || tailLoss(x, s + 0.02) > t).toBe(true);
         if (s > 0 && res.binding === "el" && b !== null) expect(expectedLoss(x, s + 0.02)).toBeGreaterThan(b);
         if (res.binding === "cap" && sizeCap(r) >= S_MIN_USD) expect(s).toBeGreaterThan(sizeCap(r) - 0.01);
       }),

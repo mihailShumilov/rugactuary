@@ -39,7 +39,7 @@ For a long-tail Solana token in scope (§7.1), Rug Actuary returns:
 1. **P(soft death within 7 days)** — a calibrated probability, with the cohort it comes from.
 2. **Expected loss** and **loss if it dies**, as % and $.
 3. **Exit-slippage curve** — how much you lose just by selling size X now.
-4. **Max position size for what you can lose** — "to lose at most $50 if it dies, buy at most $51.53; expected loss $23.87" (ADR 005 rev. 2).
+4. **Max position size for what you can lose** — "to lose at most $50 if it dies, buy at most $50; expected loss $23.16, a bad death (90th pct) ≈ $48.51" (ADR 005 rev. 2).
 5. **Proof**: every forecast is **committed on Solana mainnet before the outcome** (Merkle root in a Memo). Realized calibration is public, with a verifier anyone can run.
 6. **Action**: a **Blink** (Solana Action) and an in-app button that buy **capped** at the max size via Jupiter.
 7. **Wallet view**: connect a wallet → holdings ranked by expected $ loss over 7 days.
@@ -728,19 +728,21 @@ EL(S)   = S · [ slip_in(S) + (1 − slip_in(S)) · (
                 p     · ( LGD + (1−LGD)·slip_out_dead(H·(1−LGD)) )
               + (1−p) · ( Ls⁺ + (1−Ls⁺)·slip_out(H·(1−Ls⁺)) ) ) ]
 Tail(S) = S · [ slip_in(S) + (1 − slip_in(S)) · ( LGD_p90 + (1−LGD_p90)·slip_out_dead(H·(1−LGD_p90)) ) ]   // "if it dies", shown next to EL
-S*      = max S such that Tail(S) ≤ T and (B not set or EL(S) ≤ B)   // binary search on [0, S_cap]  (ADR 005 rev. 2)
+S*      = max S such that S ≤ T, Tail(S) ≤ T and (B not set or EL(S) ≤ B)   // on [0, S_cap]  (ADR 005 rev. 2)
 S_cap   = min( 2% of reserve_t0 , $25,000 )  // never suggest moving the pool
 ```
 - EL is an expectation over the two outcomes (ADR 005): entry slippage is always paid; the exit sells what is left of
   the position, at the collapse threshold (reserve_t0 × 0.15) if it dies and at reserve_t0 if it survives.
 - `S* = 0` when even `S_min = $1` breaks a limit; otherwise `S* ≥ S_min`, rounded down to cents. The result names the
   limit that binds (`tail`, `el` or `cap`).
-- Tail does not depend on p. With only T set and LGD_p90 ≈ 1, `S* ≈ T` for any p: the odds show in `EL(S*)` and the
-  hero, not in the size. The UI says so next to the numbers.
+- `S ≤ T` is a hard limit (a position loses at most itself), so with only T set `S* = min(T, S_cap)` for any p: the
+  odds show in `EL(S*)` and the hero, not in the size. The UI says so next to the numbers. Tail(S*) is labelled
+  "in a bad death (90th pct)".
+- Live drift (ADR 008): no buy when the live route prices the token at ≤ 0.5 × price_t0 (422 `market_moved`).
 - Staleness (ADR 008): sizing whose `now − t0 > 6 h` (`MAX_ESTIMATE_AGE_S`) is marked `stale` and no buy is built.
 - Loss ordering is enforced (ADR 005): EL uses `LGD_eff = max(LGD, Ls⁺)`, Tail uses `LGD_p90_eff = max(LGD_p90, LGD_eff)`; the result carries `lossesAdjusted` when either was raised. So EL is non-decreasing in p and Tail ≥ EL for any cohort values.
 - The UI sizes only through `sizeFromPrediction(prediction, market)`, which always returns `EL(S*)` and `Tail(S*)` together. It returns null when the model has no `LGD_p90` (M0 rates models): the UI shows *"Sizing available with the first trained model"* and never borrows a p90 from another source.
-- UI shows **both** `EL(S*)` and `Tail(S*)`. Copy example: *"expected loss $23.87 · if it dies you lose ≈ $50.00"*.
+- UI shows **both** `EL(S*)` and `Tail(S*)`. Copy example: *"expected loss $23.16 · in a bad death (90th pct) you lose ≈ $48.51"*.
 - Unit tests: Tail(S*) ≤ T; EL(S*) ≤ B when set; S* ≤ S_cap; S* non-decreasing in T, B and reserve, non-increasing in
   p (and independent of p when B is not set); S*(T, B) ≤ S* with either limit alone; Tail ≥ EL; property tests with
   fast-check.
@@ -836,7 +838,7 @@ Output is human-readable and also JSON (`--json`). The README shows a one-liner 
 - `GET /api/actions/size/:mint` → action metadata:
   - `icon`: `${PUBLIC_BASE_URL}/og/t/:mint.png` (PNG);
   - `title`: `"Rug Actuary · $SYMBOL"`;
-  - `description`: `"P(dead at hour 72) 44% · max size for $50 max loss if it dies: $51.53 · expected loss $23.87 · if it dies ≈ $50.00. Rug Actuary estimate, not financial advice."`;
+  - `description`: `"P(dead at hour 72) 44% · max size for $50 max loss if it dies: $50.00 · expected loss $23.16 · in a bad death (90th pct) ≈ $48.51. Rug Actuary estimate, not financial advice."`;
   - `label`: `"Buy capped"`;
   - `links.actions`: buttons "$10 / $25 / $50 max loss if it dies · ape $X (capped)", plus a parameterized action with `budget` (T, required) and `avg_loss` (B, optional), `href: /api/actions/size/:mint?budget={budget}&avg_loss={avg_loss}`. `budget` keeps its name for old links and means T (ADR 005 rev. 2);
   - `disabled: true` with an explanatory `error` when the token is out of scope or `p_death ≥ 0.95`.
@@ -851,7 +853,7 @@ Output is human-readable and also JSON (`--json`). The README shows a one-liner 
      - lookup tables resolved from `addressesByLookupTableAddress`;
      - blockhash from `blockhashWithMetadata` (or fresh from Helius).
      - The fee payer is `account`. Leave the tx unsigned.
-  5. Respond `{ type:"transaction", transaction:<base64>, message:"capped at $51.53 for $50 max loss if it dies. expected loss $23.87, if it dies ≈ $50.00. …" }`.
+  5. Respond `{ type:"transaction", transaction:<base64>, message:"capped at $50.00 for $50 max loss if it dies. expected loss $23.16, in a bad death (90th pct) ≈ $48.51. …" }`.
 - The amount is always `min(requested, S*)`. The server never builds a tx above S*.
 - **Register** the Action with the Dialect registry at M5. Test on `dial.to` immediately.
 - Implementation decisions (ADR 008): one S* for page, Blink and buy (loss-head p, same `sizeFromPrediction` inputs); SOL price from Jupiter Price v3 (the web Worker has no CoinGecko key); no S* (M0, out of scope, p ≥ 0.95) → action disabled and POST 422; Jupiter output validated before assembly; icon `/blink-icon.png` until `/og/t/:mint.png` ships.

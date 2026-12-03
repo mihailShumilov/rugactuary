@@ -3,7 +3,13 @@
 
 import { exports } from "cloudflare:workers";
 import { ActionGetResponse, ActionPostResponse, lookupTablesOf } from "@rug-actuary/solana";
-import { mockBuyChain, mockJupiterBuild, mockSolanaRpc, testAddress } from "@rug-actuary/solana/testing";
+import {
+  mintAccountData,
+  mockBuyChain,
+  mockJupiterBuild,
+  mockSolanaRpc,
+  testAddress,
+} from "@rug-actuary/solana/testing";
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import { actionsRoutes } from "../worker/actions";
@@ -51,7 +57,20 @@ describe("web Worker in workerd (fixtures)", () => {
     const account = testAddress(42);
     const h = new Hono<{ Bindings: BuyBindings }>();
     const sample = await mockJupiterBuild({ taker: account, mint: MINT, lamports: 1n });
-    const chain = await mockBuyChain({ taker: account, mint: MINT, lamports: 1n, tables: lookupTablesOf(sample) });
+    const chain = await mockBuyChain({
+      taker: account,
+      mint: MINT,
+      lamports: 1n,
+      tables: lookupTablesOf(sample),
+      // The token's mint (6 decimals), read by the live drift check (ADR 008).
+      accounts: {
+        [MINT]: {
+          lamports: 1_461_600n,
+          owner: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          data: mintAccountData(6),
+        },
+      },
+    });
     const { rpc } = mockSolanaRpc({
       ...chain,
       getEpochInfo: () => ({
@@ -82,7 +101,7 @@ describe("web Worker in workerd (fixtures)", () => {
               batchId: null,
               modelHash: null,
             },
-            market: { reserveT0Usd: 100_000, fee: 0.0025, feeAssumed: false },
+            market: { reserveT0Usd: 100_000, priceT0Usd: 0.01, fee: 0.0025, feeAssumed: false },
             sizingBlock: null,
             synthetic: false,
             asOf: 2,

@@ -8,7 +8,13 @@ import {
   MEMO_PROGRAM_ADDRESS,
   parseBuyMemo,
 } from "@rug-actuary/solana";
-import { mockBuyChain, mockJupiterBuild, mockSolanaRpc, testAddress } from "@rug-actuary/solana/testing";
+import {
+  mintAccountData,
+  mockBuyChain,
+  mockJupiterBuild,
+  mockSolanaRpc,
+  testAddress,
+} from "@rug-actuary/solana/testing";
 import {
   address,
   decompileTransactionMessage,
@@ -67,7 +73,7 @@ const trained = (over: Partial<NonNullable<BuyQuote["prediction"]>> = {}): BuyQu
     modelHash: null,
     ...over,
   },
-  market: { reserveT0Usd: 150_000, fee: 0.0025, feeAssumed: false },
+  market: { reserveT0Usd: 150_000, priceT0Usd: 0.01, fee: 0.0025, feeAssumed: false },
   sizingBlock: null,
   synthetic: false,
   asOf: NOW,
@@ -77,6 +83,8 @@ type LiveOpts = {
   simErr?: unknown;
   price?: { usdPrice: number; blockId: number | null };
   reference?: { usd: number; observedAt: number } | null;
+  /** Drop the token's mint account (the drift check cannot read decimals). */
+  noMint?: boolean;
 };
 
 async function liveDeps(quote: BuyQuote, o: LiveOpts = {}) {
@@ -91,6 +99,18 @@ async function liveDeps(quote: BuyQuote, o: LiveOpts = {}) {
     tables: lookupTablesOf(sample),
     units: 150_000,
     ...(o.simErr ? { simErr: o.simErr } : {}),
+    // The token's mint (6 decimals) for the live drift check; owner = the Token program.
+    ...(o.noMint
+      ? {}
+      : {
+          accounts: {
+            [MINT]: {
+              lamports: 1_461_600n,
+              owner: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+              data: mintAccountData(6),
+            },
+          },
+        }),
   });
   const { rpc, calls } = mockSolanaRpc({
     ...chain,
@@ -275,7 +295,9 @@ describe("POST /api/actions/size/:mint", () => {
     expectActionHeaders(res);
     expect(res.headers.get("cache-control")).toBe("no-store");
     const body = ActionPostResponse.parse(await res.json());
-    expect(body.message).toMatch(/^capped at \$[\d,.]+ for \$25 max loss if it dies\. expected loss .* if it dies ≈/);
+    expect(body.message).toMatch(
+      /^capped at \$[\d,.]+ for \$25 max loss if it dies\. expected loss .* in a bad death \(90th pct\) ≈/,
+    );
 
     const { tx, compiled } = decodeTx(body.transaction);
     expect(compiled.version).toBe(0);
@@ -297,6 +319,7 @@ describe("POST /api/actions/size/:mint", () => {
     expect(calls.map((c) => c.method).sort()).toEqual(
       [
         "getEpochInfo",
+        "getMultipleAccounts", // token mint decimals (live drift check)
         "getMultipleAccounts",
         "getMultipleAccounts",
         "getMultipleAccounts",
@@ -413,6 +436,31 @@ describe("POST /api/buy/build", () => {
     expect(s.memo).toMatch(/^RA1\|buy\|/);
     expect(s.compute_unit_limit).toBe(180_000);
     expect(decodeTx(body.transaction).compiled.staticAccounts[0]).toBe(ACCOUNT);
+  });
+
+  it("market_moved: refuses when the live route prices the token at ≤ 50% of price_t0 (ADR 008)", async () => {
+    // Mock route: ≈ $25 in for 123.456789 tokens (6 decimals) → live ≈ $0.20. price_t0 $0.41 → ratio ≈ 0.49.
+    const q = (priceT0Usd: number): BuyQuote => {
+      const t = trained();
+      return { ...t, market: { ...(t.market as NonNullable<BuyQuote["market"]>), priceT0Usd } };
+    };
+    const body = post({ mint: MINT, account: ACCOUNT, max_loss_usd: 25 });
+    const moved = await liveDeps(q(0.41));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const res = await mount(moved.deps).request("/api/buy/build", body, LIVE);
+    warn.mockRestore();
+    expect(res.status).toBe(422);
+    const err = (await res.json()) as { error: { code: string; message: string } };
+    expect(err.error.code).toBe("market_moved");
+    expect(err.error.message).toMatch(/^the live price is 4\d% of the price at the Rug Actuary estimate's t0/);
+    // Same route, price_t0 $0.30 → ratio ≈ 0.67: built.
+    const ok = await liveDeps(q(0.3));
+    expect((await mount(ok.deps).request("/api/buy/build", body, LIVE)).status).toBe(200);
+    // No readable mint → fail closed.
+    const noMint = await liveDeps(trained(), { noMint: true });
+    const r = await mount(noMint.deps).request("/api/buy/build", body, LIVE);
+    expect(r.status).toBe(422);
+    expect(await r.json()).toMatchObject({ error: { code: "market_unverified" } });
   });
 
   it("refuses an amount above S* and never calls Jupiter", async () => {
