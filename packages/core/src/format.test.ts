@@ -1,6 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { formatPct1, formatPctInt, formatUsd, shortAddress } from "./format";
+import { formatFeePct, formatPct1, formatPctInt, formatUsd, shortAddress } from "./format";
 
 describe("formatUsd", () => {
   it.each([
@@ -26,6 +26,17 @@ describe("percent", () => {
     expect(formatPctInt(-0.1)).toBe("0%");
   });
   it("tables use one decimal", () => expect(formatPct1(0.7412)).toBe("74.1%"));
+});
+
+describe("formatFeePct", () => {
+  it("keeps fee precision: PumpSwap 0.25% is not shown as 0.3%", () => {
+    expect(formatFeePct(0.0025)).toBe("0.25%");
+    expect(formatFeePct(0.003)).toBe("0.3%");
+    expect(formatFeePct(0.01)).toBe("1%");
+    expect(formatFeePct(0)).toBe("0%");
+    expect(formatFeePct(0.0005)).toBe("0.05%");
+    expect(formatFeePct(Number.NaN)).toBe("—");
+  });
 });
 
 describe("shortAddress", () => {

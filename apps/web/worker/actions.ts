@@ -2,8 +2,11 @@
  * Solana Actions / Blink (BUILD_SPEC §10.1, Actions spec 2.4):
  *   GET  /actions.json                      rules mapping /t/* to /api/actions/size/*
  *   OPTIONS /actions.json, /api/actions/*   CORS preflight
- *   GET  /api/actions/size/:mint            metadata: P, S*, EL, Tail, budget buttons; disabled + error if no cap
- *   POST /api/actions/size/:mint?budget=B   { account } → UNSIGNED v0 capped buy { type:"transaction", ... }
+ *   GET  /api/actions/size/:mint            metadata: P, S*, EL, Tail, max-loss buttons; disabled + error if no cap
+ *   POST /api/actions/size/:mint?budget=T[&avg_loss=B]
+ *                                           { account } → UNSIGNED v0 capped buy { type:"transaction", ... }
+ * `budget` is T, "max I can lose if it dies" (ADR 005 rev. 2; the name is kept so old Blink links still work).
+ * `avg_loss` is the optional B (EL ≤ B); empty or absent = not set.
  * Every response (errors included) carries the Actions CORS headers, X-Action-Version and X-Blockchain-Ids.
  * Errors are `ActionError` `{ message }` with 4xx/5xx.
  */
@@ -13,11 +16,12 @@ import {
   BUY_BUDGET_MIN_USD,
   BudgetUsd,
   type BuyDecision,
+  type BuyLimits,
+  blinkButtonLabel,
   buySummary,
   decideBuy,
   ESTIMATE_LABEL,
   formatPctInt,
-  formatUsdCents,
   headLabel,
   NOT_ADVICE,
   NOT_VALIDATED_NOTE,
@@ -67,8 +71,18 @@ function actionError(c: C, status: ContentfulStatusCode, message: string) {
   return c.json({ message }, status);
 }
 
-/** Blink clients may append their own query keys: only `budget` is read, anything else is ignored (m8). */
-const BudgetQuery = z.object({ budget: BudgetUsd });
+/**
+ * Blink clients may append their own query keys: only `budget` (T) and `avg_loss` (B) are read, anything else is
+ * ignored (m8). An empty or unfilled `avg_loss` (the optional Blink field left blank) means B is not set.
+ */
+const LimitsQuery = z.object({
+  budget: BudgetUsd,
+  avg_loss: z.preprocess((v) => (v === "" || v === "{avg_loss}" ? undefined : v), BudgetUsd.optional()),
+});
+const limitsOf = (q: z.infer<typeof LimitsQuery>): BuyLimits => ({
+  maxLossUsd: q.budget,
+  avgLossUsd: q.avg_loss ?? null,
+});
 /** Blink POST body cap (m1): `{ "account": "<base58>" }` is < 100 bytes. */
 export const BLINK_POST_MAX_BYTES = 4 * 1024;
 
@@ -110,7 +124,7 @@ export function blinkMetadata(a: {
       ? [
           {
             type: "transaction" as const,
-            label: `$${budget} risk · ape ${formatUsdCents(decision.sStar)} (capped)`,
+            label: blinkButtonLabel(decision),
             href: href(String(budget)),
           },
         ]
@@ -124,13 +138,21 @@ export function blinkMetadata(a: {
         {
           type: "transaction",
           label: "ape (capped)",
-          href: href("{budget}"),
+          href: href("{budget}&avg_loss={avg_loss}"),
           parameters: [
             {
               type: "number",
               name: "budget",
-              label: `risk budget in usd (${BUY_BUDGET_MIN_USD}–${BUY_BUDGET_MAX_USD})`,
+              label: `max I can lose if it dies, usd (${BUY_BUDGET_MIN_USD}–${BUY_BUDGET_MAX_USD})`,
               required: true,
+              min: BUY_BUDGET_MIN_USD,
+              max: BUY_BUDGET_MAX_USD,
+            },
+            {
+              type: "number",
+              name: "avg_loss",
+              label: "average loss I'm ok with, usd (optional)",
+              required: false,
               min: BUY_BUDGET_MIN_USD,
               max: BUY_BUDGET_MAX_USD,
             },
@@ -173,7 +195,10 @@ export function actionsRoutes(deps: BuyDeps = defaultDeps) {
   app.get("/api/actions/size/:mint", async (c) => {
     const mint = parseMint(c.req.param("mint"));
     const quote = await deps.quotes(c.env).quote(mint, deps.now());
-    const decisions = BLINK_BUDGETS_USD.map((budget) => ({ budget, decision: decideBuy(quote, budget) }));
+    const decisions = BLINK_BUDGETS_USD.map((budget) => ({
+      budget,
+      decision: decideBuy(quote, { maxLossUsd: budget, avgLossUsd: null }),
+    }));
     const body = ActionGetResponseSchema.parse(
       blinkMetadata({
         base: baseUrlOf(c.env, c.req.url),
@@ -194,9 +219,13 @@ export function actionsRoutes(deps: BuyDeps = defaultDeps) {
       return actionError(c, 429, `too many requests: ${BUY_RATE_LIMIT.limit} per ${BUY_RATE_LIMIT.periodS} s.`);
     }
     const mint = parseMint(c.req.param("mint"));
-    const q = BudgetQuery.safeParse(c.req.query());
+    const q = LimitsQuery.safeParse(c.req.query());
     if (!q.success)
-      return actionError(c, 400, `budget must be a number from ${BUY_BUDGET_MIN_USD} to ${BUY_BUDGET_MAX_USD} (usd).`);
+      return actionError(
+        c,
+        400,
+        `max loss (budget) and average loss (avg_loss) must be numbers from ${BUY_BUDGET_MIN_USD} to ${BUY_BUDGET_MAX_USD} (usd).`,
+      );
     let raw: unknown = null;
     try {
       raw = JSON.parse(new TextDecoder().decode(await readBodyCapped(c.req.raw, BLINK_POST_MAX_BYTES)));
@@ -209,7 +238,7 @@ export function actionsRoutes(deps: BuyDeps = defaultDeps) {
     const out = await prepareCappedBuy(c.env, deps, {
       mint,
       account,
-      budgetUsd: q.data.budget,
+      limits: limitsOf(q.data),
       clientIp: clientIp((n) => c.req.header(n)),
     });
     const res = ActionPostResponse.parse({ type: "transaction", transaction: out.transaction, message: out.message });

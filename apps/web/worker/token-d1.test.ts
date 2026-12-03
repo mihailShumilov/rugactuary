@@ -165,7 +165,11 @@ describe("token API over D1", () => {
     expect(live.status).toBe("ok");
     expect(live.mode).toBe("live");
     expect(live.heads).toEqual(fx.heads);
-    expect(live.sizing).toEqual(fx.sizing);
+    // Same sizing; only the staleness clock differs (live: the wall clock, fixtures: the pack's frozen `now`).
+    const { age_s: _a, stale: _s, ...liveSizing } = live.sizing;
+    const { age_s: _fa, stale: _fs, ...fxSizing } = fx.sizing;
+    expect(liveSizing).toEqual(fxSizing);
+    expect(fx.sizing.stale).toBe(false);
     expect(live.cohort.curve.n).toBeGreaterThanOrEqual(30);
     expect(live.drivers.kind).toBe("features");
     expect(live.receipt.public_url).toContain("/public/batches/");

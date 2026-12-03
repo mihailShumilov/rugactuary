@@ -22,11 +22,20 @@ test("in-scope token with a trained-like model: hero, sizing with EL and tail, r
 
   const sizing = page.getByRole("region", { name: "how much should I ape?" });
   await expect(
-    sizing.getByText(/Expected loss \$[\d,.]+ · If it dies you lose ≈ \$[\d,.]+ \(Rug Actuary estimate\)/),
+    sizing.getByText(/expected loss \$[\d,.]+ · if it dies you lose ≈ \$[\d,.]+ \(Rug Actuary estimate\)/),
   ).toBeVisible();
   await expect(sizing.getByText(/constant-product estimate/)).toBeVisible();
+  // PumpSwap's assumed default fee is 0.25%, not rounded to 0.3%.
+  await expect(sizing.getByText(/fee 0\.25% \(assumed/)).toBeVisible();
+  // Two limits: max loss if it dies (sets the size) and an optional average loss; the size note says which binds.
+  await expect(sizing.getByLabel("max I can lose if it dies (usd)")).toHaveValue("50");
+  await expect(sizing.getByLabel("average loss I'm ok with (optional)")).toHaveValue("");
+  await expect(sizing.getByTestId("sizing-binding")).toContainText("your max loss sets this size");
   await sizing.getByRole("button", { name: "$10", exact: true }).click();
-  await expect(sizing.getByText(/Expected loss \$/)).toBeVisible();
+  await expect(sizing.getByText(/limit \$10\.00/)).toBeVisible();
+  await sizing.getByLabel("average loss I'm ok with (optional)").fill("1");
+  await sizing.getByRole("button", { name: "size it" }).click();
+  await expect(sizing.getByTestId("sizing-binding")).toContainText("your average-loss limit sets this size");
 
   // The 7-day head carries the not-validated note.
   await page.getByRole("tab", { name: "7 d" }).click();

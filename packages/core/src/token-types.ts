@@ -35,7 +35,9 @@ export const DRIVERS_CAVEAT = "Comparison with past tokens, not a causal explana
 export const SIZING_UNAVAILABLE = "Sizing available with the first trained model";
 /** Primary head of the hero (ADR 004: 72 h). */
 export const PRIMARY_HEAD = 72 as const;
-export const DEFAULT_BUDGET_USD = 50;
+/** Default T, "max I can lose if it dies" (ADR 005 rev. 2). */
+export const DEFAULT_MAX_LOSS_USD = 50;
+/** Upper bound of both limits, T and B (USD). */
 export const MAX_BUDGET_USD = 1_000;
 
 // ---------- scope / skip copy ----------
@@ -344,10 +346,23 @@ export const SizingPointView = z.strictObject({
   above_cap: z.boolean(),
 });
 
+/** The user's limits (ADR 005 rev. 2): T always, B only when set. */
+const SizingLimitsView = {
+  /** T: max loss if it dies (USD). */
+  tail_limit_usd: z.number(),
+  /** B: average loss the user is ok with (USD); null = not set. */
+  el_limit_usd: z.number().nullable(),
+};
+
 export const SizingView = z.discriminatedUnion("available", [
   z.strictObject({
     available: z.literal(true),
-    budget_usd: z.number(),
+    ...SizingLimitsView,
+    /** Which limit stops S*. */
+    binding: z.enum(["tail", "el", "cap"]),
+    /** now − t0 (s). Past MAX_ESTIMATE_AGE_S the sizing is stale: shown for reference, no capped buy (ADR 008). */
+    age_s: z.number(),
+    stale: z.boolean(),
     /** Head whose p feeds EL (the model's loss_head, ADR 004 rule S1). */
     head: Head,
     s_star: z.number(),
@@ -363,7 +378,7 @@ export const SizingView = z.discriminatedUnion("available", [
     label: z.literal(ESTIMATE_LABEL),
     curve: z.array(SizingPointView),
   }),
-  z.strictObject({ available: z.literal(false), reason: z.string(), budget_usd: z.number() }),
+  z.strictObject({ available: z.literal(false), reason: z.string(), ...SizingLimitsView }),
 ]);
 export type SizingView = z.infer<typeof SizingView>;
 

@@ -29,7 +29,9 @@ describe("/api/token/:mint (fixtures)", () => {
     expect(r.sizing.fee_assumed).toBe(true);
     // EL and Tail always travel together, and Tail is at least EL.
     expect(r.sizing.tail_at_s_star).toBeGreaterThanOrEqual(r.sizing.el_at_s_star);
-    expect(r.sizing.el_at_s_star).toBeLessThanOrEqual(50);
+    // Default limits: T = $50 max loss if it dies, B not set (ADR 005 rev. 2).
+    expect(r.sizing).toMatchObject({ tail_limit_usd: 50, el_limit_usd: null, stale: false });
+    expect(r.sizing.tail_at_s_star).toBeLessThanOrEqual(50);
     expect(r.slippage.points.length).toBeGreaterThan(5);
     expect(r.features).toHaveLength(39);
     expect(r.features.every((f: { as_of: number }) => f.as_of === r.t0)).toBe(true);
@@ -75,18 +77,27 @@ describe("/api/token/:mint (fixtures)", () => {
 });
 
 describe("/api/token/:mint/size", () => {
-  it("sizes a budget and keeps S* monotone in the budget", async () => {
-    const a = await json(`/api/token/${demo.trained}/size?budget=10`);
-    const b = await json(`/api/token/${demo.trained}/size?budget=100`);
+  it("sizes a max loss T and keeps S* monotone in T; Tail(S*) ≤ T", async () => {
+    const a = await json(`/api/token/${demo.trained}/size?max_loss=10`);
+    const b = await json(`/api/token/${demo.trained}/size?max_loss=100`);
     expect(a.available && b.available).toBe(true);
     expect(b.s_star).toBeGreaterThan(a.s_star);
-    expect(a.el_at_s_star).toBeLessThanOrEqual(10);
+    expect(a.tail_at_s_star).toBeLessThanOrEqual(10);
+    expect(a.binding).toBe("tail");
   });
-  it("is unavailable for rates models and validates the budget", async () => {
-    const r = await json(`/api/token/${demo.baserate}/size?budget=50`);
+  it("an average-loss limit B can only lower S*, and EL(S*) ≤ B", async () => {
+    const t = await json(`/api/token/${demo.trained}/size?max_loss=100`);
+    const tb = await json(`/api/token/${demo.trained}/size?max_loss=100&avg_loss=10`);
+    expect(tb.s_star).toBeLessThanOrEqual(t.s_star);
+    expect(tb.el_at_s_star).toBeLessThanOrEqual(10);
+    expect(tb.el_limit_usd).toBe(10);
+  });
+  it("is unavailable for rates models and validates both limits", async () => {
+    const r = await json(`/api/token/${demo.baserate}/size?max_loss=50`);
     expect(r.available).toBe(false);
-    expect((await get(`/api/token/${demo.trained}/size?budget=-1`)).status).toBe(400);
+    expect((await get(`/api/token/${demo.trained}/size?max_loss=-1`)).status).toBe(400);
     expect((await get(`/api/token/${demo.trained}/size?budget=5000`)).status).toBe(400);
+    expect((await get(`/api/token/${demo.trained}/size?max_loss=50&avg_loss=5000`)).status).toBe(400);
   });
 });
 

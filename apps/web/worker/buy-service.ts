@@ -7,6 +7,7 @@
 import {
   BUY_SLIPPAGE_BPS,
   type BuyDecision,
+  type BuyLimits,
   type BuyQuote,
   buyConfirmMessage,
   capAmount,
@@ -176,10 +177,10 @@ export type CappedBuyOutcome = {
 export async function prepareCappedBuy(
   env: BuyBindings,
   deps: BuyDeps,
-  req: { mint: string; account: Address; budgetUsd: number; amountUsd?: number; clientIp?: string },
+  req: { mint: string; account: Address; limits: BuyLimits; amountUsd?: number; clientIp?: string },
 ): Promise<CappedBuyOutcome> {
   const quote = await deps.quotes(env).quote(req.mint, deps.now());
-  const decision = decideBuy(quote, req.budgetUsd);
+  const decision = decideBuy(quote, req.limits);
   if (!decision.ok) throw new BuyFailure(REFUSAL_STATUS[decision.code] ?? 422, decision.code, decision.message);
   const amount = capAmount(decision.sStar, req.amountUsd);
   if (!amount.ok) throw new BuyFailure(422, amount.code, amount.message);

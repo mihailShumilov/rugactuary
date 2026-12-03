@@ -32,7 +32,8 @@ import {
 } from "@solana/kit";
 
 export type BuyFlowRpc = Rpc<SimulateTransactionApi & SendTransactionApi & GetSignatureStatusesApi>;
-export type BuildInput = { mint: string; account: string; budgetUsd: number };
+/** T = max loss if it dies; B = optional average loss (null = not set). ADR 005 rev. 2. */
+export type BuildInput = { mint: string; account: string; maxLossUsd: number; avgLossUsd: number | null };
 export type Built = BuyBuildResponse;
 export type ReadyTx = Transaction & TransactionWithinSizeLimit & TransactionWithLifetime;
 
@@ -45,7 +46,12 @@ export async function requestBuild(input: BuildInput, fetchFn: typeof fetch = fe
   const res = await fetchFn("/api/buy/build", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ mint: input.mint, account: input.account, budget_usd: input.budgetUsd }),
+    body: JSON.stringify({
+      mint: input.mint,
+      account: input.account,
+      max_loss_usd: input.maxLossUsd,
+      ...(input.avgLossUsd === null ? {} : { avg_loss_usd: input.avgLossUsd }),
+    }),
   });
   const body: unknown = await res.json().catch(() => null);
   if (!res.ok) {

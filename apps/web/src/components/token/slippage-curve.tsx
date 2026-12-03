@@ -1,4 +1,4 @@
-import { ESTIMATE_LABEL, formatPct1, formatUsd } from "@rug-actuary/core";
+import { ESTIMATE_LABEL, formatFeePct, formatPct1, formatUsd } from "@rug-actuary/core";
 import type { OkReport } from "@/lib/token-api";
 import { Card, CardTitle, Takeaway } from "./ui";
 import { thinTicks, useWidth } from "./use-width";
@@ -137,7 +137,7 @@ export default function SlippageCurve({ report }: { report: OkReport }) {
         </div>
         <figcaption className="mt-2 text-xs text-muted">
           {ESTIMATE_LABEL}: constant-product, reserve {formatUsd(report.slippage.reserve_t0)} split half and half, fee{" "}
-          {formatPct1(report.slippage.fee)}
+          {formatFeePct(report.slippage.fee)}
           {report.slippage.fee_assumed ? " (assumed for this DEX)" : ""}. Not a quote.
         </figcaption>
         <table className="sr-only">

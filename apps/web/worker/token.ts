@@ -11,7 +11,7 @@ import {
   cohortKey,
   computeDrivers,
   constantProductSlippage,
-  DEFAULT_BUDGET_USD,
+  DEFAULT_MAX_LOSS_USD,
   DRIVERS_CAVEAT,
   type DriversView,
   ESTIMATE_LABEL,
@@ -22,6 +22,7 @@ import {
   formatFeatureValue,
   HEAD_END_STATE,
   type HeadView,
+  isEstimateStale,
   isScopeDex,
   kaplanMeier,
   kmObservationsFromHeads,
@@ -265,8 +266,16 @@ function sizingInputsOf(ctx: Ok): SizingInputs {
   };
 }
 
-function sizingOf(ctx: Ok, budgetUsd: number): SizingView {
-  const none = (reason: string): SizingView => ({ available: false, reason, budget_usd: budgetUsd });
+/** The user's limits for the page's sizing (ADR 005 rev. 2): T always, B optional. */
+type Limits = { tail: number; el: number | null };
+
+/**
+ * Page sizing. `asOf` is the staleness clock (the frozen pack's `now` in fixtures, as for the buy): past
+ * MAX_ESTIMATE_AGE_S the numbers are still returned for reference but flagged `stale`, and the buy is refused.
+ */
+function sizingOf(ctx: Ok, limits: Limits, asOf: number): SizingView {
+  const lim = { tail_limit_usd: limits.tail, el_limit_usd: limits.el };
+  const none = (reason: string): SizingView => ({ available: false, reason, ...lim });
   const inputs = sizingInputsOf(ctx);
   if (!inputs.ok) return none(inputs.reason);
   const { head, mk } = inputs;
@@ -274,12 +283,20 @@ function sizingOf(ctx: Ok, budgetUsd: number): SizingView {
     // p is the committed p_death of the loss head (rule S1): the number that was published before the outcome.
     const res = sizeFromPrediction(
       { p: inputs.p, ...inputs.losses },
-      { ...constantProductSlippage(mk.reserve, mk.fee), reserveT0Usd: mk.reserve, budgetUsd },
+      {
+        ...constantProductSlippage(mk.reserve, mk.fee),
+        reserveT0Usd: mk.reserve,
+        tailLimitUsd: limits.tail,
+        elLimitUsd: limits.el,
+      },
     );
     if (res === null) return none(SIZING_UNAVAILABLE);
     return {
       available: true,
-      budget_usd: budgetUsd,
+      ...lim,
+      binding: res.binding,
+      age_s: Math.max(0, asOf - inputs.t0),
+      stale: isEstimateStale(inputs.t0, asOf),
       head,
       s_star: res.sStar,
       el_at_s_star: res.elAtSStar,
@@ -312,7 +329,7 @@ function sizingOf(ctx: Ok, budgetUsd: number): SizingView {
 
 /**
  * Capped-buy inputs from the same context and the same `sizeFromPrediction` inputs as the page's sizing (ADR 008),
- * so the page's S*, the Blink's S* and the buy cap are one number for a given budget.
+ * so the page's S*, the Blink's S* and the buy cap are one number for given limits (T, B).
  */
 export async function buyQuoteFor(env: TokenBindings, mint: string, nowS: number): Promise<BuyQuote> {
   return BuyQuote.parse(await rawBuyQuote(env, mint, nowS));
@@ -439,6 +456,7 @@ async function buildReport(
   now: number,
   mode: TokenMode,
   committer: string | null,
+  asOf: number,
 ) {
   const live = mode !== "fixtures";
   const first = ctx.rows[0] as CommittedRow;
@@ -601,7 +619,7 @@ async function buildReport(
     primary_h: PRIMARY_HEAD,
     model: { hash: ctx.model.model_hash, kind: ctx.model.kind, loss_head: lossHead, note },
     losses: { lgd: pred.lgd, lgd_p90: pred.lgdP90, survivor_loss: pred.survivorLoss, el_frac: pred.elFrac },
-    sizing: sizingOf(ctx, DEFAULT_BUDGET_USD),
+    sizing: sizingOf(ctx, { tail: DEFAULT_MAX_LOSS_USD, el: null }, asOf),
     slippage: slippageOf(ctx),
     cohort: {
       key,
@@ -653,7 +671,8 @@ tokenApp.get("/api/token/:mint", async (c) => {
     );
   const now = nowS();
   let body: unknown;
-  if (ctx.kind === "ok") body = await buildReport(source, ctx, mint, baseUrl(c), now, modeOf(c), committerOf(c));
+  if (ctx.kind === "ok")
+    body = await buildReport(source, ctx, mint, baseUrl(c), now, modeOf(c), committerOf(c), await asOfFor(c.env, now));
   else {
     const pool = {
       address: ctx.pool.pool_address,
@@ -679,18 +698,25 @@ tokenApp.get("/api/token/:mint", async (c) => {
 
 tokenApp.get("/api/token/:mint/size", async (c) => {
   const mint = mintOf(c);
-  const b = BudgetParam.safeParse(c.req.query("budget") ?? DEFAULT_BUDGET_USD);
-  if (!b.success) throw new ApiFailure(400, "bad_request", `budget must be a number in (0, ${MAX_BUDGET_USD}] USD`);
+  // T: `max_loss` (the old `budget` param is read as T); B: optional `avg_loss` (empty = not set).
+  const t = BudgetParam.safeParse(c.req.query("max_loss") ?? c.req.query("budget") ?? DEFAULT_MAX_LOSS_USD);
+  if (!t.success) throw new ApiFailure(400, "bad_request", `max_loss must be a number in (0, ${MAX_BUDGET_USD}] USD`);
+  const rawB = c.req.query("avg_loss");
+  const b = rawB === undefined || rawB === "" ? null : BudgetParam.safeParse(rawB);
+  if (b !== null && !b.success)
+    throw new ApiFailure(400, "bad_request", `avg_loss must be a number in (0, ${MAX_BUDGET_USD}] USD`);
+  const limits: Limits = { tail: t.data, el: b === null ? null : b.data };
   const source = await sourceOf(c.env);
   const ctx = await resolveContext(source, mint);
   if (ctx.kind === "unknown") throw new ApiFailure(404, "unknown_token", "We have not seen this token.");
   const body: SizingView =
     ctx.kind === "ok"
-      ? sizingOf(ctx, b.data)
+      ? sizingOf(ctx, limits, await asOfFor(c.env, nowS()))
       : {
           available: false,
           reason: ctx.kind === "out_of_scope" ? scopeReasonText(ctx.reason) : skipReasonText(ctx.reason),
-          budget_usd: b.data,
+          tail_limit_usd: limits.tail,
+          el_limit_usd: limits.el,
         };
   c.header("cache-control", CACHE.size);
   return c.json(SizeResponse.parse(body));

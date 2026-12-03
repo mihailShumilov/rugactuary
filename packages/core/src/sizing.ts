@@ -8,18 +8,23 @@
  *                 + (1−p) · ( Ls⁺ + (1−Ls⁺)·slip_out(S·(1−Ls⁺)) ) ]
  *   Tail(S) = S · [ slip_in(S) + LGD_p90 + (1−LGD_p90)·slip_out_dead(S·(1−LGD_p90)) ]
  *   S_cap   = min( 2% of reserve_t0, $25,000 )
- *   S*      = max S ∈ [0, S_cap] with EL(S) ≤ B   (binary search)
+ *   S*      = max S ∈ [0, S_cap] with Tail(S) ≤ T and, when B is set, EL(S) ≤ B   (binary search)
+ *
+ * Two limits (ADR 005, revision 2): T = "max I can lose if it dies" is the primary input and always binds; B =
+ * "average loss I'm ok with" is optional (null = not set). Tail does not depend on p, so with only T set S* barely
+ * moves with p: when LGD_p90 ≈ 1, S* ≈ T. p then shows in EL(S*) and in the odds, not in the size.
  *
  * The exit is sold at what is left of the position: S·(1−LGD) if it dies (priced at the collapse threshold,
  * reserve_t0 × 0.15), S·(1−Ls⁺) if it survives (priced at reserve_t0). Entry slippage is paid in both cases.
  *
- * - S* is either 0 or at least S_MIN_USD: if even EL(S_min) > B (or S_cap < S_min) nothing is suggested.
- * - S* is rounded down to whole cents, so EL(S*) ≤ B always holds.
+ * - S* is either 0 or at least S_MIN_USD: if even S_min breaks a limit (or S_cap < S_min) nothing is suggested.
+ * - S* is rounded down to whole cents, so Tail(S*) ≤ T and EL(S*) ≤ B always hold.
  * - Loss ordering is enforced, not assumed (ADR 005): LGD_eff = max(LGD, Ls⁺) is used in EL and
  *   LGD_p90_eff = max(LGD_p90, LGD_eff) in Tail. `lossesAdjusted` reports when either was raised, so the UI and the
  *   model card can say so. Then, for any LGD, LGD_p90 and Ls, EL is non-decreasing in p and Tail ≥ EL.
  * - Slippage functions must be non-decreasing in S, keep u·(1 − slip(u)) non-decreasing (constant-product ones do:
- *   that is the exit proceeds), and have slip_out_dead ≥ slip_out (a smaller reserve). EL is then increasing in S.
+ *   that is the exit proceeds), and have slip_out_dead ≥ slip_out (a smaller reserve). EL and Tail are then
+ *   non-decreasing in S, so the feasible sizes are an interval [0, S*] and bisection finds its end.
  * - UI entry point: `sizeFromPrediction` only. It returns null for a model without LGD_p90 (M0 rates models): the
  *   UI shows "Sizing available with the first trained model" and never borrows a p90 from elsewhere.
  */
@@ -36,8 +41,18 @@ export const S_CAP_RESERVE_FRAC = 0.02;
 export const S_CAP_MAX_USD = 25_000;
 /** Smallest suggested position (USD). Below this, S* = 0. */
 export const S_MIN_USD = 1;
-/** Bisection steps on [0, S_cap]; 2^-60 of $25,000 is far below a cent. Fixed, so S* is monotone in B and p. */
+/** Bisection steps on [0, S_cap]; 2^-60 of $25,000 is far below a cent. Fixed, so S* is monotone in T, B and p. */
 const BISECT_STEPS = 60;
+/**
+ * Max age of the estimate a size or a buy may use (ADR 008): reserve_t0 and p are as of t0, and a pool moves fast.
+ * Past this, sizing is marked stale and no buy is built.
+ */
+export const MAX_ESTIMATE_AGE_S = 6 * 3600;
+
+/** True when `asOf − t0 > MAX_ESTIMATE_AGE_S` (unix seconds). */
+export function isEstimateStale(t0: number, asOf: number): boolean {
+  return asOf - t0 > MAX_ESTIMATE_AGE_S;
+}
 
 /** Slippage fraction for a size in USD. */
 export type SlipFn = (sizeUsd: number) => number;
@@ -62,9 +77,18 @@ export type SizingInput = SlippageFns & {
   survivorLoss: number;
   /** Observed reserve_in_usd at t0. */
   reserveT0Usd: number;
-  /** Risk budget B (USD). */
-  budgetUsd: number;
+} & SizingLimits;
+
+/** The user's two limits (USD). */
+export type SizingLimits = {
+  /** T: max loss if it dies. Always binds: Tail(S*) ≤ T. */
+  tailLimitUsd: number;
+  /** B: average loss the user is ok with; null = not set. When set, EL(S*) ≤ B too. */
+  elLimitUsd: number | null;
 };
+
+/** Which limit stops S*: the tail limit T, the EL limit B, or S_cap. */
+export type SizingBinding = "tail" | "el" | "cap";
 
 export type SizingPoint = {
   sizeUsd: number;
@@ -84,6 +108,10 @@ export type SizingResult = {
   /** Tail(S*) in USD. */
   tailAtSStar: number;
   sCap: number;
+  /** The limit that stops S* (at S* = 0: the one S_min already breaks). */
+  binding: SizingBinding;
+  tailLimitUsd: number;
+  elLimitUsd: number | null;
   /** True when LGD was raised to Ls⁺ or LGD_p90 to LGD_eff to keep the loss ordering. */
   lossesAdjusted: boolean;
   /** EL and Tail over the spec's curve sizes, for the UI. */
@@ -109,7 +137,8 @@ function validate(x: SizingInput): void {
   check("lgd", x.lgd, 0, 1);
   check("lgdP90", x.lgdP90, 0, 1);
   check("survivorLoss", x.survivorLoss, Number.NEGATIVE_INFINITY, 1);
-  check("budgetUsd", x.budgetUsd, 0, Number.POSITIVE_INFINITY);
+  check("tailLimitUsd", x.tailLimitUsd, 0, Number.POSITIVE_INFINITY);
+  if (x.elLimitUsd !== null) check("elLimitUsd", x.elLimitUsd, 0, Number.POSITIVE_INFINITY);
   if (!Number.isFinite(x.reserveT0Usd) || x.reserveT0Usd <= 0)
     throw new SizingError(`reserveT0Usd must be finite and > 0: ${x.reserveT0Usd}`);
 }
@@ -159,21 +188,36 @@ export function tailLoss(x: Core, sizeUsd: number): number {
   return sizeUsd * (si + (1 - si) * branchLoss(p90Eff, x.slipOutDead, sizeUsd * (1 - si)));
 }
 
-/** S* = max S ∈ [0, S_cap] with EL(S) ≤ B; 0 if EL(S_min) > B or S_cap < S_min. Rounded down to cents. */
+/** Both limits at S: Tail(S) ≤ T and, when B is set, EL(S) ≤ B. */
+function fits(x: SizingInput, sizeUsd: number): boolean {
+  if (tailLoss(x, sizeUsd) > x.tailLimitUsd) return false;
+  return x.elLimitUsd === null || expectedLoss(x, sizeUsd) <= x.elLimitUsd;
+}
+
+/**
+ * S* = max S ∈ [0, S_cap] with Tail(S) ≤ T and (B set ⇒ EL(S) ≤ B); 0 if S_min breaks a limit or S_cap < S_min.
+ * Rounded down to cents.
+ */
 export function maxPositionSize(x: SizingInput): number {
+  return solve(x).sStar;
+}
+
+function solve(x: SizingInput): { sStar: number; binding: SizingBinding } {
   validate(x);
   const cap = sizeCap(x.reserveT0Usd);
-  const B = x.budgetUsd;
-  if (cap < S_MIN_USD || expectedLoss(x, S_MIN_USD) > B) return 0;
-  if (expectedLoss(x, cap) <= B) return floorCents(cap);
+  // The limit that breaks first at an infeasible size.
+  const breaker = (s: number): SizingBinding => (tailLoss(x, s) > x.tailLimitUsd ? "tail" : "el");
+  if (cap < S_MIN_USD) return { sStar: 0, binding: "cap" };
+  if (!fits(x, S_MIN_USD)) return { sStar: 0, binding: breaker(S_MIN_USD) };
+  if (fits(x, cap)) return { sStar: floorCents(cap), binding: "cap" };
   let lo = S_MIN_USD; // feasible
   let hi = cap; // infeasible
   for (let i = 0; i < BISECT_STEPS; i++) {
     const mid = (lo + hi) / 2;
-    if (expectedLoss(x, mid) <= B) lo = mid;
+    if (fits(x, mid)) lo = mid;
     else hi = mid;
   }
-  return floorCents(lo);
+  return { sStar: floorCents(lo), binding: breaker(hi) };
 }
 
 /** Round down to whole cents, never above `usd` (guards the float rounding of usd·100). */
@@ -184,7 +228,7 @@ function floorCents(usd: number): number {
 
 /** Full sizing result: S*, EL(S*), Tail(S*), S_cap and the curve. The UI uses `sizeFromPrediction` instead. */
 export function sizePosition(x: SizingInput, curveSizes: readonly number[] = SLIPPAGE_CURVE_SIZES_USD): SizingResult {
-  const sStar = maxPositionSize(x);
+  const { sStar, binding } = solve(x);
   const sCap = sizeCap(x.reserveT0Usd);
   const curve = curveSizes.map((sizeUsd) => ({
     sizeUsd,
@@ -200,17 +244,19 @@ export function sizePosition(x: SizingInput, curveSizes: readonly number[] = SLI
     elAtSStar: expectedLoss(x, sStar),
     tailAtSStar: tailLoss(x, sStar),
     sCap,
+    binding,
+    tailLimitUsd: x.tailLimitUsd,
+    elLimitUsd: x.elLimitUsd,
     lossesAdjusted: effectiveLosses(x.lgd, x.lgdP90, x.survivorLoss).adjusted,
     curve,
   };
 }
 
-export type SizingMarket = SlippageFns & {
-  /** Observed reserve_in_usd at t0. */
-  reserveT0Usd: number;
-  /** Risk budget B (USD). */
-  budgetUsd: number;
-};
+export type SizingMarket = SlippageFns &
+  SizingLimits & {
+    /** Observed reserve_in_usd at t0. */
+    reserveT0Usd: number;
+  };
 
 /**
  * The only sizing entry for the UI: S*, EL(S*) and Tail(S*) from a head prediction. Returns null when the model
@@ -229,7 +275,8 @@ export function sizeFromPrediction(
       lgdP90: pred.lgdP90,
       survivorLoss: pred.survivorLoss,
       reserveT0Usd: market.reserveT0Usd,
-      budgetUsd: market.budgetUsd,
+      tailLimitUsd: market.tailLimitUsd,
+      elLimitUsd: market.elLimitUsd,
       slipIn: market.slipIn,
       slipOut: market.slipOut,
       slipOutDead: market.slipOutDead,
