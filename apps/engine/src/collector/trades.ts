@@ -47,7 +47,7 @@ const TradeRow = z.strictObject({
   anomalous: z.boolean(),
 });
 
-/** Forward trade segments live under `trades/`; backfill segments under `backfill/trades/` (ADR 006). */
+/** Forward trade segments live under `trades/`; backfill segments under `backfill/trades/` (ADR 007). */
 export const FORWARD_TRADES_ROOT = "trades/";
 const prefix = (pool: string, root: string) => `${root}${pool}/`;
 const pad = (t: number) => String(t).padStart(10, "0");

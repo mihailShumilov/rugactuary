@@ -53,6 +53,14 @@ describe("model.json", () => {
     await expect(loadModel(json, "0".repeat(64))).rejects.toThrow(ModelError);
   });
 
+  it("refuses a card that saw backfill rows (ADR 007: descriptive only)", async () => {
+    const card = (data: Record<string, unknown>) => m0Body({ card: { data } });
+    await expect(loadModel(await withHash(card({ backfill_rows: 12 })))).rejects.toThrow(/backfill/);
+    await expect(loadModel(await withHash(card({ protocol_deviation: "x" })))).rejects.toThrow(/backfill/);
+    await expect(loadModel(await withHash(card({ backfill_rows: "1" })))).rejects.toThrow(/backfill/);
+    expect((await loadModel(await withHash(card({ backfill_rows: 0, rows: 10 })))).kind).toBe("rates");
+  });
+
   it("asserts F1 / L1", async () => {
     await expect(loadModel(await withHash(m0Body({ feature_version: "F2" })))).rejects.toThrow(ModelError);
     await expect(loadModel(await withHash(m0Body({ label_version: "L2" })))).rejects.toThrow(ModelError);

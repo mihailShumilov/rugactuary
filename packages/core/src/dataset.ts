@@ -2,7 +2,7 @@
  * Training rows for `ml/` (format `rug-actuary-rows/v1`, ml/src/rugml/dataset.py). Pure: no I/O.
  *
  * One JSONL line per (prediction record or backfill row) and head. Forward rows are committed prediction records
- * joined with their outcome and committed feature vector. Backfill rows (ADR 006) carry `source = "backfill"` and a
+ * joined with their outcome and committed feature vector. Backfill rows (ADR 007) carry `source = "backfill"` and a
  * provenance block; they are never committed forecasts, and the ML loader refuses them unless asked explicitly
  * (protocol P1 §6 trains on resolved forward records only).
  */

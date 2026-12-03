@@ -1,4 +1,4 @@
-# ADR 006 — Backfill (M3): point-in-time rows for past pools, L1-PI labels, dataset export
+# ADR 007 — Backfill (M3): point-in-time rows for past pools, L1-PI labels, dataset export
 
 Date: 2026-12-03. Status: implemented, **not run** (no CoinGecko credits spent; a live run is the human's
 decision). Basis: protocol P1 (which wins on any conflict and is not changed by this ADR), BUILD_SPEC §6.6 C / D,

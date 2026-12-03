@@ -246,7 +246,7 @@ export const apiUsage = sqliteTable(
 );
 
 /**
- * Backfill discovery progress per creation-hour slice and DEX (ADR 006): `slice_key` = `${slice_start}:${dex}`.
+ * Backfill discovery progress per creation-hour slice and DEX (ADR 007): `slice_key` = `${slice_start}:${dex}`.
  * A `done` slice is never listed again, so a re-run (or a resumed run) samples the same pools.
  */
 export const backfillProgress = sqliteTable("backfill_progress", {
@@ -261,7 +261,7 @@ export const backfillProgress = sqliteTable("backfill_progress", {
   truncated: integer("truncated", { mode: "boolean" }), // page cap reached with a full last page
 });
 
-/** One BackfillWorkflow run: parameters, run credit cap and its ledger (ADR 006). */
+/** One BackfillWorkflow run: parameters, run credit cap and its ledger (ADR 007). */
 export const backfillRuns = sqliteTable("backfill_runs", {
   runId: text("run_id").primaryKey(),
   createdAt: integer("created_at").notNull(),

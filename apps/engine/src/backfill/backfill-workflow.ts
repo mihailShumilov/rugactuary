@@ -1,5 +1,5 @@
 /**
- * Durable historical backfill (BUILD_SPEC §6.6 C, ADR 006). Started by `POST /admin/backfill`, which writes the
+ * Durable historical backfill (BUILD_SPEC §6.6 C, ADR 007). Started by `POST /admin/backfill`, which writes the
  * `backfill_runs` row (parameters, credit cap, reserve proxy) first; the instance id is the run id.
  *
  * Steps: one per (creation hour, DEX) slice (discovery and sampling), then one per sampled pool (features and

@@ -248,10 +248,35 @@ function checkTrained(m: Exclude<Model, { kind: "rates" }>): void {
   }
 }
 
+/** The card's data block as far as the backfill ruling needs it (ADR 007). */
+const CardData = z.looseObject({
+  card: z
+    .looseObject({
+      data: z
+        .looseObject({ backfill_rows: z.unknown().optional(), protocol_deviation: z.unknown().optional() })
+        .optional(),
+    })
+    .optional(),
+});
+
+/** ADR 007 ruling: backfill rows are descriptive only. A model whose card saw any backfill row (or records a
+ * protocol deviation) is never loaded, so it can be neither committed nor served. Throws ModelError. */
+export function assertNoBackfill(json: unknown): void {
+  const c = CardData.safeParse(json);
+  if (!c.success) throw new ModelError("model card is malformed (card.data must be an object)");
+  const data = c.data.card?.data;
+  if (data === undefined) return;
+  const n = data.backfill_rows;
+  if ((n !== undefined && n !== 0) || data.protocol_deviation !== undefined) {
+    throw new ModelError("model card reports backfill rows (ADR 007: descriptive only); refusing the model");
+  }
+}
+
 /** Parse model.json and check versions and its hash (and, if given, the expected hash). Throws ModelError. */
 export async function loadModel(json: unknown, expectedHash?: string): Promise<Model> {
   const parsed = Model.safeParse(json);
   if (!parsed.success) throw new ModelError(`invalid model.json: ${z.prettifyError(parsed.error)}`);
+  assertNoBackfill(json);
   const hash = await computeModelHash(json as Record<string, unknown>);
   if (hash !== parsed.data.model_hash) throw new ModelError("model_hash does not match the model content");
   if (expectedHash !== undefined && hash !== expectedHash) throw new ModelError("model_hash differs from MODEL_HASH");

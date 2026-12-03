@@ -1,5 +1,5 @@
 /**
- * Backfill helpers (BUILD_SPEC §6.6 C, ADR 006). Pure: no I/O.
+ * Backfill helpers (BUILD_SPEC §6.6 C, ADR 007). Pure: no I/O.
  *
  * Backfill rows are descriptive / training data only. They are never prediction records and never enter the
  * committed forward track record (protocol P1 §8). The rules here reconstruct the state of a past pool at a
@@ -7,7 +7,7 @@
  * at or before t0, liquidity events before t0). Labels use the L1 code (labels.ts `decideOutcome`) on OHLCV after
  * t0; the reserve at the window end is not observable for past windows, so a row that is not dead by price or
  * inactivity is "alive, reserve unobserved" in the L1-PI view and `unresolvable: reserve` under strict L1
- * (both are stored; ADR 006).
+ * (both are stored; ADR 007).
  */
 import {
   computeFeatures,
@@ -40,7 +40,7 @@ export const BACKFILL_MAX_LISTED_AGE_H = 156;
 /**
  * Backfill decision time: the first full hour at or after created + offset. Hour alignment makes every hourly
  * candle used before t0 closed at or before t0 (no partial candle reaching past t0). The forward collector's t0 is
- * up to 30 min after due; the backfill t0 is 0–60 min after due (ADR 006).
+ * up to 30 min after due; the backfill t0 is 0–60 min after due (ADR 007).
  */
 export function backfillT0(createdAt: number, offsetH: DecisionOffsetH): number {
   return Math.ceil((createdAt + offsetH * HOUR_S) / HOUR_S) * HOUR_S;
@@ -122,7 +122,7 @@ export function backfillScope(x: {
 }
 
 /**
- * F1 vector for a backfill row. Differences from forward rows, all declared in ADR 006: no `pools/multi` snapshot
+ * F1 vector for a backfill row. Differences from forward rows, all declared in ADR 007: no `pools/multi` snapshot
  * exists for a past t0, so `reserveT0` is null and there are no decision snapshots (reserve_t0_log,
  * lp_removed_usd_frac and net_flow_6h_frac are NaN; reserve_growth is NaN except its definitional 1 at the 1 h
  * point); tokenInfo category/launchpad signals are current-state fields and are not used (NaN). The developer
@@ -206,7 +206,7 @@ export function labelBackfillRow(x: {
 }
 
 /**
- * Data-driven reserve proxy (ADR 006): from forward `pools/multi` decision-point snapshots, where the reserve and
+ * Data-driven reserve proxy (ADR 007): from forward `pools/multi` decision-point snapshots, where the reserve and
  * GeckoTerminal's 6 h volume are both observed at t0, the `quantile` of vol_h6 among snapshots with reserve ≥
  * `minReserveUsd`. Reports how many in-scope-by-reserve snapshots pass (recall) and how many below-threshold
  * snapshots pass too (false-positive share). Returns null when fewer than `minN` in-scope snapshots exist.

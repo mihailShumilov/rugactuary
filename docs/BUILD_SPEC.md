@@ -397,7 +397,7 @@ Not used in v1 (keep out of scope unless time remains): derivatives, treasuries,
 | Use | Budget | Notes |
 |---|---|---|
 | Day-1 probes | 2k | §6.7 |
-| Backfill | 0 | not used in v1 (ADR 001, Plan B): survivor-only after ~7 d. ADR 006 implements a capped, opt-in backfill (≈ 14k credits for ~5k pools, range 10k–30k); a run needs an explicit cap |
+| Backfill | 0 | not used in v1 (ADR 001, Plan B): survivor-only after ~7 d. ADR 007 implements a capped, opt-in backfill (≈ 14k credits for ~5k pools, range 10k–30k); a run needs an explicit cap |
 | Forward collector (13 days) | 85k | ~6.5k/day; trades/range is 10–30 pages per pool per 72 h (ADR 001) |
 | Resolver | 10k | batch price checks + OHLCV at maturity |
 | On-demand UI (dev + demo + public) | 70k | cached 5 min; per-IP limits |
@@ -514,7 +514,7 @@ backfill_progress(slice_key TEXT PK, status TEXT, pools INTEGER, updated_at INTE
 
 #### C) Backfill (Workflow `BackfillWorkflow`, triggered by `POST /admin/backfill`)
 **Status: suspended (ADR 001). Megafilter drops drained pools after ~7 d, so backfilled windows are survivor-only; cost per pool is ~25–40 credits.**
-**Implemented in ADR 006 (not run):** pools created 27–156 h before the run only; one OHLCV call per pool (pre-screen from candles closed by t0, labels after t0); trades only for pre-screened pools; reserve item 5 replaced by a declared 6 h volume proxy; labels L1-PI (price / inactivity; reserve unobserved, strict L1 stored too); rows in `backfill_*` tables, exported with `source = backfill`, never committed and not P1 training data. ADR 006 wins over the steps below where they differ.
+**Implemented in ADR 007 (not run):** pools created 27–156 h before the run only; one OHLCV call per pool (pre-screen from candles closed by t0, labels after t0); trades only for pre-screened pools; reserve item 5 replaced by a declared 6 h volume proxy; labels L1-PI (price / inactivity; reserve unobserved, strict L1 stored too); rows in `backfill_*` tables, exported with `source = backfill`, never committed and not P1 training data. ADR 007 wins over the steps below where they differ.
 - **Input:** date range (e.g. pools created 1 Sep → 20 Nov 2026), DEX list, slice size (6 h).
 - **Steps (each a durable `step.do` with retries):**
   1. For each time slice: `megafilterPools` with `pool_created_hour_min/max` (relative to now) and sort by creation. Paginate until empty. Verified (ADR 001): no page cap (an empty page marks the end); dead pools are listed only while < ~7 d old.

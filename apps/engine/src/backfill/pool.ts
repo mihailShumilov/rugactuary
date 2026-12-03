@@ -1,5 +1,5 @@
 /**
- * Backfill one sampled pool (ADR 006): point-in-time state at t0 = backfillT0(created, offset) for offsets
+ * Backfill one sampled pool (ADR 007): point-in-time state at t0 = backfillT0(created, offset) for offsets
  * {1, 6, 24, 72}, scope at t0, F1 features (core backfill.ts / features.ts) and L1-PI labels for 24 / 72 / 168 h.
  *
  * Call pattern (all category `backfill`):
@@ -298,7 +298,7 @@ async function firstPass(
     try {
       const res = await d.cg.request("tokenInfo", { mint: pool.base_mint }, { category: "backfill" });
       rawKeys.push(res.meta.rawKey);
-      // Only the deployer address (immutable) is used; category / launchpad fields are current state (ADR 006).
+      // Only the deployer address (immutable) is used; category / launchpad fields are current state (ADR 007).
       developer = parseBody(TokenInfo, "tokenInfo", res).data.attributes.developer_address ?? null;
     } catch (e) {
       if (!(e instanceof CoinGeckoHttpError && e.status === 404)) throw e;
@@ -400,7 +400,7 @@ async function labelPass(d: BackfillDeps, pool: PoolRow): Promise<PoolResult> {
     ohlcv = await fetchOhlcv(d, addr, pool.created_at);
   } catch (e) {
     if (!(e instanceof OhlcvUnavailable)) throw e;
-    // One attempt per head (ADR 006): a failed series makes the matured heads `unresolvable: ohlcv`.
+    // One attempt per head (ADR 007): a failed series makes the matured heads `unresolvable: ohlcv`.
     ohlcv = { candles: null, fetchedAt: d.now(), rawKey: null };
   }
   const labels = labelStatements(d, addr, points, have, ohlcv);

@@ -1,5 +1,5 @@
 /**
- * BackfillWorkflow parameters and run bookkeeping (BUILD_SPEC §6.6 C, ADR 006).
+ * BackfillWorkflow parameters and run bookkeeping (BUILD_SPEC §6.6 C, ADR 007).
  */
 import { BACKFILL_MAX_LISTED_AGE_H, calibrateReserveProxy, MIN_RESERVE_USD } from "@rug-actuary/core";
 import { z } from "zod";
@@ -76,7 +76,7 @@ export function checkWindow(p: BackfillParams, now: number): void {
     throw new BackfillParamError(`created_to must be at least ${MIN_POOL_AGE_H} h ago (24 h head must mature)`);
   if (p.credit_cap <= 0)
     throw new BackfillParamError(
-      "credit_cap must be set explicitly: the BUILD_SPEC §6.3 backfill budget is 0 (ADR 001, ADR 006)",
+      "credit_cap must be set explicitly: the BUILD_SPEC §6.3 backfill budget is 0 (ADR 001, ADR 007)",
     );
 }
 
@@ -114,7 +114,7 @@ export async function resolveProxy(db: D1Database, p: BackfillParams): Promise<P
 }
 
 /**
- * Credit estimate for a run (ADR 006), before any call. Rates are assumptions from ADR 001 / ADR 002 / the M0 72 h
+ * Credit estimate for a run (ADR 007), before any call. Rates are assumptions from ADR 001 / ADR 002 / the M0 72 h
  * run; they are parameters of the estimate, not measurements of this run.
  */
 export function estimateCredits(

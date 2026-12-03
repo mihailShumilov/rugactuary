@@ -4,6 +4,7 @@ import {
   buildPredictionRecords,
   ConfirmatoryResult,
   canonicalize,
+  computeModelHash,
   confirmatoryResultSha256,
   type DecisionPointInput,
   type HeadInput,
@@ -33,6 +34,7 @@ import {
   type LogFields,
 } from "../src/committer/ports";
 import { r2PublicFiles } from "../src/committer/runtime";
+import { modelKey } from "../src/predictor/model-store";
 
 const NOW = 1_796_300_000;
 const PROTOCOL = "e".repeat(64);
@@ -536,6 +538,31 @@ describe("admin committer routes", () => {
       body: JSON.stringify({ pad: "x".repeat(5000) }),
     });
     expect(res.status).toBe(413);
+  });
+
+  it("refuses a protocol memo for a model whose card saw backfill rows (ADR 007)", async () => {
+    const bodyM: Record<string, unknown> = {
+      format: "rug-actuary-model/v1",
+      model_id: "BF",
+      kind: "rates",
+      feature_version: "F1",
+      label_version: "L1",
+      features: [],
+      rates: { "24": { p: 0.4, n: 100 }, "72": { p: 0.5, n: 100 }, "168": { p: 0.5, n: 100 } },
+      lgd: { by_cohort: {}, default: 0.8 },
+      survivor_loss: { by_cohort: {}, default: 0.1 },
+      card: { data: { backfill_rows: 40 } },
+    };
+    const hash = await computeModelHash(bodyM);
+    await env.PUBLIC.put(modelKey(hash), JSON.stringify({ ...bodyM, model_hash: hash }));
+    const res = await exports.default.fetch("http://engine/admin/commit/protocol", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ protocol_sha256: "a".repeat(64), model_hash: hash, dry_run: true }),
+    });
+    expect(res.status).toBe(409);
+    const json = await res.json<{ error: { code: string; message: string } }>();
+    expect(json.error).toMatchObject({ code: "model_refused", message: expect.stringMatching(/backfill/) });
   });
 
   it("reports not_configured for a dry run without committer secrets (nothing is sent)", async () => {

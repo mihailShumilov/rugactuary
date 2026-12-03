@@ -1,5 +1,5 @@
 /**
- * Backfill discovery for one creation-hour slice and DEX (ADR 006).
+ * Backfill discovery for one creation-hour slice and DEX (ADR 007).
  *
  * megafilter (sort pool_created_at_desc, no reserve / volume / tx filter: nothing observed after t0 selects pools)
  * with pool_created_hour_min/max bracketing [slice_start, slice_start + 1 h) at call time; every page is read up to
@@ -124,7 +124,7 @@ export async function discoverSlice(
     if (it.relationships.dex.data.id !== dex) continue;
     const base = stripNetwork(it.relationships.base_token.data.id);
     const quote = stripNetwork(it.relationships.quote_token.data.id);
-    const kind = quoteKindOf(quote, false); // no rwa_stock pass in the backfill (ADR 006)
+    const kind = quoteKindOf(quote, false); // no rwa_stock pass in the backfill (ADR 007)
     if ((kind !== "SOL" && kind !== "USDC") || isMajor(base)) continue;
     candidates.push({ item: it, base, quote, kind });
   }

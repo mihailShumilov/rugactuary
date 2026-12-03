@@ -1,5 +1,5 @@
 /**
- * Run-capped gate for the backfill (ADR 006). Every credit the client asks for is first booked on the run row in
+ * Run-capped gate for the backfill (ADR 007). Every credit the client asks for is first booked on the run row in
  * D1 with one atomic conditional UPDATE (`credits_used + cost ≤ credit_cap AND status = 'running'`), then on the
  * global CoinGeckoGate (category `backfill`, with the run's dayCapFrac so the forward collector keeps its share).
  * A gate refusal or wait refunds the booking, so the run ledger never exceeds the credits actually acquired.

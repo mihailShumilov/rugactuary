@@ -1,5 +1,5 @@
 /**
- * Dataset export for `ml/` (BUILD_SPEC §6.6 D, ADR 006): every resolved forward prediction record (committed and
+ * Dataset export for `ml/` (BUILD_SPEC §6.6 D, ADR 007): every resolved forward prediction record (committed and
  * confirmed, with its outcome and committed feature vector) plus every labelled in-scope backfill row, as
  * `rug-actuary-rows/v1` JSONL with `source` and `provenance`. Written gzip to R2 RAW
  * `datasets/F1/L1/<YYYY-MM-DD>.jsonl.gz` with a manifest next to it. `rugml pull` reads the file; Python never
@@ -214,7 +214,7 @@ export async function exportDataset(db: D1Database, raw: R2Bucket, now: number):
     forward,
     backfill,
     skipped,
-    note: "backfill rows: L1-PI label, reserve unobserved (ADR 006); never part of the committed track record",
+    note: "backfill rows: L1-PI label, reserve unobserved (ADR 007); never part of the committed track record",
   };
   await raw.put(manifestKey, JSON.stringify(manifest, null, 1), { httpMetadata: { contentType: "application/json" } });
   return { key, manifestKey, forward, backfill, skipped, sha256 };

@@ -1,4 +1,4 @@
-"""rugml pull — read the engine's dataset export and write local training files (BUILD_SPEC §7.5, ADR 006).
+"""rugml pull — read the engine's dataset export and write local training files (BUILD_SPEC §7.5, ADR 007).
 
 The engine writes `datasets/F1/L1/<date>.jsonl.gz` (+ `<date>.manifest.json`) to the R2 RAW bucket (nightly cron or
 `POST /admin/dataset/export`). This command never calls CoinGecko. Sources:
@@ -7,10 +7,11 @@ The engine writes `datasets/F1/L1/<date>.jsonl.gz` (+ `<date>.manifest.json`) to
   `pnpm exec wrangler r2 object get rugactuary-raw/datasets/F1/L1/<date>.jsonl.gz --file … --remote`;
 - `--r2-key datasets/F1/L1/<date>.jsonl.gz`: download with the S3 API; credentials come from the environment
   (`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, kept in local `.env` only) and are never printed.
+  Use an R2 API token scoped to Object Read only on the RAW bucket: pull never writes to R2.
 
 Every row is validated (`rug-actuary-rows/v1`). Outputs in `--out`: `rows-forward.jsonl` (the protocol P1 §6
-training input for `rugml train`), `rows-backfill.jsonl` (descriptive / opt-in only: L1-PI label, reserve
-unobserved; `rugml train --allow-backfill` with both files concatenated) and `pull-manifest.json` with the source,
+training input for `rugml train`), `rows-backfill.jsonl` (descriptive only: L1-PI label, reserve
+unobserved; never training input, ADR 007) and `pull-manifest.json` with the source,
 its sha256 and counts. If a manifest is given (`--manifest` or the `.manifest.json` next to an R2 key), the
 uncompressed JSONL sha256 must match it.
 """
@@ -96,7 +97,7 @@ def pull(src: Path, out: Path, manifest: dict[str, Any] | None, origin: str) -> 
         "manifest_checked": manifest is not None,
         "counts": counts,
         "outputs": {"forward": "rows-forward.jsonl", "backfill": "rows-backfill.jsonl"},
-        "note": "train on rows-forward.jsonl (protocol P1 §6); backfill rows are L1-PI, reserve unobserved (ADR 006)",
+        "note": "train on rows-forward.jsonl (protocol P1 §6); backfill rows are L1-PI, reserve unobserved (ADR 007)",
     }
     (out / "pull-manifest.json").write_text(json.dumps(result, indent=1) + "\n")
     return result

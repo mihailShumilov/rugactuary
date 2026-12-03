@@ -32,9 +32,18 @@ def _check_loss(name: str, t: Any) -> None:
             raise ExportError(f"{name}: values must be in [0, 1]")
 
 
+def check_no_backfill(fitted: dict[str, Any]) -> None:
+    """ADR 007 ruling: backfill rows are descriptive only. A fitted card that saw any backfill row is not exportable."""
+    data = fitted.get("card", {}).get("data", {})
+    n = data.get("backfill_rows", 0) if isinstance(data, dict) else 0
+    if not isinstance(n, int) or n != 0 or "protocol_deviation" in data:
+        raise ExportError("fitted card reports backfill rows (ADR 007: descriptive only); refusing to export")
+
+
 def build_model(
     fitted: dict[str, Any], losses: dict[str, Any], model_id: str, trained_at: str, kind: str = "lightgbm"
 ) -> dict[str, Any]:
+    check_no_backfill(fitted)
     loss_head = losses.get("card", {}).get("head")
     if loss_head not in (24, 72, 168):
         raise ExportError("losses card lacks `head` (use `rugml losses`)")

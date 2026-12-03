@@ -16,14 +16,15 @@ feature vector (§4, `features_sha256`). Fields:
 
 Unresolvable rows are loaded (they count in §8 reports) but never enter training or point metrics.
 
-Optional fields (engine dataset export, ADR 006):
+Optional fields (engine dataset export, ADR 007):
 
 - source: "forward" (default when absent) | "backfill"
 - provenance: object. Backfill rows must carry `label_variant = "L1-PI"` (price / inactivity only, reserve
   unobserved) and `reserve_observed = false`; they have s = t0, no model and no probabilities.
 
 Protocol P1 §6 trains on resolved forward records only, so `load_rows` refuses backfill rows unless
-`allow_backfill=True` (an explicit, recorded deviation; see `rugml train --allow-backfill`).
+`allow_backfill=True`, which only `rugml pull` uses to validate the descriptive file (ADR 007: backfill rows are
+never training data; `rugml export` and the engine refuse a card with backfill_rows > 0).
 """
 
 import gzip
@@ -162,6 +163,11 @@ def _check_row(r: Any, line: int) -> dict[str, Any]:
             raise SchemaMismatch(f"{where}: backfill rows need provenance label_variant L1-PI, reserve_observed false")
         if r["s"] != r["t0"] or any(r[k] is not None for k in ("model", "p_death", "p_a", "p_b")):
             raise SchemaMismatch(f"{where}: backfill rows have s = t0 and no model or probabilities")
+        # `status` is strict L1 (never "alive": reserve was not observed); the L1-PI outcome is provenance.status_pi.
+        if r["status"] == "alive" or prov.get("status_pi") not in STATUSES:
+            raise SchemaMismatch(f"{where}: backfill status is strict L1 (dead | unresolvable) with status_pi set")
+        if (r["status"] == "dead") != (prov["status_pi"] == "dead"):
+            raise SchemaMismatch(f"{where}: backfill status dead iff status_pi dead")
     f = r["features"]
     if not isinstance(f, dict) or set(f) != set(F1_FEATURES):
         raise SchemaMismatch(f"{where}: features must have exactly the F1 names")
@@ -179,7 +185,7 @@ def rows_to_frame(rows: list[dict[str, Any]], *, allow_backfill: bool = False) -
         _check_row(r, i)
         if not allow_backfill and r.get("source", "forward") == "backfill":
             raise SchemaMismatch(
-                f"line {i}: backfill row (ADR 006); P1 §6 trains on forward rows only — pass allow_backfill explicitly"
+                f"line {i}: backfill row (ADR 007); P1 §6 trains on forward rows only — pass allow_backfill explicitly"
             )
     ids = [r["prediction_id"] for r in rows]
     if len(set(ids)) != len(ids):

@@ -1,4 +1,4 @@
-"""rugml pull: reads the engine export (no CoinGecko call), validates rows, splits forward / backfill (ADR 006)."""
+"""rugml pull: reads the engine export (no CoinGecko call), validates rows, splits forward / backfill (ADR 007)."""
 
 import copy
 import gzip
@@ -12,6 +12,7 @@ import pytest
 from rugml.cli import main
 from rugml.data import pull
 from rugml.dataset import ROWS_FORMAT, SchemaMismatch, load_rows, rows_to_frame
+from rugml.export import ExportError, check_no_backfill
 from rugml.synth import generate
 
 
@@ -21,12 +22,13 @@ def _backfill(r: dict[str, Any], i: int) -> dict[str, Any]:
     b["s"] = b["t0"]
     b["e"] = (b["t0"] + b["h"] * 3600) // 3600 * 3600
     b["model"] = b["p_death"] = b["p_a"] = b["p_b"] = None
-    if b["status"] == "unresolvable":
-        b["status"] = "alive"
+    status_pi = "alive" if b["status"] == "unresolvable" else b["status"]
+    b["status"] = "dead" if status_pi == "dead" else "unresolvable"
     b["source"] = "backfill"
     b["provenance"] = {
         "label_variant": "L1-PI",
-        "strict_l1": "unresolvable:reserve",
+        "status_pi": status_pi,
+        "strict_l1": "dead" if status_pi == "dead" else "unresolvable:reserve",
         "reserve_observed": False,
         "scope_reserve": "proxy",
         "min_vol_6h_usd": 1000.0,
@@ -95,3 +97,26 @@ def test_pull_cli_reads_a_plain_jsonl(tmp_path: Path, export_rows: list[dict[str
 def test_rows_without_source_are_forward(export_rows: list[dict[str, Any]]) -> None:
     legacy = [{k: v for k, v in r.items() if k not in ("source", "provenance")} for r in export_rows[:5]]
     assert set(rows_to_frame(legacy)["source"].to_list()) == {"forward"}
+
+
+def test_backfill_status_is_strict_l1(export_rows: list[dict[str, Any]]) -> None:
+    bad = copy.deepcopy(export_rows)
+    bad[-1]["status"] = "alive"  # an L1-PI "alive" must never appear in the strict-L1 status column
+    with pytest.raises(SchemaMismatch, match="strict L1"):
+        rows_to_frame(bad, allow_backfill=True)
+
+
+def test_train_refuses_backfill_rows(tmp_path: Path, export_rows: list[dict[str, Any]]) -> None:
+    src = tmp_path / "mixed.jsonl"
+    src.write_text("".join(json.dumps(r) + "\n" for r in export_rows))
+    with pytest.raises(SchemaMismatch, match="backfill"):
+        main(["train", "--data", str(src), "--out", str(tmp_path / "f.json"), "--synthetic"])
+    with pytest.raises(SystemExit):  # the old opt-in path is gone
+        main(["train", "--data", str(src), "--out", str(tmp_path / "f.json"), "--allow-backfill"])
+
+
+@pytest.mark.parametrize("data", [{"backfill_rows": 3}, {"backfill_rows": 0, "protocol_deviation": "x"}])
+def test_export_refuses_a_card_with_backfill_rows(data: dict[str, Any]) -> None:
+    with pytest.raises(ExportError, match="backfill"):
+        check_no_backfill({"card": {"data": data}})
+    check_no_backfill({"card": {"data": {"backfill_rows": 0}}})

@@ -1,4 +1,4 @@
-import { CONFIRMATORY_ANALYSIS_AT, ConfirmatoryResult, confirmatoryResultSha256 } from "@rug-actuary/core";
+import { CONFIRMATORY_ANALYSIS_AT, ConfirmatoryResult, confirmatoryResultSha256, ModelError } from "@rug-actuary/core";
 import { confirmatoryMemo, protocolMemo } from "@rug-actuary/solana";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -22,6 +22,7 @@ import {
 import { CommitterConfigError, ConcurrencyConflict, InvariantViolation } from "./committer/ports";
 import { committerDeps, jsonLog, redact } from "./committer/runtime";
 import { exportDataset } from "./dataset/export";
+import { loadActiveModel, ModelUnavailable, modelKey } from "./predictor/model-store";
 
 /** Constant-time compare via SHA-256 digests (equal length regardless of input). */
 async function safeEqual(a: string, b: string): Promise<boolean> {
@@ -82,6 +83,18 @@ function committerError(c: Context<{ Bindings: Env }>, e: unknown) {
   return c.json({ error: { code: "committer_failed", message: name } }, 500);
 }
 
+/** Null when the model may be committed; otherwise the reason (hash mismatch, backfill card, missing). */
+async function protocolModelRefusal(bucket: R2Bucket, modelHash: string, mustExist: boolean): Promise<string | null> {
+  try {
+    await loadActiveModel(bucket, modelHash);
+    return null;
+  } catch (e) {
+    if (e instanceof ModelUnavailable && !mustExist && (await bucket.head(modelKey(modelHash))) === null) return null;
+    if (e instanceof ModelUnavailable || e instanceof ModelError) return e.message;
+    throw e;
+  }
+}
+
 /**
  * One-off protocol commitment: `RA1|protocol|<sha256>|<model_hash>` (BUILD_SPEC §9.2).
  * Idempotent per protocol hash. A real send requires PROTOCOL_HASH and MODEL_HASH to be configured
@@ -105,6 +118,10 @@ admin.post("/commit/protocol", async (c) => {
       },
       503,
     );
+  // ADR 007 ruling: a model whose card saw backfill rows is never committed. A model already in R2 PUBLIC is
+  // verified here (dry run too); a real send additionally requires it to be there.
+  const refusal = await protocolModelRefusal(c.env.PUBLIC, model_hash, !dry_run);
+  if (refusal !== null) return c.json({ error: { code: "model_refused", message: refusal } }, 409);
   try {
     const deps = await committerDeps(c.env);
     if (dry_run) {
@@ -193,7 +210,7 @@ admin.post("/commit/run", async (c) => {
   }
 });
 
-// ---------------- backfill (ADR 006) ----------------
+// ---------------- backfill (ADR 007) ----------------
 
 const StartBody = BackfillParams.extend({
   /** Validate, resolve the reserve proxy and estimate credits; nothing is written and no CoinGecko call is made. */

@@ -184,16 +184,10 @@ def add_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--config", type=Path, default=CONFIG_DIR / "main-f1.json")
     p.add_argument("--monotone", type=Path, default=CONFIG_DIR / "monotone-f1.json")
     p.add_argument("--synthetic", action="store_true", help="mark the card as synthetic data")
-    p.add_argument(
-        "--allow-backfill",
-        action="store_true",
-        help="accept backfill rows (ADR 006: L1-PI labels, reserve unobserved); a protocol P1 §6 deviation recorded "
-        "in the card — such a model is descriptive and is not committed under P1",
-    )
 
 
 def run(args: argparse.Namespace) -> int:
-    df = load_rows(args.data, allow_backfill=args.allow_backfill)
+    df = load_rows(args.data)  # refuses backfill rows: ADR 007 rows are descriptive only, never training data
     if args.cuts:
         cj = json.loads(args.cuts.read_text())
         cuts = Cuts(int(cj["T_a"]), int(cj["T_cut"]), int(cj["T_end"]))
@@ -207,13 +201,7 @@ def run(args: argparse.Namespace) -> int:
         "rows": df.height,
         "synthetic": bool(args.synthetic),
     }
-    n_backfill = df.filter(pl.col("source") == "backfill").height
-    if n_backfill:
-        meta["backfill_rows"] = n_backfill
-        meta["protocol_deviation"] = (
-            "includes backfill rows (ADR 006: L1-PI label, reserve unobserved, proxy scope); protocol P1 §6 trains on "
-            "resolved forward records only"
-        )
+    meta["backfill_rows"] = df.filter(pl.col("source") == "backfill").height  # always 0; export refuses > 0
     fitted = train(df, cuts, cfg, rationale, meta)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(fitted, allow_nan=False) + "\n")

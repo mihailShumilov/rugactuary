@@ -79,7 +79,7 @@ export async function handleScheduled(controller: ScheduledController, env: Env)
   if (job === "nightly" && env.MODE === "live") {
     await runNightlyMetrics(env, jsonLog);
     try {
-      // Dataset export for ml/ (BUILD_SPEC §6.6 D, ADR 006): D1 only, no CoinGecko call.
+      // Dataset export for ml/ (BUILD_SPEC §6.6 D, ADR 007): D1 only, no CoinGecko call.
       const out = await exportDataset(env.DB, env.RAW, Math.floor(Date.now() / 1000));
       jsonLog("info", "dataset.exported", { key: out.key, forward: out.forward, backfill: out.backfill });
     } catch (err) {
