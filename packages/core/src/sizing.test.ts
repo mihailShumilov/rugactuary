@@ -12,7 +12,7 @@ import {
   tailLoss,
 } from "./sizing";
 
-const noSlip = { slipIn: () => 0, slipOutDead: () => 0 };
+const noSlip = { slipIn: () => 0, slipOut: () => 0, slipOutDead: () => 0 };
 
 function input(over: Partial<SizingInput> = {}): SizingInput {
   const reserveT0Usd = over.reserveT0Usd ?? 100_000;
@@ -38,7 +38,6 @@ describe("sizing (hand-computed)", () => {
   it("no slippage: EL rate = p·LGD + (1−p)·Ls, S* = B / rate", () => {
     // 0.5·0.9 + 0.5·0.1 = 0.5 → S* = $50 / 0.5 = $100; Tail(100) = 100·0.98 = $98.
     const r = sizePosition(input({ ...noSlip, reserveT0Usd: 1_000_000 }));
-    expect(r.baseLossFrac).toBeCloseTo(0.5, 15);
     expect(r.sStar).toBe(100);
     expect(r.elAtSStar).toBeCloseTo(50, 9);
     expect(r.tailAtSStar).toBeCloseTo(98, 9);
@@ -47,17 +46,21 @@ describe("sizing (hand-computed)", () => {
   it("Ls is floored at 0", () => {
     // p = 0.5, LGD = 0.9, Ls = −0.4 → rate 0.45 (not 0.25); S* = 45 / 0.45 = $100.
     const r = sizePosition(input({ ...noSlip, survivorLoss: -0.4, budgetUsd: 45 }));
-    expect(r.baseLossFrac).toBeCloseTo(0.45, 15);
     expect(r.sStar).toBe(100);
   });
 
   it("EL and Tail with constant-product slippage (f = 0)", () => {
-    // reserve_t0 $100,000: entry side y = $50,000; death reserve $15,000 → side $7,500.
-    // EL(1,000) = 1,000·(0.5 + 1,000/51,000 + 1,000/8,500) = 500 + 19.607843… + 117.647058… = 637.254901…
+    // reserve_t0 $100,000: entry/survivor-exit side y = $50,000; collapse threshold $15,000 → side $7,500.
+    // S = 1,000, p = 0.5, LGD = 0.9, Ls = 0.1:
+    //   slip_in(1,000)            = 1,000 / 51,000         = 1/51
+    //   dead:  0.9 + 0.1·slip_out_dead(100) = 0.9 + 0.1·100/7,600 = 0.9 + 1/760
+    //   alive: 0.1 + 0.9·slip_out(900)      = 0.1 + 0.9·900/50,900 = 0.1 + 81/5,090
+    //   EL = 1,000·(1/51 + 0.5·(0.9 + 1/760) + 0.5·(0.1 + 81/5,090)) = 527.8743…
     const x = input();
-    expect(expectedLoss(x, 1_000)).toBeCloseTo(500 + 1_000 / 51 + 2_000 / 17, 9);
-    // Tail(1,000) = 1,000·(0.98 + 1,000/51,000) = 980 + 19.607843…
-    expect(tailLoss(x, 1_000)).toBeCloseTo(980 + 1_000 / 51, 9);
+    const el = 1_000 * (1 / 51 + 0.5 * (0.9 + 1 / 760) + 0.5 * (0.1 + 81 / 5_090));
+    expect(expectedLoss(x, 1_000)).toBeCloseTo(el, 9);
+    // Tail(1,000) = 1,000·(1/51 + 0.98 + 0.02·slip_out_dead(20)) = 1,000·(1/51 + 0.98 + 0.02·20/7,520)
+    expect(tailLoss(x, 1_000)).toBeCloseTo(1_000 * (1 / 51 + 0.98 + (0.02 * 20) / 7_520), 9);
   });
 
   it("S* is the largest cent with EL ≤ B", () => {
@@ -125,6 +128,16 @@ describe("sizing (properties)", () => {
           expectedLoss(x, sa) - 1e-9,
         );
         expect(expectedLoss(x, sb)).toBeGreaterThanOrEqual(expectedLoss(x, sa) - 1e-9);
+      }),
+    );
+  });
+
+  it("Tail ≥ EL when LGD_p90 ≥ LGD ≥ max(Ls, 0)", () => {
+    fc.assert(
+      fc.property(prob, prob, prob, prob, ls, reserve, fee, size, (p, a, b, c, l, r, f, s) => {
+        const [lgd, p90] = sorted(a, b);
+        const x = { ...mk(p, lgd, Math.min(l, lgd * c), r, f, 0), lgdP90: p90 };
+        expect(tailLoss(x, s)).toBeGreaterThanOrEqual(expectedLoss(x, s) - 1e-9);
       }),
     );
   });
