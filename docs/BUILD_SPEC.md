@@ -728,6 +728,8 @@ S_cap   = min( 2% of reserve_t0 , $25,000 )  // never suggest moving the pool
 - EL is an expectation over the two outcomes (ADR 005): entry slippage is always paid; the exit sells what is left of
   the position, at the collapse threshold (reserve_t0 × 0.15) if it dies and at reserve_t0 if it survives.
 - `S* = 0` when even `EL(S_min)` exceeds B, with `S_min = $1`; otherwise `S* ≥ S_min`, rounded down to cents.
+- Loss ordering is enforced (ADR 005): EL uses `LGD_eff = max(LGD, Ls⁺)`, Tail uses `LGD_p90_eff = max(LGD_p90, LGD_eff)`; the result carries `lossesAdjusted` when either was raised. So EL is non-decreasing in p and Tail ≥ EL for any cohort values.
+- The UI sizes only through `sizeFromPrediction(prediction, market)`, which always returns `EL(S*)` and `Tail(S*)` together. It returns null when the model has no `LGD_p90` (M0 rates models): the UI shows *"Sizing available with the first trained model"* and never borrows a p90 from another source.
 - UI shows **both** `EL(S*)` and `Tail(S*)`. Copy example: *"Expected loss $50 · If it dies you lose ≈ $68"*.
 - Unit tests: monotonicity in p, B and reserve; S* = 0 when p·LGD alone exceeds B/S_min; Tail ≥ EL when LGD_p90 ≥ LGD; property tests with fast-check.
 
