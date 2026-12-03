@@ -50,6 +50,29 @@ test.describe("/track-record (fixtures mode)", () => {
     await expect(page.getByText(/Rug Actuary estimates/).first()).toBeVisible();
   });
 
+  test("before the first commit it collapses to the timeline, the protocol card and the rule once", async ({
+    page,
+  }) => {
+    await page.route("**/api/track-record", async (r) => {
+      const res = await r.fetch();
+      const body = await res.json();
+      body.empty = true;
+      body.protocol = null;
+      body.latest_commit = null;
+      body.totals = { commit_batches: 0, resolve_batches: 0, committed_records: 0, resolved_records: 0 };
+      await r.fulfill({ response: res, json: body });
+    });
+    await page.goto("/track-record");
+    await expect(page.getByRole("region", { name: "how this fills in" }).getByRole("listitem")).toHaveCount(4);
+    await expect(page.getByRole("heading", { name: "Protocol P1 commitment" })).toBeVisible();
+    // The confirmatory rule appears once, and none of the empty per-head, validation or batch sections
+    await expect(page.getByText(/The confirmatory test runs once at/)).toHaveCount(1);
+    await expect(page.getByRole("heading", { name: /^P\(dead at/ })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Out-of-sample validation" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "On-chain batches" })).toHaveCount(0);
+    await expect(page.getByText("No outcomes yet")).toHaveCount(0);
+  });
+
   test("the public batch file and a proof are served for the verifier", async ({ request }) => {
     const list = await (await request.get("/api/batches?kind=commit&limit=1")).json();
     const batch = list.batches[0];

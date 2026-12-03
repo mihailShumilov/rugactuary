@@ -1,10 +1,11 @@
 import type { StatusResponse } from "@rug-actuary/core";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
+import { Roadmap } from "@/components/token/roadmap";
 import { ModeBanner, Sticker } from "@/components/token/ui";
 import { Button } from "@/components/ui/button";
 import { statusQuery } from "@/lib/api";
-import { fmtInt, fmtUtc, fmtUtcShort, shortHash } from "@/lib/format";
+import { fmtInt, fmtUtc, shortHash } from "@/lib/format";
 
 export const Route = createFileRoute("/status")({
   loader: ({ context }) => {
@@ -49,7 +50,7 @@ function StatusSkeleton() {
     <div className="mt-8 space-y-4" aria-hidden>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {["a", "b", "c", "d"].map((k) => (
-          <div key={k} className="h-[6.5rem] animate-pulse rounded-lg border-2 bg-surface" />
+          <div key={k} className="h-[5.5rem] animate-pulse rounded-lg border-2 bg-surface" />
         ))}
       </div>
       <div className="h-72 animate-pulse rounded-lg border-2 bg-surface" />
@@ -60,9 +61,9 @@ function StatusSkeleton() {
 
 function Stat({ label, value, title }: { label: string; value: string; title?: string | undefined }) {
   return (
-    <div className="h-[6.5rem] rounded-lg border-2 bg-surface p-5 shadow-sticker-ink">
+    <div className="rounded-lg border-2 bg-surface p-4 shadow-sticker-ink">
       <dt className="text-sm text-muted">{label}</dt>
-      <dd className="mt-2 whitespace-nowrap font-mono text-lg leading-tight" title={title}>
+      <dd className="mt-1 whitespace-nowrap font-mono text-lg leading-tight" title={title}>
         {value}
       </dd>
     </div>
@@ -86,31 +87,23 @@ function byCategory(gate: Gate) {
 }
 
 function StatusBody({ s }: { s: StatusResponse }) {
-  const latest = s.latest.commit?.block_time ?? null;
   const decisionTotal = s.decision_points.reduce((n, d) => n + d.n, 0);
   return (
     <>
-      <section aria-labelledby="chain-title" className="mt-8">
+      <div className="mt-8">
+        <Roadmap />
+      </div>
+      <section aria-labelledby="chain-title" className="mt-6">
         <h2 id="chain-title" className="sr-only">
           On-chain commitments and model
         </h2>
         <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Stat label="Commit batches" value={fmtInt(s.totals.commit_batches)} />
-          <Stat label="Resolve batches" value={fmtInt(s.totals.resolve_batches)} />
           <Stat label="Committed forecasts" value={fmtInt(s.totals.committed_records)} />
           <Stat label="Resolved outcomes" value={fmtInt(s.totals.resolved_records)} />
-          <Stat label="Latest commit (UTC)" value={latest ? fmtUtcShort(latest) : "none yet"} />
-          <Stat
-            label="Latest resolve (UTC)"
-            value={s.latest.resolve?.block_time ? fmtUtcShort(s.latest.resolve.block_time) : "none yet"}
-          />
-          <Stat
-            label="Metrics computed (UTC)"
-            value={s.latest.snapshot_at ? fmtUtcShort(s.latest.snapshot_at) : "none yet"}
-          />
           <Stat
             label="Active model hash"
-            value={s.model_hash ? shortHash(s.model_hash) : "none"}
+            value={s.model_hash ? shortHash(s.model_hash) : "none yet"}
             title={s.model_hash ?? undefined}
           />
         </dl>
@@ -127,11 +120,6 @@ function StatusBody({ s }: { s: StatusResponse }) {
             Demo timeline: dates here are the fixture clock, not today. The batch pack (this page and the track record,
             same model and counts) and the token pack (/t/… reports) are separate synthetic sets, so token reports show
             different model hashes.
-          </p>
-        ) : null}
-        {s.totals.commit_batches === 0 ? (
-          <p className="mt-3 rounded-md border-2 border-dashed border-border p-3 text-sm">
-            No commit batch has been confirmed yet. The first one appears after the protocol memo.
           </p>
         ) : null}
       </section>
@@ -228,8 +216,10 @@ function StatusBody({ s }: { s: StatusResponse }) {
       </section>
 
       <p className="mt-6 font-mono text-xs text-muted">
-        generated {fmtUtc(s.generated_at)} · mode {s.mode}. Counts are computed by Rug Actuary from its own stores;
-        credit figures are those the collector recorded, not a CoinGecko invoice.
+        generated {fmtUtc(s.generated_at)} · metrics{" "}
+        {s.latest.snapshot_at ? `computed ${fmtUtc(s.latest.snapshot_at)}` : "not computed yet"} · mode {s.mode}. Counts
+        are computed by Rug Actuary from its own stores; credit figures are those the collector recorded, not a
+        CoinGecko invoice.
       </p>
     </>
   );

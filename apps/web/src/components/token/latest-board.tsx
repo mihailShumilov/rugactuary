@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { latestQuery } from "@/lib/token-api";
 import { cn } from "@/lib/utils";
+import { Roadmap } from "./roadmap";
 import { Card, CardTitle, formatTime, riskOf, Takeaway } from "./ui";
 
 /** Same box for a skeleton row and a loaded row, so the swap does not shift the page. */
@@ -85,18 +86,26 @@ function Skeleton() {
   );
 }
 
-/** Home page: the newest committed forecasts, so a first-time visitor has something to click. */
-export function LatestBoard() {
+/**
+ * Home page, below the hero: the newest committed forecasts once there are any; until then ONE compact "what happens
+ * next" list instead of an empty board. Height is reserved while loading.
+ */
+export function HomeBoard() {
   const q = useQuery(latestQuery);
-  const fixtures = q.data?.mode === "fixtures";
+  if (!q.isPending && !q.isError && q.data.rows.length === 0) return <Roadmap />;
+  const data = q.data;
+  const fixtures = data?.mode === "fixtures";
+  const t = data?.totals;
   return (
-    <section id="latest" aria-labelledby="latest-title" className="mt-16 scroll-mt-6">
+    <section id="latest" aria-labelledby="latest-title" className="scroll-mt-6">
       <Card shadow="cyan" aria-busy={q.isPending}>
         <CardTitle id="latest-title">latest forecasts</CardTitle>
         <Takeaway>
           {fixtures
-            ? "the four demo tokens of the offline pack: two with a synthetic forecast, two showing why a token gets no number."
-            : "newest committed 72 h forecasts, one per token. Each links to its full report."}
+            ? `the four demo tokens of the offline pack: two with a synthetic forecast, two showing why a token gets no number. ${t?.committed_forecasts ?? 0} synthetic forecasts in ${t?.commit_batches ?? 0} demo batches, nothing on-chain.`
+            : t
+              ? `newest committed 72 h forecasts, one per token; each links to its report. ${t.committed_forecasts.toLocaleString("en-US")} forecasts committed in ${t.commit_batches.toLocaleString("en-US")} ${t.commit_batches === 1 ? "batch" : "batches"} on Solana so far.`
+              : "newest committed 72 h forecasts, one per token. Each links to its full report."}
         </Takeaway>
         {q.isPending ? (
           <div role="status" aria-label="Loading latest forecasts">
@@ -110,18 +119,6 @@ export function LatestBoard() {
               try again
             </Button>
           </div>
-        ) : q.data.rows.length === 0 ? (
-          <div className={cn(ROW, "mt-4 rounded-md border-2 border-dashed border-border p-4 text-sm")}>
-            <p className="font-bold">no forecasts yet.</p>
-            <p className="mt-1 text-muted">
-              first forecasts land after the protocol memo is on Solana. Paste an address above to see whether a token
-              is covered, or read the{" "}
-              <Link to="/track-record" className="text-link underline underline-offset-2">
-                track record
-              </Link>
-              .
-            </p>
-          </div>
         ) : (
           <ul className="mt-4 space-y-3">
             {q.data.rows.map((r) => (
@@ -131,30 +128,5 @@ export function LatestBoard() {
         )}
       </Card>
     </section>
-  );
-}
-
-/** One line under the hero copy: the live count of committed forecasts. Height is reserved while loading. */
-export function CommittedCount() {
-  const q = useQuery(latestQuery);
-  const data = q.data;
-  const t = data?.totals;
-  return (
-    <p className="mt-3 min-h-12 font-mono text-sm sm:min-h-6" aria-live="polite">
-      {q.isPending ? (
-        <span
-          aria-hidden
-          className="inline-block h-4 w-64 max-w-full animate-pulse rounded-full bg-surface-2 align-middle"
-        />
-      ) : t ? (
-        <>
-          <span className="font-bold">{t.committed_forecasts.toLocaleString("en-US")}</span>{" "}
-          {data?.mode === "fixtures" ? "synthetic forecasts" : "forecasts committed"} in{" "}
-          {t.commit_batches.toLocaleString("en-US")} {data?.mode === "fixtures" ? "demo " : ""}
-          {t.commit_batches === 1 ? "batch" : "batches"}
-          {data?.mode === "fixtures" ? ", nothing on-chain" : " on Solana"}
-        </>
-      ) : null}
-    </p>
   );
 }
