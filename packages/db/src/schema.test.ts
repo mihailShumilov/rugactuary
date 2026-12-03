@@ -9,7 +9,11 @@ describe("schema", () => {
       .sort();
     expect(names).toEqual([
       "api_usage",
+      "backfill_labels",
+      "backfill_points",
+      "backfill_pools",
       "backfill_progress",
+      "backfill_runs",
       "batches",
       "cohort_stats",
       "decision_points",

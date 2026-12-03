@@ -229,12 +229,111 @@ export const apiUsage = sqliteTable(
   (t) => [primaryKey({ columns: [t.day, t.category] })],
 );
 
+/**
+ * Backfill discovery progress per creation-hour slice and DEX (ADR 006): `slice_key` = `${slice_start}:${dex}`.
+ * A `done` slice is never listed again, so a re-run (or a resumed run) samples the same pools.
+ */
 export const backfillProgress = sqliteTable("backfill_progress", {
   sliceKey: text("slice_key").primaryKey(),
   status: text("status", { enum: ["pending", "running", "done", "failed"] }).notNull(),
-  pools: integer("pools").notNull().default(0),
+  pools: integer("pools").notNull().default(0), // sampled pools
   updatedAt: integer("updated_at").notNull(),
+  runId: text("run_id"),
+  listed: integer("listed"), // megafilter items listed for the slice window (all pages read)
+  candidates: integer("candidates"), // created in the slice hour and statically in scope (dex, quote, not major)
+  pages: integer("pages"),
+  truncated: integer("truncated", { mode: "boolean" }), // page cap reached with a full last page
 });
+
+/** One BackfillWorkflow run: parameters, run credit cap and its ledger (ADR 006). */
+export const backfillRuns = sqliteTable("backfill_runs", {
+  runId: text("run_id").primaryKey(),
+  createdAt: integer("created_at").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+  // running → done | stopped (reason: stop request, run_cap, daily_reserved, hard_cap, auth…) | failed
+  status: text("status", { enum: ["running", "stopping", "done", "stopped", "failed"] }).notNull(),
+  reason: text("reason"),
+  paramsJson: text("params_json").notNull(),
+  creditCap: integer("credit_cap").notNull(),
+  creditsUsed: integer("credits_used").notNull().default(0),
+  // Reserve proxy actually used (null = none) and its calibration (JSON), fixed at run start.
+  minVol6hUsd: real("min_vol_6h_usd"),
+  proxyJson: text("proxy_json"),
+  summaryJson: text("summary_json"),
+});
+
+/**
+ * Pools sampled by the backfill. Kept apart from `pools` (forward population) on purpose: backfill pools never get
+ * decision points, predictions or commits.
+ */
+export const backfillPools = sqliteTable(
+  "backfill_pools",
+  {
+    poolAddress: text("pool_address").primaryKey(),
+    sliceStart: integer("slice_start").notNull(),
+    dexId: text("dex_id").notNull(),
+    baseMint: text("base_mint").notNull(),
+    quoteMint: text("quote_mint").notNull(),
+    quoteKind: text("quote_kind", { enum: ["SOL", "USDC", "RWA_STOCK", "OTHER"] }).notNull(),
+    createdAt: integer("created_at").notNull(),
+    discoveredAt: integer("discovered_at").notNull(),
+    runId: text("run_id").notNull(), // run that sampled the pool
+    // pending → featured (points written; labels may wait for later heads) → done | skipped (reason)
+    status: text("status", { enum: ["pending", "featured", "done", "skipped"] }).notNull(),
+    reason: text("reason"),
+    errors: integer("errors").notNull().default(0),
+    developerAddress: text("developer_address"),
+    tradesPages: integer("trades_pages").notNull().default(0),
+    rawKeysJson: text("raw_keys_json").notNull().default("[]"), // R2 RAW keys of every response used
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [index("backfill_pools_status_idx").on(t.status, t.createdAt)],
+);
+
+/** Point-in-time state, scope and F1 vector of a backfill pool at t0 = backfillT0(created, offset) (core backfill.ts). */
+export const backfillPoints = sqliteTable(
+  "backfill_points",
+  {
+    poolAddress: text("pool_address").notNull(),
+    offsetH: integer("offset_h").notNull(),
+    t0: integer("t0").notNull(),
+    inScope: integer("in_scope", { mode: "boolean" }).notNull(),
+    scopeReason: text("scope_reason"), // prescreen | activity | reserve_proxy | major | no_price | …
+    trades6h: integer("trades_6h"),
+    vol6hUsd: real("vol_6h_usd"),
+    candleVol6hUsd: real("candle_vol_6h_usd"),
+    priceT0: real("price_t0"), // rounded to 6 significant digits (protocol §2)
+    featureVersion: text("feature_version"),
+    featuresJson: text("features_json"),
+    featuresSha256: text("features_sha256"),
+    computedAt: integer("computed_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.poolAddress, t.offsetH] })],
+);
+
+/** L1-PI label of a backfill point per head; `strict_l1` is what strict L1 says without a reserve observation. */
+export const backfillLabels = sqliteTable(
+  "backfill_labels",
+  {
+    poolAddress: text("pool_address").notNull(),
+    offsetH: integer("offset_h").notNull(),
+    h: integer("h").notNull(),
+    t0: integer("t0").notNull(),
+    e: integer("e").notNull(),
+    labelVersion: text("label_version").notNull(), // "L1-PI"
+    status: text("status", { enum: ["dead", "alive", "unresolvable"] }).notNull(),
+    strictL1: text("strict_l1").notNull(),
+    deathReason: text("death_reason"),
+    deathTime: integer("death_time"),
+    endPriceRatio: real("end_price_ratio"),
+    lossFrac: real("loss_frac"),
+    tailVolumeUsd: real("tail_volume_usd"),
+    ohlcvRawKey: text("ohlcv_raw_key"),
+    ohlcvFetchedAt: integer("ohlcv_fetched_at"),
+    labelledAt: integer("labelled_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.poolAddress, t.offsetH, t.h] })],
+);
 
 /**
  * Reserve observations at a label window end (protocol P1 §3): `end` in [e, e + 2 h], `recheck` in
