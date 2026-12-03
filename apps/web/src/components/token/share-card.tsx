@@ -8,10 +8,10 @@ export function ShareCardPreview({ report }: { report: OkReport }) {
   return (
     <div
       aria-hidden
-      className="w-40 shrink-0 rotate-3 rounded-md border-2 border-sticker-ink bg-ink p-3 text-on-ink shadow-sticker-cyan-sm"
+      className="foil-border w-full shrink-0 rotate-1 rounded-md border-[3px] border-transparent p-4 text-on-ink shadow-sticker-cyan-sm sm:w-48 sm:rotate-3"
     >
       <p className="font-mono text-xs text-on-ink/80">{shortAddress(report.mint)}</p>
-      <p className="holo-text text-[44px] font-extrabold leading-none tracking-[-0.05em]">
+      <p className="holo-text text-[56px] font-extrabold leading-none tracking-[-0.05em]">
         {formatPctInt(head.p_death)}
       </p>
       <p className="text-xs font-bold">dead at hour {head.h}</p>
