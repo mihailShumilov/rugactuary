@@ -18,7 +18,12 @@ function RootLayout() {
             <span aria-hidden className="inline-block size-2 rounded-full bg-accent" />
             RUG ACTUARY
           </Link>
-          <ThemeToggle />
+          <nav aria-label="Main" className="flex items-center gap-4">
+            <Link to="/track-record" className="text-sm text-muted hover:text-text [&.active]:text-text">
+              Track record
+            </Link>
+            <ThemeToggle />
+          </nav>
         </div>
       </header>
       <main id="main" className="flex-1">
