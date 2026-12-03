@@ -1,7 +1,7 @@
 import type { StatusResponse } from "@rug-actuary/core";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { Roadmap } from "@/components/token/roadmap";
+import { RoadmapLine } from "@/components/token/roadmap";
 import { ModeBanner, Sticker } from "@/components/token/ui";
 import { Button } from "@/components/ui/button";
 import { statusQuery } from "@/lib/api";
@@ -48,7 +48,7 @@ function StatusPage() {
 function StatusSkeleton() {
   return (
     <div className="mt-8 space-y-4" aria-hidden>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {["a", "b", "c", "d"].map((k) => (
           <div key={k} className="h-[5.5rem] animate-pulse rounded-lg border-2 bg-surface" />
         ))}
@@ -61,7 +61,7 @@ function StatusSkeleton() {
 
 function Stat({ label, value, title }: { label: string; value: string; title?: string | undefined }) {
   return (
-    <div className="rounded-lg border-2 bg-surface p-4 shadow-sticker-ink">
+    <div className="rounded-lg border-2 bg-surface p-3 shadow-sticker-ink sm:p-4">
       <dt className="text-sm text-muted">{label}</dt>
       <dd className="mt-1 whitespace-nowrap font-mono text-lg leading-tight" title={title}>
         {value}
@@ -91,13 +91,13 @@ function StatusBody({ s }: { s: StatusResponse }) {
   return (
     <>
       <div className="mt-8">
-        <Roadmap />
+        <RoadmapLine />
       </div>
       <section aria-labelledby="chain-title" className="mt-6">
         <h2 id="chain-title" className="sr-only">
           On-chain commitments and model
         </h2>
-        <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <dl className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
           <Stat label="Commit batches" value={fmtInt(s.totals.commit_batches)} />
           <Stat label="Committed forecasts" value={fmtInt(s.totals.committed_records)} />
           <Stat label="Resolved outcomes" value={fmtInt(s.totals.resolved_records)} />
@@ -141,17 +141,17 @@ function StatusBody({ s }: { s: StatusResponse }) {
               tabIndex={0}
               className="mt-3 overflow-x-auto focus-visible:outline-3 focus-visible:outline-offset-2"
             >
-              <table className="w-full min-w-[28rem] text-sm">
+              <table className="w-full text-sm md:min-w-[28rem]">
                 <caption className="sr-only">CoinGecko credits, calls and errors by category</caption>
                 <thead>
                   <tr className="text-left text-muted">
-                    <th scope="col" className="py-2 pr-4 font-medium">
+                    <th scope="col" className="py-2 pr-2 md:pr-4 font-medium">
                       Category
                     </th>
-                    <th scope="col" className="py-2 pr-4 text-right font-medium">
+                    <th scope="col" className="py-2 pr-2 md:pr-4 text-right font-medium">
                       Credits
                     </th>
-                    <th scope="col" className="py-2 pr-4 text-right font-medium">
+                    <th scope="col" className="py-2 pr-2 md:pr-4 text-right font-medium">
                       Calls
                     </th>
                     <th scope="col" className="py-2 text-right font-medium">
@@ -162,11 +162,11 @@ function StatusBody({ s }: { s: StatusResponse }) {
                 <tbody>
                   {byCategory(s.gate).map((r) => (
                     <tr key={r.category} className="border-t">
-                      <th scope="row" className="py-2 pr-4 text-left font-mono text-xs font-normal">
+                      <th scope="row" className="py-2 pr-2 md:pr-4 text-left font-mono text-xs font-normal">
                         {r.category}
                       </th>
-                      <td className="py-2 pr-4 text-right font-mono tabular-nums">{fmtInt(r.credits)}</td>
-                      <td className="py-2 pr-4 text-right font-mono tabular-nums">{fmtInt(r.calls)}</td>
+                      <td className="py-2 pr-2 md:pr-4 text-right font-mono tabular-nums">{fmtInt(r.credits)}</td>
+                      <td className="py-2 pr-2 md:pr-4 text-right font-mono tabular-nums">{fmtInt(r.calls)}</td>
                       <td className="py-2 text-right font-mono tabular-nums">{fmtInt(r.errors)}</td>
                     </tr>
                   ))}

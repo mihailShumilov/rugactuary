@@ -261,7 +261,7 @@ describe("GET /api/track-record (fixtures)", () => {
     if (!c) throw new Error("no counts");
     expect(c.due).toBe(c.committed + c.in_flight + c.skipped.reduce((s, x) => s + x.n, 0));
     expect(tr.scope_unknown.map((s) => s.reason).sort()).toEqual(["budget:trades_cap", "late", "snapshot_error"]);
-    expect(tr.out_of_scope.map((s) => s.reason).sort()).toEqual(["activity_below_min", "reserve_below_min"]);
+    expect(tr.out_of_scope.map((s) => s.reason).sort()).toEqual(["activity", "reserve"]);
     expect(tr.validation).toHaveLength(6); // 3 heads × 2 hashes
     expect(tr.validation.every((v) => v.status === "not_applicable")).toBe(true);
     expect(tr.verify.base_url).toBe("http://localhost");

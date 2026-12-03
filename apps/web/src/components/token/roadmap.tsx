@@ -1,5 +1,6 @@
 import type { TrackRecord } from "@rug-actuary/core";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { Check, ExternalLink } from "lucide-react";
 import type { ReactNode } from "react";
 import { trackRecordQuery } from "@/lib/api";
@@ -140,5 +141,31 @@ export function Roadmap({ title = "what happens next", takeaway }: { title?: str
         )}
       </Card>
     </section>
+  );
+}
+
+/** One line for pages that are not the track record: the next milestone, then the one after, and where to read more. */
+export function RoadmapLine() {
+  const q = useQuery(trackRecordQuery);
+  const steps = q.data ? stepsOf(q.data) : [];
+  const next = steps.findIndex((s) => !s.done);
+  const after = next >= 0 ? steps[next + 1] : undefined;
+  return (
+    <p className="min-h-6 text-sm" aria-live="polite">
+      {q.isPending ? (
+        <span
+          aria-hidden
+          className="inline-block h-4 w-72 max-w-full animate-pulse rounded-full bg-surface-2 align-middle"
+        />
+      ) : q.isError || next < 0 ? null : (
+        <>
+          <span className="font-bold">next:</span> {steps[next]?.title}
+          {after ? `, then ${after.title}` : ""} ·{" "}
+          <Link to="/track-record" className="text-link underline underline-offset-2">
+            see the track record →
+          </Link>
+        </>
+      )}
+    </p>
   );
 }

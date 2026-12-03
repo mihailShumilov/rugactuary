@@ -1430,11 +1430,11 @@
       "n": 3
     },
     {
-      "reason": "scope:reserve_below_min",
+      "reason": "scope:reserve",
       "n": 41
     },
     {
-      "reason": "scope:activity_below_min",
+      "reason": "scope:activity",
       "n": 27
     }
   ],

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { lazy, Suspense, useState } from "react";
 import { CommitReceipt } from "@/components/token/commit-receipt";
 import { DataXray } from "@/components/token/data-xray";
@@ -9,6 +9,7 @@ import { RiskHero } from "@/components/token/risk-hero";
 import { SizingCalculator } from "@/components/token/sizing-calculator";
 import { AddressChip, Card, ModeBanner, Sticker } from "@/components/token/ui";
 import { Button } from "@/components/ui/button";
+import { MINT_RE } from "@/lib/mint";
 import { ApiError, type OkReport, tokenQuery } from "@/lib/token-api";
 
 const SlippageCurve = lazy(() => import("@/components/token/slippage-curve"));
@@ -42,6 +43,12 @@ function Notice({ title, children, tone }: { title: string; children: React.Reac
         <div className="mt-6 border-t-2 border-dashed border-border pt-4">
           <MintSearch />
         </div>
+        <p className="mt-4 text-sm text-muted">
+          what we cover: PumpSwap and Meteora DAMM v2 pools, reserve of at least $25,000 ·{" "}
+          <Link to="/track-record" className="text-link underline underline-offset-2">
+            track record
+          </Link>
+        </p>
       </Card>
     </div>
   );
@@ -60,7 +67,7 @@ function TokenPage() {
           <div>
             <h1 className="text-xl font-extrabold tracking-tight md:text-2xl">odds this one dies</h1>
             <div className="mt-2">
-              <AddressChip address={mint} kind="token" />
+              <AddressChip address={mint} kind="token" valid={MINT_RE.test(mint)} />
             </div>
           </div>
           {q.data?.status === "ok" ? (

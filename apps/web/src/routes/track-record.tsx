@@ -2,8 +2,7 @@ import {
   type BatchSummary,
   confirmatoryHeadLabel,
   MIN_SAMPLE,
-  SCOPE_REASON_TEXT,
-  skipReasonText,
+  skipShortLabel,
   type TrackRecord,
   type TrackRecordCell,
   type TrackRecordHead,
@@ -108,13 +107,10 @@ function TrackRecordBody({ data }: { data: TrackRecord }) {
       {data.empty ? (
         <>
           <div className="mt-8">
-            <Roadmap
-              title="how this fills in"
-              takeaway="Each step appears here with its on-chain link once it happens."
-            />
+            <Roadmap />
           </div>
-          <section className="mt-6 grid items-start gap-4 lg:grid-cols-2">
-            <ProtocolCard protocol={data.protocol} />
+          <section className={data.protocol ? "mt-6 grid items-start gap-4 lg:grid-cols-2" : "mt-6"}>
+            {data.protocol ? <ProtocolCard protocol={data.protocol} /> : null}
             <ConfirmatorySection data={data} />
           </section>
           {data.scope_unknown.length + data.out_of_scope.length > 0 ? <SkipsSection data={data} /> : null}
@@ -486,7 +482,14 @@ function ModelTable({ head }: { head: TrackRecordHead }) {
                 <td className="px-3 py-2 text-right">{fmtInt(c.counts.due)}</td>
                 <td className="px-3 py-2 text-right">{fmtInt(c.counts.committed)}</td>
                 <td className="px-3 py-2">
-                  {c.counts.skipped.length ? c.counts.skipped.map((s) => `${s.reason} ${s.n}`).join(", ") : "0"}
+                  {c.counts.skipped.length
+                    ? c.counts.skipped.map((s, i) => (
+                        <span key={s.reason} title={s.reason}>
+                          {i > 0 ? ", " : ""}
+                          {skipShortLabel(s.reason)} {s.n}
+                        </span>
+                      ))
+                    : "0"}
                 </td>
                 <td className="px-3 py-2 text-right">{c.counts.overdue === null ? "—" : fmtInt(c.counts.overdue)}</td>
                 <td className="px-3 py-2 text-right">{c.counts.invalid === null ? "—" : fmtInt(c.counts.invalid)}</td>
@@ -689,15 +692,10 @@ function SkipsSection({ data }: { data: TrackRecord }) {
         <ReasonList
           title="Scope unknown (skipped before the scope check)"
           rows={data.scope_unknown}
-          label={skipReasonText}
+          label={skipShortLabel}
           empty="None recorded."
         />
-        <ReasonList
-          title="Out of scope"
-          rows={data.out_of_scope}
-          label={(r) => (SCOPE_REASON_TEXT as Record<string, string | undefined>)[r] ?? r}
-          empty="None recorded."
-        />
+        <ReasonList title="Out of scope" rows={data.out_of_scope} label={skipShortLabel} empty="None recorded." />
       </div>
     </section>
   );
@@ -724,7 +722,10 @@ function ReasonList({
           {rows.map((r) => (
             <div key={r.reason} className="contents">
               <dt>
-                {label(r.reason)} <span className="font-mono text-xs text-muted">({r.reason})</span>
+                {label(r.reason)}
+                {label(r.reason).toLowerCase() === r.reason.toLowerCase() ? null : (
+                  <span className="ml-1 font-mono text-xs text-muted">({r.reason})</span>
+                )}
               </dt>
               <dd className="text-right font-mono">{fmtInt(r.n)}</dd>
             </div>

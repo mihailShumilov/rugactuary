@@ -69,7 +69,42 @@ const SKIP_TEXT: Record<string, string> = {
   model_not_committed: "The active model was not yet committed on Solana, so no forecast was made.",
   job_error: "The forecast job failed repeatedly.",
   missing_state: "Pool data was incomplete.",
+  snapshot_error: "The pool snapshot could not be read, so no forecast was made.",
+  rate_wait_exhausted: "The data provider's rate limit did not clear in time, so no forecast was made.",
+  auth_error: "The data provider rejected the request, so no forecast was made.",
 };
+
+const SKIP_SHORT: Record<string, string> = {
+  commit_late: "Commit too late",
+  late: "Reached too late",
+  budget: "Data budget",
+  "budget:trades_cap": "Trades cap",
+  no_model: "No model committed yet",
+  model_invalid: "Model failed verification",
+  model_not_committed: "Model not committed yet",
+  job_error: "Forecast job failed",
+  missing_state: "Incomplete pool data",
+  snapshot_error: "Snapshot failed",
+  rate_wait_exhausted: "Rate-limit wait ran out",
+  auth_error: "Data provider auth error",
+  invalid_record: "Invalid record",
+  batch_sealed: "Batch already sealed",
+};
+
+const sentenceCase = (t: string) => (t === "" ? t : t.charAt(0).toUpperCase() + t.slice(1));
+
+/**
+ * Short sentence-case label for a skip or scope code (track record lists and table). One map for every screen;
+ * unknown codes are humanised ("some_code" becomes "Some code"), never invented.
+ */
+export function skipShortLabel(reason: string): string {
+  const code = reason.startsWith("scope:") ? reason.slice(6) : reason;
+  const scope = (SCOPE_REASON_TEXT as Record<string, string | undefined>)[code];
+  if (reason.startsWith("scope:") || scope !== undefined) {
+    if (scope !== undefined) return sentenceCase(scope);
+  }
+  return SKIP_SHORT[reason] ?? sentenceCase(reason.replaceAll(/[_:]+/g, " "));
+}
 
 /** Plain-language reason a decision point has no committed forecast. */
 export function skipReasonText(reason: string | null): string {

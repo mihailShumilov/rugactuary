@@ -91,22 +91,33 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
 }
 
 /** `Ab12…xY9z` with copy and Solscan link. */
-export function AddressChip({ address, kind = "account" }: { address: string; kind?: "account" | "token" }) {
+export function AddressChip({
+  address,
+  kind = "account",
+  valid = true,
+}: {
+  address: string;
+  kind?: "account" | "token";
+  /** False for text that is not an address: no copy button and no explorer link. */
+  valid?: boolean;
+}) {
   return (
     <span className="inline-flex items-center gap-2">
       <code className="rounded-full border-2 border-border bg-surface px-3 py-1 font-mono text-sm" title={address}>
-        {shortAddress(address)}
+        {valid ? shortAddress(address) : address.length > 24 ? `${address.slice(0, 22)}…` : address}
       </code>
-      <CopyButton text={address} label="Copy address" />
-      <a
-        className="inline-grid size-8 place-items-center rounded-full border-2 border-border bg-surface hover:bg-surface-2"
-        href={`https://solscan.io/${kind}/${address}`}
-        target="_blank"
-        rel="noreferrer"
-        aria-label="Open in Solscan"
-      >
-        <ExternalLink aria-hidden className="size-4" />
-      </a>
+      {valid ? <CopyButton text={address} label="Copy address" /> : null}
+      {valid ? (
+        <a
+          className="inline-grid size-8 place-items-center rounded-full border-2 border-border bg-surface hover:bg-surface-2"
+          href={`https://solscan.io/${kind}/${address}`}
+          target="_blank"
+          rel="noreferrer"
+          aria-label="Open in Solscan"
+        >
+          <ExternalLink aria-hidden className="size-4" />
+        </a>
+      ) : null}
     </span>
   );
 }
@@ -141,7 +152,7 @@ export function Banner({ children, tone = "warn" }: { children: ReactNode; tone?
     <div
       role="status"
       className={cn(
-        "flex h-10 items-center justify-center border-b-2 border-border px-4 text-center text-sm font-bold",
+        "flex min-h-14 items-center justify-center border-b-2 border-border px-4 py-2 text-center text-sm font-bold sm:min-h-10",
         tone === "warn" ? "bg-sticker-yellow text-ink" : "bg-surface-2 text-text",
       )}
     >
@@ -156,7 +167,7 @@ export function Banner({ children, tone = "warn" }: { children: ReactNode; tone?
  */
 export function ModeBanner({ generatedAt }: { generatedAt?: number | undefined }) {
   const health = useQuery({ queryKey: ["health"], queryFn: fetchHealth });
-  if (health.isPending) return <div aria-hidden className="h-10 border-b-2 border-transparent" />;
+  if (health.isPending) return <div aria-hidden className="h-14 border-b-2 border-transparent sm:h-10" />;
   const mode = health.data?.mode;
   if (mode === "fixtures") return <Banner>synthetic demo data · every number here is invented</Banner>;
   if (mode === "replay")

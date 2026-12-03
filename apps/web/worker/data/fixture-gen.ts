@@ -369,8 +369,8 @@ export async function buildWebFixtures(): Promise<FixturePack> {
       { reason: "late", n: 6 },
       { reason: "snapshot_error", n: 2 },
       { reason: "budget:trades_cap", n: 3 },
-      { reason: "scope:reserve_below_min", n: 41 },
-      { reason: "scope:activity_below_min", n: 27 },
+      { reason: "scope:reserve", n: 41 },
+      { reason: "scope:activity", n: 27 },
     ],
     decision_point_status: [
       { status: "done", n: points.length / HEADS_H.length },

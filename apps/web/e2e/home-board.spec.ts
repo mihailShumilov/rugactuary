@@ -62,9 +62,10 @@ test.describe("home: latest forecasts board (fixtures mode)", () => {
       await r.fulfill({ response: res, json: body });
     });
     await page.goto("/");
-    const next = page.getByRole("region", { name: "what happens next" });
-    await expect(next.getByRole("listitem")).toHaveCount(4);
-    await expect(next.getByRole("listitem").first()).toHaveAttribute("aria-current", "step");
+    // One compact line on the home page (the full four-step card lives on the track record)
+    await expect(page.getByText(/next: protocol memo, then first commit batch/)).toBeVisible();
+    await expect(page.getByRole("link", { name: "see the track record →" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "what happens next" })).toHaveCount(0);
     await expect(page.getByText(/forecasts committed in 0 batches/)).toHaveCount(0);
     await expect(page.getByRole("region", { name: "latest forecasts" })).toHaveCount(0);
   });

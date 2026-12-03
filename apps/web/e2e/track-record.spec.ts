@@ -63,14 +63,26 @@ test.describe("/track-record (fixtures mode)", () => {
       await r.fulfill({ response: res, json: body });
     });
     await page.goto("/track-record");
-    await expect(page.getByRole("region", { name: "how this fills in" }).getByRole("listitem")).toHaveCount(4);
-    await expect(page.getByRole("heading", { name: "Protocol P1 commitment" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "what happens next" }).getByRole("listitem")).toHaveCount(4);
+    await expect(page.getByRole("heading", { name: "Protocol P1 commitment" })).toHaveCount(0); // folded while there is no memo
     // The confirmatory rule appears once, and none of the empty per-head, validation or batch sections
     await expect(page.getByText(/The confirmatory test runs once at/)).toHaveCount(1);
     await expect(page.getByRole("heading", { name: /^P\(dead at/ })).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Out-of-sample validation" })).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "On-chain batches" })).toHaveCount(0);
     await expect(page.getByText("No outcomes yet")).toHaveCount(0);
+  });
+
+  test("skip reasons use one plain label map, with the code only when it adds something", async ({ page }) => {
+    await page.goto("/track-record");
+    const skips = page.getByRole("heading", { name: "Decision points without a committed forecast" }).locator("..");
+    await expect(skips.getByText("Snapshot failed")).toBeVisible();
+    await expect(skips.getByText("Trades cap")).toBeVisible();
+    await expect(skips.getByText("Pool reserve below $25,000")).toBeVisible();
+    await expect(skips.getByText("Fewer than 20 trades in the last 6 hours")).toBeVisible();
+    // No raw code echoed next to a label that is the code itself, no vocabulary outside the engine's
+    await expect(skips.getByText(/reserve_below_min|activity_below_min/)).toHaveCount(0);
+    await expect(page.getByText("No forecast: snapshot_error")).toHaveCount(0);
   });
 
   test("the public batch file and a proof are served for the verifier", async ({ request }) => {

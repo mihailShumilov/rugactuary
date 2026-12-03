@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { latestQuery } from "@/lib/token-api";
 import { cn } from "@/lib/utils";
-import { Roadmap } from "./roadmap";
+import { RoadmapLine } from "./roadmap";
 import { Card, CardTitle, formatTime, riskOf, Takeaway } from "./ui";
 
 /** Same box for a skeleton row and a loaded row, so the swap does not shift the page. */
@@ -92,7 +92,7 @@ function Skeleton() {
  */
 export function HomeBoard() {
   const q = useQuery(latestQuery);
-  if (!q.isPending && !q.isError && q.data.rows.length === 0) return <Roadmap />;
+  if (!q.isPending && !q.isError && q.data.rows.length === 0) return <RoadmapLine />;
   const data = q.data;
   const fixtures = data?.mode === "fixtures";
   const t = data?.totals;

@@ -33,7 +33,7 @@ test("in-scope token with a trained-like model: hero, sizing with EL and tail, r
   await expect(sizing.getByLabel("max I can lose if it dies (usd)")).toHaveValue("50");
   await expect(sizing.getByLabel("average loss I'm ok with (optional)")).toHaveValue("");
   await expect(sizing.getByTestId("sizing-binding")).toContainText("your max loss sets this size");
-  await sizing.getByRole("button", { name: "$10", exact: true }).click();
+  await sizing.getByText("max loss:").locator("..").getByRole("button", { name: "$10", exact: true }).click();
   await expect(sizing.getByText(/limit \$10\.00/)).toBeVisible();
   await sizing.getByLabel("average loss I'm ok with (optional)").fill("1");
   await sizing.getByRole("button", { name: "size it" }).click();
@@ -128,4 +128,15 @@ test("a base-rate placeholder head is not given a risk word", async ({ page }) =
   const row = page.getByRole("region", { name: "latest forecasts" }).locator(`a[href="/t/${demo.baserate}"]`);
   await expect(row.getByText("base-rate placeholder", { exact: true })).toBeVisible();
   await expect(row.getByText(/death risk/)).toHaveCount(0);
+});
+
+test("an invalid address has no copy or explorer buttons and the not-seen card says what is covered", async ({
+  page,
+}) => {
+  await page.goto("/t/nope");
+  await expect(page.getByRole("button", { name: "Copy address" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Open in Solscan" })).toHaveCount(0);
+  await page.goto("/t/11111111111111111111111111111111");
+  await expect(page.getByRole("button", { name: "Copy address" })).toBeVisible();
+  await expect(page.getByText(/what we cover: PumpSwap and Meteora DAMM v2 pools/)).toBeVisible();
 });
