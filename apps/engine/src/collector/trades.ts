@@ -5,7 +5,7 @@
  * The union of a pool's segments, read in key (= fetch time) order with later segments overriding earlier copies of the same
  * trade id, is its trade history (the most recently fetched copy wins, protocol §4).
  */
-import type { CoinGeckoClient } from "@rug-actuary/coingecko";
+import type { CgCategory, CoinGeckoClient } from "@rug-actuary/coingecko";
 import type { LiquidityEvent, Trade } from "@rug-actuary/core";
 import { z } from "zod";
 import { LiquidityPage, parseBody, TradesPage, toLiquidityEvent, toTrade } from "./cg";
@@ -47,15 +47,17 @@ const TradeRow = z.strictObject({
   anomalous: z.boolean(),
 });
 
-const prefix = (pool: string) => `trades/${pool}/`;
+/** Forward trade segments live under `trades/`; backfill segments under `backfill/trades/` (ADR 006). */
+export const FORWARD_TRADES_ROOT = "trades/";
+const prefix = (pool: string, root: string) => `${root}${pool}/`;
 const pad = (t: number) => String(t).padStart(10, "0");
 
 /** All stored trades of a pool, deduplicated by id (later segments win). */
-export async function loadStoredTrades(raw: R2Bucket, pool: string): Promise<Trade[]> {
+export async function loadStoredTrades(raw: R2Bucket, pool: string, root = FORWARD_TRADES_ROOT): Promise<Trade[]> {
   const keys: string[] = [];
   let cursor: string | undefined;
   do {
-    const list = await raw.list({ prefix: prefix(pool), ...(cursor ? { cursor } : {}) });
+    const list = await raw.list({ prefix: prefix(pool, root), ...(cursor ? { cursor } : {}) });
     keys.push(...list.objects.map((o) => o.key));
     cursor = list.truncated ? list.cursor : undefined;
   } while (cursor);
@@ -87,11 +89,12 @@ export async function storeTrades(
   from: number,
   to: number,
   trades: readonly Trade[],
-) {
+  root = FORWARD_TRADES_ROOT,
+): Promise<string> {
+  const key = `${prefix(pool, root)}${pad(fetchedAt)}-${pad(from)}-${pad(to)}.jsonl`;
   const body = trades.map((t) => JSON.stringify(t)).join("\n");
-  await raw.put(`${prefix(pool)}${pad(fetchedAt)}-${pad(from)}-${pad(to)}.jsonl`, body, {
-    httpMetadata: { contentType: "application/x-ndjson" },
-  });
+  await raw.put(key, body, { httpMetadata: { contentType: "application/x-ndjson" } });
+  return key;
 }
 
 /**
@@ -104,20 +107,23 @@ export async function fetchTradesRange(
   from: number,
   to: number,
   maxPages: number,
-): Promise<{ trades: Trade[]; pages: number; complete: boolean }> {
+  category: CgCategory = "collector",
+): Promise<{ trades: Trade[]; pages: number; complete: boolean; rawKeys: string[] }> {
+  const rawKeys: string[] = [];
   const out: Trade[] = [];
   let cursor: string | undefined;
   for (let page = 0; ; page++) {
-    if (page >= maxPages) return { trades: out, pages: page, complete: false };
+    if (page >= maxPages) return { trades: out, pages: page, complete: false, rawKeys };
     const res = await cg.request(
       "poolTradesRange",
       { address: pool, from, to, include_anomalous: true, per_page: TRADES_PER_PAGE, ...(cursor ? { cursor } : {}) },
-      { category: "collector" },
+      { category },
     );
+    if (res.meta.rawKey) rawKeys.push(res.meta.rawKey);
     const body = parseBody(TradesPage, "poolTradesRange", res);
     out.push(...body.data.map(toTrade).filter((t) => t.ts <= to));
     const next = body.meta?.next_cursor ?? null;
-    if (!next || body.data.length === 0) return { trades: out, pages: page + 1, complete: true };
+    if (!next || body.data.length === 0) return { trades: out, pages: page + 1, complete: true, rawKeys };
     cursor = next;
   }
 }
@@ -157,20 +163,23 @@ export async function fetchTradesIncremental(
 export async function fetchLiquidityEvents(
   cg: CoinGeckoClient,
   pool: string,
-): Promise<{ events: LiquidityEvent[]; complete: boolean }> {
+  category: CgCategory = "collector",
+): Promise<{ events: LiquidityEvent[]; complete: boolean; rawKeys: string[] }> {
   const events: LiquidityEvent[] = [];
+  const rawKeys: string[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < MAX_LIQUIDITY_PAGES; page++) {
     const res = await cg.request(
       "liquidityEvents",
       { address: pool, per_page: 50, ...(cursor ? { cursor } : {}) },
-      { category: "collector" },
+      { category },
     );
+    if (res.meta.rawKey) rawKeys.push(res.meta.rawKey);
     const body = parseBody(LiquidityPage, "liquidityEvents", res);
     events.push(...body.data.map(toLiquidityEvent));
     const next = body.meta?.next_cursor ?? null;
-    if (!next || body.data.length === 0) return { events, complete: true };
+    if (!next || body.data.length === 0) return { events, complete: true, rawKeys };
     cursor = next;
   }
-  return { events, complete: false };
+  return { events, complete: false, rawKeys };
 }

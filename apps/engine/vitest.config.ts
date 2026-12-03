@@ -15,6 +15,8 @@ export default defineConfig(async () => {
             MODE: "fixtures",
             TEST_MIGRATIONS: migrations,
             HELIUS_RPC_URL: "",
+            // Never a real CoinGecko key in tests: every test uses a fake fetch.
+            COINGECKO_API_KEY: "",
             COMMITTER_SECRET_KEY: "",
           },
         },

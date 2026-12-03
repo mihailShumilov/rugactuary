@@ -2,9 +2,19 @@ import { protocolMemo } from "@rug-actuary/solana";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
+import { finishRun, runSummary } from "./backfill/backfill-workflow";
+import {
+  BackfillParamError,
+  BackfillParams,
+  checkWindow,
+  estimateCredits,
+  type RunRow,
+  resolveProxy,
+} from "./backfill/params";
 import { commitProtocol, protocolBatchId, runCommitter } from "./committer/committer";
 import { CommitterConfigError, ConcurrencyConflict, InvariantViolation } from "./committer/ports";
 import { committerDeps, jsonLog, redact } from "./committer/runtime";
+import { exportDataset } from "./dataset/export";
 
 /** Constant-time compare via SHA-256 digests (equal length regardless of input). */
 async function safeEqual(a: string, b: string): Promise<boolean> {
@@ -116,4 +126,98 @@ admin.post("/commit/run", async (c) => {
   } catch (e) {
     return committerError(c, e);
   }
+});
+
+// ---------------- backfill (ADR 006) ----------------
+
+const StartBody = BackfillParams.extend({
+  /** Validate, resolve the reserve proxy and estimate credits; nothing is written and no CoinGecko call is made. */
+  dry_run: z.boolean().default(false),
+});
+const RunId = z.string().regex(/^bf-[A-Za-z0-9-]{1,60}$/);
+const nowS = () => Math.floor(Date.now() / 1000);
+
+/** Start a BackfillWorkflow run. One run at a time; the run id is also the workflow instance id. */
+admin.post("/backfill", async (c) => {
+  const body = StartBody.safeParse(await c.req.json().catch(() => null));
+  if (!body.success) return c.json({ error: { code: "bad_request", message: z.prettifyError(body.error) } }, 400);
+  const { dry_run, ...params } = body.data;
+  const now = nowS();
+  try {
+    checkWindow(params, now);
+  } catch (e) {
+    if (e instanceof BackfillParamError) return c.json({ error: { code: "bad_request", message: e.message } }, 400);
+    throw e;
+  }
+  const proxy = await resolveProxy(c.env.DB, params);
+  const estimate = estimateCredits(params);
+  if ("error" in proxy) return c.json({ error: { code: "proxy_unavailable", message: proxy.error }, proxy }, 409);
+  if (dry_run) return c.json({ dry_run: true, params, proxy, estimate });
+  const active = await c.env.DB.prepare(
+    "SELECT run_id FROM backfill_runs WHERE status IN ('running', 'stopping') LIMIT 1",
+  ).first<{ run_id: string }>();
+  if (active) return c.json({ error: { code: "conflict", message: `run ${active.run_id} is still active` } }, 409);
+  if (!c.env.COINGECKO_API_KEY) return c.json({ error: { code: "not_configured", message: "no CoinGecko key" } }, 503);
+  const runId = `bf-${new Date(now * 1000).toISOString().slice(0, 19).replace(/[:T]/g, "-")}`;
+  await c.env.DB.prepare(
+    `INSERT INTO backfill_runs (run_id, created_at, updated_at, status, params_json, credit_cap, credits_used,
+       min_vol_6h_usd, proxy_json) VALUES (?, ?, ?, 'running', ?, ?, 0, ?, ?)`,
+  )
+    .bind(runId, now, now, JSON.stringify(params), params.credit_cap, proxy.minVol6hUsd, JSON.stringify(proxy.proxy))
+    .run();
+  try {
+    await c.env.BACKFILL.create({ id: runId, params: { run_id: runId } });
+  } catch (e) {
+    await finishRun(c.env.DB, runId, "failed", "workflow_create_failed");
+    jsonLog("error", "admin.backfill_create_failed", { message: e instanceof Error ? redact(e.message) : "unknown" });
+    return c.json({ error: { code: "workflow_failed", message: "could not create the workflow instance" } }, 500);
+  }
+  jsonLog("info", "admin.backfill_started", { run_id: runId, credit_cap: params.credit_cap });
+  return c.json({ run_id: runId, proxy, estimate }, 201);
+});
+
+admin.get("/backfill/:id", async (c) => {
+  const id = RunId.safeParse(c.req.param("id"));
+  if (!id.success) return c.json({ error: { code: "bad_request", message: "bad run id" } }, 400);
+  const run = await c.env.DB.prepare("SELECT * FROM backfill_runs WHERE run_id = ?").bind(id.data).first<RunRow>();
+  if (!run) return c.json({ error: { code: "not_found", message: "unknown run" } }, 404);
+  let instance: unknown = null;
+  try {
+    instance = await (await c.env.BACKFILL.get(id.data)).status();
+  } catch {
+    instance = null; // instance retention expired or not found: the D1 row is the record
+  }
+  return c.json({
+    run: { ...run, params: JSON.parse(run.params_json), proxy: run.proxy_json ? JSON.parse(run.proxy_json) : null },
+    instance,
+    summary: await runSummary(c.env.DB, id.data),
+  });
+});
+
+/** Stop: the run refuses its next CoinGecko call (run-capped gate) and the instance is terminated if possible. */
+admin.post("/backfill/:id/stop", async (c) => {
+  const id = RunId.safeParse(c.req.param("id"));
+  if (!id.success) return c.json({ error: { code: "bad_request", message: "bad run id" } }, 400);
+  const res = await c.env.DB.prepare(
+    "UPDATE backfill_runs SET status = 'stopping', reason = 'stop_requested', updated_at = ? WHERE run_id = ? AND status = 'running'",
+  )
+    .bind(nowS(), id.data)
+    .run();
+  if (!res.meta.changes) return c.json({ error: { code: "conflict", message: "run is not running" } }, 409);
+  let terminated = false;
+  try {
+    await (await c.env.BACKFILL.get(id.data)).terminate();
+    terminated = true;
+  } catch {
+    terminated = false; // the workflow sees 'stopping' at its next step and stops itself
+  }
+  if (terminated) await finishRun(c.env.DB, id.data, "stopped", "stop_requested");
+  return c.json({ run_id: id.data, stopping: true, terminated });
+});
+
+/** Write the ml dataset (forward resolved + backfill rows, flagged) to R2 RAW datasets/F1/L1/<date>.jsonl.gz. */
+admin.post("/dataset/export", async (c) => {
+  const out = await exportDataset(c.env.DB, c.env.RAW, nowS());
+  jsonLog("info", "admin.dataset_exported", { key: out.key, forward: out.forward, backfill: out.backfill });
+  return c.json(out);
 });
