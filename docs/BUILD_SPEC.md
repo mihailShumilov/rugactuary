@@ -782,7 +782,9 @@ RA1|protocol|<protocol_sha256>|<model_hash>
 RA1|commit|<batch_id>|<merkle_root>|n=<count>|m=<model_hash_12>|p=<protocol_sha256_12>
 RA1|resolve|<resolve_batch_id>|<outcomes_root>|n=<count>|brier=<x.xxxx>|for=<commit_batch_ids_hash_12>
 RA1|model|<model_hash>|<prev_model_hash_12>
+RA1|confirmatory|<sha256 of JCS(confirmatory result)>|at=<analysis_at>
 ```
+- `confirmatory`: committed once, by hand, after the protocol P1 §7 result is stored (ADR 003).
 - `for=`: first 12 hex chars of sha256 of the JCS array of the distinct commit batch ids referenced by the outcomes, sorted in UTF-8 byte order (`core/batch.ts` `commitBatchesHash`).
 - `brier=`: mean (p_death − y)² over the batch's `dead`/`alive` outcomes (unresolvable excluded), 4 decimals; `NaN` if none is resolved.
 
@@ -959,7 +961,7 @@ All JSON. Errors use `{ error: { code, message } }` with proper HTTP codes. Ever
 | `GET /og/*.png` | image | 10 min |
 | `GET /public/batches/:id.jsonl`, `GET /public/batches/:id.tx.json` | R2 `PUBLIC` passthrough for **confirmed** commit/resolve batches only (404 otherwise), CORS `*` | immutable (+ edge cache) |
 
-Schemas live in `packages/core/src/api-types.ts`. That includes the single `metrics_snapshots.json` format, `MetricsSnapshot`, which is built by core `buildMetricsSnapshot` (`evaluation.ts`). The resolver writes it after validating it, and `/api/track-record` reads it. The API publishes a cell's metrics (`PublishedMetrics`: estimates with nightly pool-bootstrap CIs, per-bin reliability CIs, unresolvable bounds, delisted-as-alive Brier, baseline A) only when both the live D1 counts and the snapshot cell meet the protocol P1 §7 minimum sample. Below the minimum it shows only n and events with "insufficient sample", with no Brier and no bounds. Baseline A appears only when its paired rows meet the minimum. Two things are derived from D1 rather than the snapshot: the scope-unknown and out-of-scope counts (`decision_points`). Only outcomes in confirmed resolve batches count. Baseline A comparisons exclude rates (M0) models and list the hashes they include. ECE is a point estimate only, and the UTC-day bootstrap is a published sensitivity check. The one confirmatory test is stored by the engine in the append-only `confirmatory_results` table (migration 0006) and published separately, with its §9 verdict sentence. Out-of-sample validation comes from hash-checked reports in R2 `public/validation/`. ADR 003 records all of these. Only confirmed batches are public. In `MODE=replay`, `frozen_at` (the latest commit time) drives a banner.
+Schemas live in `packages/core/src/api-types.ts`. That includes the single `metrics_snapshots.json` format, `MetricsSnapshot`, which is built by core `buildMetricsSnapshot` (`evaluation.ts`). The resolver writes it after validating it, and `/api/track-record` reads it. The API publishes a cell's metrics (`PublishedMetrics`: estimates with nightly pool-bootstrap CIs, per-bin reliability CIs, unresolvable bounds, delisted-as-alive Brier, baseline A) only when both the live D1 counts and the snapshot cell meet the protocol P1 §7 minimum sample. Below the minimum it shows only n and events with "insufficient sample", with no Brier and no bounds. Baseline A appears only when its paired rows meet the minimum. Two things are derived from D1 rather than the snapshot: the scope-unknown and out-of-scope counts (`decision_points`). Only outcomes in confirmed resolve batches count. Baseline A comparisons exclude rates (M0) models and list the hashes they include. ECE is a point estimate only, and the UTC-day bootstrap is a published sensitivity check. The one confirmatory test is stored by the engine in the append-only `confirmatory_results` table (migration 0006) and published separately, with its §9 verdict sentence. Out-of-sample validation comes from reports in R2 `public/validation/` that must match the git-committed ledger bundled into the Worker. On 15 Dec the stored confirmatory result is committed on-chain as `RA1|confirmatory|<sha256(JCS(result))>|at=<analysis_at>`, triggered by `POST /admin/commit/confirmatory` (engine; dry run by default). ADR 003 records all of these. Only confirmed batches are public. In `MODE=replay`, `frozen_at` (the latest commit time) drives a banner.
 
 **Bindings.** The web Worker has `DB`, `PUBLIC`, `API_LIMITER` and vars. It has no `RAW` and no `CG_GATE`: gate usage reaches `/api/status` through D1.
 
@@ -1264,7 +1266,7 @@ description: Canonical JSON, Merkle trees, Memo formats, the mainnet committer a
 ---
 # On-chain commitment rules
 - Records: JCS (RFC 8785), floats rounded to 6 dp first. Leaf = sha256(0x00‖bytes); node = sha256(0x01‖L‖R); leaves sorted by pool (outcomes by prediction_id); odd → duplicate last.
-- Memo formats (≤500 bytes): `RA1|protocol|…`, `RA1|commit|<batch>|<root>|n=|m=|p=`, `RA1|resolve|<batch>|<root>|n=|brier=|for=`, `RA1|model|<hash>|<prev12>`.
+- Memo formats (≤500 bytes): `RA1|protocol|…`, `RA1|commit|<batch>|<root>|n=|m=|p=`, `RA1|resolve|<batch>|<root>|n=|brier=|for=`, `RA1|model|<hash>|<prev12>`, `RA1|confirmatory|<sha256>|at=<analysis_at>`.
 - Order: write batch JSONL to R2 PUBLIC → build v0 tx (compute budget + memo) → sign with committer (Kit createKeyPairSignerFromBytes) → send via Helius → confirm → store tx_sig/slot/block_time. Idempotent via batches.status; check getSignatureStatuses before any resend.
 - Forward label window starts at the commit block_time. Never backdate. Never delete or rewrite a batch.
 - Committer wallet: dedicated, ≤0.05 SOL, Memo-only. Alert below 0.01 SOL.
