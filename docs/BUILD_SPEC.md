@@ -640,27 +640,58 @@ Not used in v1. ADR 001 measured a median abs error of 83% for a trade-flow reco
 - **Freeze rule:** M0 = frozen baseline A (protocol P1 §5). Upgrades go to `M1`, `M2`… Each is a new `MODEL_HASH`, announced in the next commit Memo. The track record is reported **per model hash**.
 
 ### 7.6 Model artifact format and TS inference
-`model.json`:
+One `model.json` carries all three heads (the engine loads one model per `MODEL_HASH` and predicts every head).
+Kinds: `rates` (baseline A only, e.g. M0), `lightgbm` (Main) and `logistic` (baseline B shipped as the main model,
+P1 §9). Trained kinds (`lightgbm`, `logistic`):
 ```json
 {
   "format": "rug-actuary-model/v1",
-  "model_hash": "<sha256 of canonical JSON without this field>",
+  "model_hash": "<sha256 of RFC 8785 canonical JSON without this field>",
+  "model_id": "M1",
+  "kind": "lightgbm",
   "feature_version": "F1", "label_version": "L1",
-  "features": ["age_h", "..."],
-  "kind": "lightgbm" ,
-  "lightgbm": { "dump": { "...": "booster.dump_model() output" } },
-  "logistic": { "mean": [], "scale": [], "coef": [], "intercept": 0 },
-  "calibration": { "kind": "isotonic", "x": [0.01, "..."], "y": [0.0, "..."] },
-  "lgd": { "by_cohort": { "pumpswap|SOL": 0.94, "...": 0.0 }, "default": 0.93 },
-  "survivor_loss": { "by_cohort": { "...": 0.0 }, "default": 0.12 },
-  "trained_at": "...", "train_rows": 0, "metrics_ref": "report.json"
+  "features": ["age_h", "...all 39 F1 names in F1 order"],
+  "heads": {
+    "24":  { "kind": "lightgbm", "lightgbm": { "...": "trimmed Booster.dump_model()" },
+             "calibration": { "kind": "isotonic", "x": [0.01, "..."], "y": [0.0, "..."] } },
+    "72":  { "...": "same" },
+    "168": { "kind": "baseline_a" }
+  },
+  "baseline_a": { "rates": { "24": { "p": 0.31, "n": 812 }, "24|pumpswap|1": { "p": 0.4, "n": 120 } } },
+  "baseline_b": { "heads": { "24": { "logistic": { "median": [], "mean": [], "scale": [], "coef": [],
+                                                    "missing": [], "missing_coef": [], "intercept": 0 },
+                                     "calibration": { "kind": "isotonic", "x": [], "y": [] } } } },
+  "splits": { "T_a": 0, "T_cut": 0, "T_end": 0 },
+  "lgd": { "by_cohort": { "pumpswap|SOL": 0.94 }, "default": 0.93 },
+  "survivor_loss": { "by_cohort": {}, "default": 0.12 },
+  "trained_at": "...",
+  "card": { "...": "data hash, fold counts per head, monotone constraints + rationale, hyper-parameters, seeds, library versions" }
 }
 ```
+- The LightGBM dump is trimmed to what inference needs: `version`, `objective` (`binary sigmoid:1`),
+  `num_tree_per_iteration` (1), `max_feature_idx`, `feature_names`, `monotone_constraints` and per tree
+  `tree_index`, `num_leaves`, `shrinkage`, `tree_structure` (splits: `split_feature`, `threshold`, `decision_type`
+  `<=`, `default_left`, `missing_type`, `left_child`, `right_child`; leaves: `leaf_value`).
+- A head that cannot be trained yet (e.g. 7 d before 15 Dec) is `{ "kind": "baseline_a" }`: its p is baseline A
+  and it has no baseline B. A `logistic` model's heads are `{ "kind": "logistic", "logistic", "calibration" }`;
+  its p_b is its own p, so it has no `baseline_b`.
+- Baseline B: NaN → `median[j]` plus an indicator for each feature index in `missing`; `z = intercept +
+  Σ coef[j]·(v[j] − mean[j])/scale[j] + Σ missing_coef[k]·isnan(x[missing[k]])`; sigmoid; isotonic.
 - `packages/core/src/model.ts`:
-  - evaluates LightGBM trees: numerical `<=` splits, `default_left`, `missing_type` ∈ {None, NaN, Zero};
-  - sums leaf values, applies the sigmoid, then isotonic interpolation (linear between knots, clipped);
-  - also supports the `logistic` kind.
-- **Parity test:** `core` must reproduce `golden.json` within `1e-9` (raw) and `1e-12` (calibrated). This test blocks merge.
+  - evaluates LightGBM trees: numerical `<=` splits, `default_left`, `missing_type` ∈ {None, NaN, Zero} (NaN
+    is read as 0 unless `missing_type` is NaN; Zero means |x| ≤ 1e-35f);
+  - sums leaf values in tree order, applies the sigmoid, then isotonic interpolation (linear between knots,
+    clipped to the end knots);
+  - also supports the `logistic` kind;
+  - `loadModel` checks the hash, F1 names and order, `T_a < T_cut ≤ T_end`, ≤ 400 trees, ≤ 31 leaves, knots and
+    parameter lengths.
+- `golden.json` (`rug-actuary-golden/v1`): 200 vectors (edge cases with NaN, zeros and values exactly at split
+  thresholds, plus sampled rows), each with `features` (null = NaN), `dex`, `offset_h` and per head the Main and
+  baseline B `{raw, p_raw, p_cal}` and the record values `p`, `p_a`, `p_b`.
+- **Parity test:** `core` must reproduce `golden.json` within `1e-9` (raw) and `1e-12` (calibrated). This test blocks
+  merge. The committed fixture (`packages/core/fixtures/`, built from synthetic data by
+  `ml/scripts/parity-fixture.sh`) runs without Python; `packages/core/fixtures/jcs-vectors.json` proves the Python
+  JCS (`ml/src/rugml/jcs.py`) matches core.
 
 ### 7.7 Evaluation (pre-registered in `docs/protocol.md`)
 - **Metrics:** Brier score, log loss, ROC-AUC, **ECE** (10 equal-mass bins), reliability diagram with 95% bootstrap CIs (1,000 resamples, grouped by pool).
