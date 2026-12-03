@@ -14,7 +14,8 @@ const HEAD_LABEL: Record<number, string> = { 24: "24 h", 72: "72 h", 168: "7 d" 
 
 function Row({ r }: { r: LatestRow }) {
   const name = r.symbol ?? shortAddress(r.mint);
-  const risk = r.p_death === null ? null : riskOf(r.p_death);
+  const placeholder = r.p_death !== null && r.placeholder !== null;
+  const risk = r.p_death === null || placeholder ? null : riskOf(r.p_death);
   const when = formatTime(r.t0);
   return (
     <li>
@@ -34,7 +35,22 @@ function Row({ r }: { r: LatestRow }) {
             {r.dex} · {r.quote} · <time dateTime={new Date(r.t0 * 1000).toISOString()}>{when}</time>
           </span>
         </span>
-        {r.p_death !== null && risk ? (
+        {r.p_death !== null && placeholder ? (
+          <span>
+            <span className="font-mono text-2xl font-extrabold tabular-nums">
+              {formatPctInt(r.p_death)}
+              <span className="sr-only"> base-rate placeholder, not a {r.h} h estimate</span>
+            </span>{" "}
+            <span aria-hidden className="text-sm text-muted">
+              (24 h base rate)
+            </span>
+            <span className="mt-1 block">
+              <span className="inline-block rounded-full border-2 border-border px-2 py-0.5 text-xs font-bold">
+                base-rate placeholder
+              </span>
+            </span>
+          </span>
+        ) : r.p_death !== null && risk ? (
           <span>
             <span className="font-mono text-2xl font-extrabold tabular-nums">
               {formatPctInt(r.p_death)}

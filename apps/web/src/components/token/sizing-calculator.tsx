@@ -7,7 +7,7 @@ import {
   MAX_ESTIMATE_AGE_S,
   type SizingView,
 } from "@rug-actuary/core";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CappedBuy } from "@/components/wallet/capped-buy";
@@ -17,6 +17,8 @@ import { Card, CardTitle, InfoPop } from "./ui";
 
 /** Presets for T, the max loss if it dies. */
 const PRESETS = [10, 25, 50] as const;
+/** Presets for B, the optional average loss: each shows the size it would give. */
+const B_PRESETS = [10, 20] as const;
 const usd2 = (x: number) => (x >= 10_000 ? formatUsd(x) : `$${x.toFixed(2)}`);
 const MAX_AGE_H = MAX_ESTIMATE_AGE_S / 3600;
 
@@ -69,6 +71,13 @@ export function SizingCalculator({ report, xray }: { report: OkReport; xray: boo
     setTDraft(String(n));
     setLimits((l) => ({ ...l, t: n }));
   };
+  const applyB = (n: number | null) => {
+    setBDraft(n === null ? "" : String(n));
+    setLimits((l) => ({ ...l, b: n }));
+  };
+  // The size each average-loss preset would give at the current max loss (same endpoint, no new math).
+  const bSizes = useQueries({ queries: B_PRESETS.map((b) => sizeQuery(report.mint, limits.t, b)) });
+  const headP = s?.available ? (report.heads.find((x) => x.h === s.head)?.p_death ?? null) : null;
 
   return (
     <Card shadow="cyan" aria-labelledby="size-title">
@@ -94,8 +103,8 @@ export function SizingCalculator({ report, xray }: { report: OkReport; xray: boo
             className="mt-1 h-12 w-full rounded-md border-2 border-border bg-surface px-4 font-mono text-base"
           />
           <p id={`${tId}-hint`} className="mt-1 text-xs text-muted">
-            between $1 and {formatUsd(MAX_BUDGET_USD)}. this sets the size. network fees and ~0.002 SOL token-account
-            rent come on top.
+            between $1 and {formatUsd(MAX_BUDGET_USD)}. you can never lose more than you put in, so this caps the size.
+            network fees and ~0.002 SOL token-account rent come on top.
           </p>
         </div>
         <div>
@@ -113,8 +122,38 @@ export function SizingCalculator({ report, xray }: { report: OkReport; xray: boo
             className="mt-1 h-12 w-full rounded-md border-2 border-border bg-surface px-4 font-mono text-base"
           />
           <p id={`${bId}-hint`} className="mt-1 text-xs text-muted">
-            leave empty to size on max loss only. if set, expected loss stays under it too.
+            leave empty to size on max loss only. if set, expected loss stays under it too, so a riskier token gets a
+            smaller size. try one:
           </p>
+          <fieldset className="mt-2 flex min-w-0 flex-wrap items-center gap-2 border-0 p-0">
+            <legend className="sr-only">average loss presets</legend>
+            {B_PRESETS.map((n, i) => {
+              const r = bSizes[i]?.data;
+              const size = r?.available ? ` → size ${usd2(r.s_star)}` : "";
+              return (
+                <Button
+                  key={n}
+                  type="button"
+                  variant={limits.b === n ? "default" : "secondary"}
+                  size="sm"
+                  aria-pressed={limits.b === n}
+                  onClick={() => applyB(n)}
+                >
+                  ${n}
+                  {size}
+                </Button>
+              );
+            })}
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              aria-pressed={limits.b === null}
+              onClick={() => applyB(null)}
+            >
+              not set
+            </Button>
+          </fieldset>
         </div>
         <Button type="submit" size="lg" disabled={!tValid || !bValid} className="sm:justify-self-start">
           size it
@@ -142,9 +181,30 @@ export function SizingCalculator({ report, xray }: { report: OkReport; xray: boo
                 numbers are as of t0, for reference only; no capped buy until a fresh one is committed.
               </p>
             ) : null}
-            <dl className="grid gap-4 sm:grid-cols-3">
+            <p className="text-lg font-extrabold leading-snug" data-testid="sizing-lead">
+              expected loss <span className="whitespace-nowrap font-mono">≈ {usd2(s.el_at_s_star)}</span> of your{" "}
+              {usd2(s.tail_limit_usd)}
+              {headP === null ? "" : ` · ${formatPctInt(headP)} death odds within ${s.head} h`}
+            </p>
+            <p className="mt-1 text-xs text-muted">{ESTIMATE_LABEL}. the odds drive this number, not the size.</p>
+            <dl className="mt-4 grid gap-4 sm:grid-cols-3">
               <div>
-                <dt className="text-sm text-muted">max size</dt>
+                <dt className="text-sm text-muted">expected loss</dt>
+                <dd className="font-mono text-xl font-medium">{usd2(s.el_at_s_star)}</dd>
+                <dd className="text-xs text-muted">
+                  {s.el_limit_usd === null ? "no limit set" : `limit ${usd2(s.el_limit_usd)}`} · uses the {s.head} h
+                  odds
+                </dd>
+              </div>
+              <div>
+                <dt className="text-sm text-muted">
+                  in a bad death (90th pct) <span className="whitespace-nowrap">you lose ≈</span>
+                </dt>
+                <dd className="font-mono text-xl font-medium">{usd2(s.tail_at_s_star)}</dd>
+                <dd className="text-xs text-muted">limit {usd2(s.tail_limit_usd)}</dd>
+              </div>
+              <div>
+                <dt className="text-sm text-muted">ape up to (capped at your max loss)</dt>
                 <dd className="font-mono text-xl font-medium">
                   {usd2(s.s_star)}
                   <span className="ml-2 align-middle">
@@ -160,23 +220,10 @@ export function SizingCalculator({ report, xray }: { report: OkReport; xray: boo
                   </span>
                 </dd>
               </div>
-              <div>
-                <dt className="text-sm text-muted">in a bad death (90th pct) you lose ≈</dt>
-                <dd className="font-mono text-xl font-medium">{usd2(s.tail_at_s_star)}</dd>
-                <dd className="text-xs text-muted">limit {usd2(s.tail_limit_usd)}</dd>
-              </div>
-              <div>
-                <dt className="text-sm text-muted">expected loss</dt>
-                <dd className="font-mono text-xl font-medium">{usd2(s.el_at_s_star)}</dd>
-                <dd className="text-xs text-muted">
-                  {s.el_limit_usd === null ? "no limit set" : `limit ${usd2(s.el_limit_usd)}`} · uses the {s.head} h
-                  odds
-                </dd>
-              </div>
             </dl>
             <p className="mt-3 text-sm">
-              expected loss {usd2(s.el_at_s_star)} · in a bad death (90th pct) you lose ≈ {usd2(s.tail_at_s_star)} (
-              {ESTIMATE_LABEL})
+              expected loss {usd2(s.el_at_s_star)} · in a bad death (90th pct){" "}
+              <span className="whitespace-nowrap">you lose ≈ {usd2(s.tail_at_s_star)}</span> ({ESTIMATE_LABEL})
             </p>
             <p className="mt-2 text-sm" data-testid="sizing-binding">
               {bindingNote(s)}

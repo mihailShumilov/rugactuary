@@ -128,9 +128,14 @@ export default function CappedBuyPanel({
       ) : !connected ? (
         <div className="mt-3">
           {wallets.length === 0 ? (
-            <p className="text-sm text-muted">
-              no solana wallet found. install a wallet-standard wallet (phantom, solflare, backpack) and reload.
-            </p>
+            <div className="space-y-2">
+              <Button type="button" size="lg" disabled aria-describedby={`${titleId}-nowallet`}>
+                ape {formatUsdCents(expectedSStar ?? maxLoss)} (capped)
+              </Button>
+              <p id={`${titleId}-nowallet`} className="text-sm text-muted">
+                no solana wallet found. install a wallet-standard wallet (phantom, solflare, backpack) and reload.
+              </p>
+            </div>
           ) : (
             <ul className="flex flex-wrap gap-3" aria-label="wallets">
               {wallets.map((w) => (

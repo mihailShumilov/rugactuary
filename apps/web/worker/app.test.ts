@@ -298,6 +298,14 @@ describe("GET /api/status", () => {
     expect(s.latest.commit?.kind).toBe("commit");
     expect(s.totals.commit_batches).toBe(t.batches.filter((b) => b.kind === "commit").length);
     expect(s.totals.committed_records).toBeGreaterThan(0);
+    // One timeline and the same numbers as the track record, in the demo.
+    const tr = TrackRecord.parse(await json(await get("/api/track-record")));
+    expect(s.generated_at).toBe(t.pack.now);
+    expect(tr.generated_at).toBe(t.pack.now);
+    expect(s.totals.resolved_records).toBe(tr.totals.resolved_records);
+    expect(s.totals.committed_records).toBe(tr.totals.committed_records);
+    expect(s.model_hash).toBe(s.latest.commit?.model_hash);
+    expect(Math.max(...t.batches.map((b) => b.block_time ?? 0))).toBeLessThanOrEqual(s.generated_at);
   });
 });
 

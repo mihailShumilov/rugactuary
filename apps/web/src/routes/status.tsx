@@ -122,6 +122,13 @@ function StatusBody({ s }: { s: StatusResponse }) {
             </a>
           </p>
         ) : null}
+        {s.mode === "fixtures" ? (
+          <p className="mt-3 text-sm text-muted">
+            Demo timeline: dates here are the fixture clock, not today. The batch pack (this page and the track record,
+            same model and counts) and the token pack (/t/… reports) are separate synthetic sets, so token reports show
+            different model hashes.
+          </p>
+        ) : null}
         {s.totals.commit_batches === 0 ? (
           <p className="mt-3 rounded-md border-2 border-dashed border-border p-3 text-sm">
             No commit batch has been confirmed yet. The first one appears after the protocol memo.

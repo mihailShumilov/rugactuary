@@ -521,6 +521,8 @@ export const LatestRow = z.strictObject({
   batch_status: z.enum(["confirmed", "none"]),
   /** Why there is no number (out of scope, late); null for a forecast. */
   note: z.string().nullable(),
+  /** Set when this head is a placeholder (a rates model copying its 24 h table): then p_death is not a 72 h estimate. */
+  placeholder: z.string().nullable(),
 });
 export type LatestRow = z.infer<typeof LatestRow>;
 

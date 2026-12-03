@@ -101,6 +101,15 @@ function sourceOf(env: WebBindings): DataSource {
   return d1Source(env.DB, env.PUBLIC);
 }
 
+/**
+ * "Now" for responses. Fixtures mode uses the pack's own clock, so every timestamp in the demo sits on one timeline
+ * (no batch dated after the page's "generated" time); live and replay use the wall clock.
+ */
+async function nowOf(env: WebBindings): Promise<number> {
+  if (modeOf(env) === "fixtures") return (await loadFixtureTables()).pack.now;
+  return Math.floor(Date.now() / 1000);
+}
+
 const baseUrl = (c: C) => (c.env.PUBLIC_BASE_URL ?? new URL(c.req.url).origin).replace(/\/+$/, "");
 const committer = (env: WebBindings) =>
   SolanaAddress.nullable()
@@ -410,7 +419,7 @@ app.get("/api/track-record", async (c) => {
     const resolvedRecords = outcomeCounts.filter((r) => r.status !== "unresolvable").reduce((s, r) => s + r.n, 0);
     const body = assembleTrackRecord({
       mode: modeOf(c.env),
-      now: Math.floor(Date.now() / 1000),
+      now: await nowOf(c.env),
       predictionCounts,
       outcomeCounts,
       resolvedPools,
@@ -484,13 +493,15 @@ app.get("/api/status", async (c) => {
   const source = sourceOf(c.env);
   const base = baseUrl(c);
   const explorer = modeOf(c.env) !== "fixtures";
-  const [commit, resolve, snap, decisionPoints, gate, totals] = await Promise.all([
+  const [commit, resolve, snap, decisionPoints, gate, totals, outcomes, now] = await Promise.all([
     source.listBatches({ kind: "commit", limit: 1, after: null }),
     source.listBatches({ kind: "resolve", limit: 1, after: null }),
     source.latestSnapshot(),
     source.decisionPointStatus(),
     gateUsage(source, c.env),
     source.batchTotals(),
+    source.outcomeCounts(),
+    nowOf(c.env),
   ]);
   const total = (kind: string) => totals.find((t) => t.kind === kind);
   // TODO(M6): committer balance (getBalance via the Helius proxy), queue lag, last collector run and last errors
@@ -500,10 +511,11 @@ app.get("/api/status", async (c) => {
     StatusResponse,
     {
       mode: modeOf(c.env),
+      // Fixtures set no MODEL_HASH: use the model of the latest commit batch, the one the track record shows.
       model_hash: Hex64.nullable()
         .catch(null)
-        .parse(c.env.MODEL_HASH ?? null),
-      generated_at: Math.floor(Date.now() / 1000),
+        .parse(c.env.MODEL_HASH ?? (modeOf(c.env) === "fixtures" ? (commit[0]?.model_hash ?? null) : null)),
+      generated_at: now,
       latest: {
         commit: commit[0] ? summary(commit[0], base, explorer) : null,
         resolve: resolve[0] ? summary(resolve[0], base, explorer) : null,
@@ -513,7 +525,8 @@ app.get("/api/status", async (c) => {
         commit_batches: total("commit")?.batches ?? 0,
         resolve_batches: total("resolve")?.batches ?? 0,
         committed_records: total("commit")?.records ?? 0,
-        resolved_records: total("resolve")?.records ?? 0,
+        // Same definition as the track record: resolved (dead or alive) committed forecasts, not resolve-file rows.
+        resolved_records: outcomes.filter((r) => r.status !== "unresolvable").reduce((s, r) => s + r.n, 0),
       },
       decision_points: decisionPoints,
       gate,

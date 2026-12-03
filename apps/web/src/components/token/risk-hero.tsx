@@ -45,7 +45,9 @@ export function RiskHero({ report, xray }: { report: OkReport; xray: boolean }) 
   const counted = useCountUp(p);
   const tiltRef = usePointerTilt<HTMLElement>();
   if (!head) return null;
-  const risk = riskOf(p);
+  // A placeholder head (rates model copying its 24 h table) is not an estimate for this horizon: no risk word.
+  const placeholder = head.placeholder !== null;
+  const riskWord = placeholder ? "base-rate placeholder" : riskOf(p).word;
   const s = report.sizing;
   return (
     <Card
@@ -76,7 +78,7 @@ export function RiskHero({ report, xray }: { report: OkReport; xray: boolean }) 
             </button>
           ))}
         </div>
-        <Sticker className="sticker-settle text-base">{risk.word}</Sticker>
+        <Sticker className="sticker-settle text-base">{riskWord}</Sticker>
       </div>
 
       <div role="tabpanel" aria-live="polite">
@@ -91,12 +93,14 @@ export function RiskHero({ report, xray }: { report: OkReport; xray: boolean }) 
               {formatPctInt(counted)}
             </span>
             <span className="sr-only">
-              {formatPctInt(p)} chance it is {head.end_state}, {risk.word}
+              {formatPctInt(p)} chance it is {head.end_state}, {riskWord}
             </span>
           </p>
           {s.available ? (
             <div className="sticker-settle mb-2 w-full max-w-[22rem] rotate-2 rounded-md border-2 border-sticker-ink bg-sticker-pink p-4 text-ink [--sticker-rot:2deg] sm:w-auto">
-              <p className="text-base font-extrabold">in a bad death (90th pct) you lose ≈</p>
+              <p className="text-base font-extrabold">
+                in a bad death (90th pct) <span className="whitespace-nowrap">you lose ≈</span>
+              </p>
               <p className="font-mono text-4xl font-bold leading-tight">{usd2(s.tail_at_s_star)}</p>
               <p className="mt-1 text-sm font-bold">expected loss {usd2(s.el_at_s_star)}</p>
               <p className="mt-1 text-sm">
@@ -114,7 +118,6 @@ export function RiskHero({ report, xray }: { report: OkReport; xray: boolean }) 
             <p>Commit batch: {report.receipt.batch_id}</p>
             <p>Features: F1 as of {formatTime(report.t0)}, stored with the forecast.</p>
           </InfoPop>
-          <span className={cn("font-bold", risk.text)}>{risk.word}</span>
         </div>
         <ul className="mt-3 space-y-1 text-sm text-on-ink/80">
           <li>

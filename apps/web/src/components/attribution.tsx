@@ -1,5 +1,7 @@
+import type { ReactNode } from "react";
+
 /** Golden rule 7: attribution on every data view. */
-export function Attribution() {
+export function Attribution({ children }: { children?: ReactNode }) {
   return (
     <p className="text-xs text-muted">
       <a className="underline underline-offset-2 hover:text-text" href="https://www.coingecko.com/en/api">
@@ -11,6 +13,12 @@ export function Attribution() {
       </a>
       {" · "}
       Probabilities and scores are Rug Actuary estimates. Not financial advice.
+      {children ? (
+        <>
+          {" · "}
+          {children}
+        </>
+      ) : null}
     </p>
   );
 }

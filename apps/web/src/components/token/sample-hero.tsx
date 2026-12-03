@@ -74,7 +74,9 @@ export function SampleHero() {
               </span>
             </p>
             <div className="mb-2 w-full max-w-[22rem] rotate-2 rounded-md border-2 border-sticker-ink bg-sticker-pink p-4 text-ink sm:w-auto">
-              <p className="text-base font-extrabold">in a bad death (90th pct) you lose ≈</p>
+              <p className="text-base font-extrabold">
+                in a bad death (90th pct) <span className="whitespace-nowrap">you lose ≈</span>
+              </p>
               <p className="font-mono text-4xl font-bold leading-tight">{usd(SAMPLE.tail)}</p>
               <p className="mt-1 text-sm font-bold">expected loss {usd(SAMPLE.el)}</p>
               <p className="mt-1 text-sm">

@@ -740,7 +740,14 @@ const LATEST_ROWS = 12;
 tokenApp.get("/api/latest", async (c) => {
   if (Object.keys(c.req.query()).length > 0)
     throw new ApiFailure(400, "bad_request", "This endpoint takes no query parameters.");
-  const snap = await (await sourceOf(c.env)).latest(LATEST_ROWS);
+  const source = await sourceOf(c.env);
+  const snap = await source.latest(LATEST_ROWS);
+  const placeholders = new Map<string, string | null>();
+  for (const r of snap.rows) {
+    if (r.model_hash === null || placeholders.has(r.model_hash)) continue;
+    const model = await modelFor(source, r.model_hash);
+    placeholders.set(r.model_hash, model ? (cardPlaceholders(model)["72"] ?? null) : null);
+  }
   const body = LatestResponse.safeParse({
     generated_at: nowS(),
     mode: modeOf(c),
@@ -757,6 +764,7 @@ tokenApp.get("/api/latest", async (c) => {
       batch_id: r.batch_id,
       batch_status: r.batch_id === null ? "none" : "confirmed",
       note: r.note,
+      placeholder: r.model_hash === null ? null : (placeholders.get(r.model_hash) ?? null),
     })),
   });
   if (!body.success) throw new ApiFailure(500, "schema_mismatch", "Response failed its schema");

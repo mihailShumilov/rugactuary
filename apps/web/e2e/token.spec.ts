@@ -98,3 +98,34 @@ test("loading shows a skeleton", async ({ page }) => {
   await expect(page.getByRole("status", { name: "Loading the risk report" })).toBeVisible();
   await expect(page.getByText("chance it's dead at hour 72")).toBeVisible();
 });
+
+test("sizing leads with the odds-driven loss, offers average-loss presets with their size, and keeps the capped CTA without a wallet", async ({
+  page,
+}) => {
+  await page.goto(`/t/${demo.trained}`);
+  const sizing = page.getByRole("region", { name: "how much should I ape?" });
+  await expect(sizing.getByTestId("sizing-lead")).toContainText(
+    /expected loss ≈ \$[\d,.]+ of your \$50\.00 · \d+% death odds within 72 h/,
+  );
+  await expect(sizing.getByText("ape up to (capped at your max loss)")).toBeVisible();
+  const preset = sizing
+    .getByRole("group", { name: "average loss presets" })
+    .getByRole("button", { name: /^\$10 → size \$/ });
+  await expect(preset).toBeVisible();
+  await preset.click();
+  await expect(sizing.getByTestId("sizing-binding")).toContainText("your average-loss limit sets this size");
+  // No wallet in the test browser: the CTA stays, disabled, with the hint
+  await expect(sizing.getByRole("button", { name: /^ape \$[\d,.]+ \(capped\)$/ })).toBeDisabled();
+  await expect(sizing.getByText(/no solana wallet found/)).toBeVisible();
+});
+
+test("a base-rate placeholder head is not given a risk word", async ({ page }) => {
+  await page.goto(`/t/${demo.baserate}`);
+  const hero = page.getByRole("region", { name: "Death risk" });
+  await expect(hero.getByText("base-rate placeholder").first()).toBeVisible();
+  await expect(hero.getByText(/death risk/)).toHaveCount(0);
+  await page.goto("/");
+  const row = page.getByRole("region", { name: "latest forecasts" }).locator(`a[href="/t/${demo.baserate}"]`);
+  await expect(row.getByText("base-rate placeholder", { exact: true })).toBeVisible();
+  await expect(row.getByText(/death risk/)).toHaveCount(0);
+});

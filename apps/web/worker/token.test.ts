@@ -139,6 +139,9 @@ describe("/api/latest", () => {
       expect(n.note).toBeTruthy();
     }
     expect(r.totals.committed_forecasts).toBe(pack.committed.length);
+    // The rates model copies its 24 h table into 72 h: flagged, so the board shows no risk word for it.
+    expect(r.rows.find((x) => x.mint === demo.baserate)?.placeholder).toContain("copy of the 24 h");
+    expect(r.rows.find((x) => x.mint === demo.trained)?.placeholder).toBeNull();
   });
   it("takes no query parameters", async () => {
     expect((await get("/api/latest?limit=500")).status).toBe(400);
