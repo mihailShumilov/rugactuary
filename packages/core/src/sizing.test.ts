@@ -2,12 +2,14 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   constantProductSlippage,
+  effectiveLosses,
   expectedLoss,
   maxPositionSize,
   S_MIN_USD,
   SizingError,
   type SizingInput,
   sizeCap,
+  sizeFromPrediction,
   sizePosition,
   tailLoss,
 } from "./sizing";
@@ -90,6 +92,29 @@ describe("sizing (hand-computed)", () => {
     expect(r.curve.filter((c) => c.aboveCap).map((c) => c.sizeUsd)).toEqual([1_000, 2_500, 5_000, 10_000]);
   });
 
+  it("enforces LGD ≥ Ls⁺ and LGD_p90 ≥ LGD, and reports it", () => {
+    // Ls = 0.3 > LGD = 0.2 → LGD_eff = 0.3; LGD_p90 = 0.25 < 0.3 → p90_eff = 0.3.
+    expect(effectiveLosses(0.2, 0.25, 0.3)).toEqual({ lsPlus: 0.3, lgdEff: 0.3, p90Eff: 0.3, adjusted: true });
+    // Ordered inputs are untouched; a negative Ls is only floored (not an adjustment).
+    expect(effectiveLosses(0.9, 0.98, -0.2)).toEqual({ lsPlus: 0, lgdEff: 0.9, p90Eff: 0.98, adjusted: false });
+    // No slippage, p = 0.5, LGD 0.2 → 0.3, Ls 0.3: rate 0.3 → S* = $30 / 0.3 = $100; Tail(100) = $30.
+    const r = sizePosition(input({ ...noSlip, lgd: 0.2, lgdP90: 0.25, survivorLoss: 0.3, budgetUsd: 30 }));
+    expect(r).toMatchObject({ sStar: 100, lossesAdjusted: true });
+    expect(r.elAtSStar).toBeCloseTo(30, 9);
+    expect(r.tailAtSStar).toBeCloseTo(30, 9);
+    expect(sizePosition(input()).lossesAdjusted).toBe(false);
+  });
+
+  it("sizeFromPrediction: null without LGD_p90 (M0 rates), else EL(S*) and Tail(S*)", () => {
+    const market = { reserveT0Usd: 1_000_000, budgetUsd: 50, ...noSlip };
+    expect(sizeFromPrediction({ p: 0.5, lgd: 0.9, lgdP90: null, survivorLoss: 0.1 }, market)).toBeNull();
+    // Same as the no-slippage case above: S* = $100, EL = $50, Tail = $98.
+    const r = sizeFromPrediction({ p: 0.5, lgd: 0.9, lgdP90: 0.98, survivorLoss: 0.1 }, market);
+    expect(r?.sStar).toBe(100);
+    expect(r?.elAtSStar).toBeCloseTo(50, 9);
+    expect(r?.tailAtSStar).toBeCloseTo(98, 9);
+  });
+
   it("rejects bad inputs", () => {
     expect(() => maxPositionSize(input({ p: 1.1 }))).toThrow(SizingError);
     expect(() => maxPositionSize(input({ lgd: Number.NaN }))).toThrow(SizingError);
@@ -106,23 +131,22 @@ describe("sizing (properties)", () => {
   const fee = fc.double({ min: 0, max: 0.02, noNaN: true });
   const ls = fc.double({ min: -1, max: 1, noNaN: true });
   const sorted = (a: number, b: number): [number, number] => (a <= b ? [a, b] : [b, a]);
-  const mk = (p: number, lgd: number, l: number, r: number, f: number, b: number): SizingInput => ({
+  const mk = (p: number, lgd: number, l: number, r: number, f: number, b: number, p90 = 0.5): SizingInput => ({
     p,
     lgd,
-    lgdP90: Math.max(lgd, 0.5),
+    lgdP90: p90,
     survivorLoss: l,
     reserveT0Usd: r,
     budgetUsd: b,
     ...constantProductSlippage(r, f),
   });
 
-  it("EL is non-decreasing in p (when LGD ≥ max(Ls, 0)), LGD and S", () => {
+  it("EL is non-decreasing in p, LGD and S for any LGD, LGD_p90 and Ls", () => {
     fc.assert(
-      fc.property(prob, prob, prob, ls, reserve, fee, size, size, (a, b, lgd, l, r, f, s1, s2) => {
+      fc.property(prob, prob, prob, prob, ls, reserve, fee, size, size, (a, b, lgd, p90, l, r, f, s1, s2) => {
         const [lo, hi] = sorted(a, b);
         const [sa, sb] = sorted(s1, s2);
-        const ls0 = Math.min(l, lgd);
-        const x = mk(lo, lgd, ls0, r, f, 0);
+        const x = mk(lo, lgd, l, r, f, 0, p90);
         expect(expectedLoss({ ...x, p: hi }, sa)).toBeGreaterThanOrEqual(expectedLoss(x, sa) - 1e-9);
         expect(expectedLoss({ ...x, lgd: Math.min(1, lgd + 0.1) }, sa)).toBeGreaterThanOrEqual(
           expectedLoss(x, sa) - 1e-9,
@@ -132,11 +156,10 @@ describe("sizing (properties)", () => {
     );
   });
 
-  it("Tail ≥ EL when LGD_p90 ≥ LGD ≥ max(Ls, 0)", () => {
+  it("Tail ≥ EL for any LGD, LGD_p90 and Ls", () => {
     fc.assert(
-      fc.property(prob, prob, prob, prob, ls, reserve, fee, size, (p, a, b, c, l, r, f, s) => {
-        const [lgd, p90] = sorted(a, b);
-        const x = { ...mk(p, lgd, Math.min(l, lgd * c), r, f, 0), lgdP90: p90 };
+      fc.property(prob, prob, prob, ls, reserve, fee, size, (p, lgd, p90, l, r, f, s) => {
+        const x = mk(p, lgd, l, r, f, 0, p90);
         expect(tailLoss(x, s)).toBeGreaterThanOrEqual(expectedLoss(x, s) - 1e-9);
       }),
     );
@@ -159,12 +182,11 @@ describe("sizing (properties)", () => {
       fc.property(prob, prob, prob, ls, reserve, fee, budget, budget, (a, b, lgd, l, r, f, b1, b2) => {
         const [blo, bhi] = sorted(b1, b2);
         const [plo, phi] = sorted(a, b);
-        const ls0 = Math.min(l, lgd);
-        expect(maxPositionSize(mk(plo, lgd, ls0, r, f, bhi))).toBeGreaterThanOrEqual(
-          maxPositionSize(mk(plo, lgd, ls0, r, f, blo)),
+        expect(maxPositionSize(mk(plo, lgd, l, r, f, bhi))).toBeGreaterThanOrEqual(
+          maxPositionSize(mk(plo, lgd, l, r, f, blo)),
         );
-        expect(maxPositionSize(mk(phi, lgd, ls0, r, f, blo))).toBeLessThanOrEqual(
-          maxPositionSize(mk(plo, lgd, ls0, r, f, blo)),
+        expect(maxPositionSize(mk(phi, lgd, l, r, f, blo))).toBeLessThanOrEqual(
+          maxPositionSize(mk(plo, lgd, l, r, f, blo)),
         );
       }),
     );

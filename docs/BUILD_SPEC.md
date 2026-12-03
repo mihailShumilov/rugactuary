@@ -664,6 +664,7 @@ P1 §9). Trained kinds (`lightgbm`, `logistic`):
   "splits": { "T_a": 0, "T_cut": 0, "T_end": 0 },
   "lgd": { "by_cohort": { "pumpswap|SOL": 0.94 }, "default": 0.93 },
   "lgd_p90": { "by_cohort": { "pumpswap|SOL": 1.0 }, "default": 1.0 },
+  "loss_head": 72,
   "survivor_loss": { "by_cohort": {}, "default": 0.12 },
   "trained_at": "...",
   "card": { "...": "data hash, fold counts per head, monotone constraints + rationale, hyper-parameters, seeds, library versions" }
@@ -674,7 +675,8 @@ P1 §9). Trained kinds (`lightgbm`, `logistic`):
   `tree_index`, `num_leaves`, `shrinkage`, `tree_structure` (splits: `split_feature`, `threshold`, `decision_type`
   `<=`, `default_left`, `missing_type`, `left_child`, `right_child`; leaves: `leaf_value`).
 - `lgd_p90` (trained kinds only) feeds Tail(S) (§7.8); `rugml losses` estimates `lgd`, `lgd_p90` and
-  `survivor_loss` on the train fold, with `delisted` deaths as total loss (ADR 004).
+  `survivor_loss` on the train fold, with `delisted` deaths as total loss (ADR 004). `loss_head` (required for
+  trained kinds, optional = 24 for rates) is the head whose rows gave the losses; EL uses that head's p (rule S1).
 - A head with no resolved train rows copies the next shorter head's baseline A table (`card.placeholder_heads`,
   ADR 004).
 - A head that cannot be trained yet (e.g. 7 d before 15 Dec) is `{ "kind": "baseline_a" }`: its p is baseline A
@@ -728,6 +730,8 @@ S_cap   = min( 2% of reserve_t0 , $25,000 )  // never suggest moving the pool
 - EL is an expectation over the two outcomes (ADR 005): entry slippage is always paid; the exit sells what is left of
   the position, at the collapse threshold (reserve_t0 × 0.15) if it dies and at reserve_t0 if it survives.
 - `S* = 0` when even `EL(S_min)` exceeds B, with `S_min = $1`; otherwise `S* ≥ S_min`, rounded down to cents.
+- Loss ordering is enforced (ADR 005): EL uses `LGD_eff = max(LGD, Ls⁺)`, Tail uses `LGD_p90_eff = max(LGD_p90, LGD_eff)`; the result carries `lossesAdjusted` when either was raised. So EL is non-decreasing in p and Tail ≥ EL for any cohort values.
+- The UI sizes only through `sizeFromPrediction(prediction, market)`, which always returns `EL(S*)` and `Tail(S*)` together. It returns null when the model has no `LGD_p90` (M0 rates models): the UI shows *"Sizing available with the first trained model"* and never borrows a p90 from another source.
 - UI shows **both** `EL(S*)` and `Tail(S*)`. Copy example: *"Expected loss $50 · If it dies you lose ≈ $68"*.
 - Unit tests: monotonicity in p, B and reserve; S* = 0 when p·LGD alone exceeds B/S_min; Tail ≥ EL when LGD_p90 ≥ LGD; property tests with fast-check.
 

@@ -28,9 +28,18 @@ Tail(S) = S·[ slip_in(S) + LGD_p90 + (1−LGD_p90)·slip_out_dead(S·(1−LGD_p
 - `S* = max S ∈ [0, S_cap]` with `EL(S) ≤ B`, by fixed-step bisection, rounded down to cents; `S* = 0` when
   `EL(S_min = $1) > B`.
 
-Properties (fast-check tests in `packages/core/src/sizing.test.ts`): EL non-decreasing in S, LGD and p (the last
-when LGD ≥ Ls⁺); S* non-decreasing in B and reserve, non-increasing in p, ≤ S_cap; Tail ≥ EL when
-LGD_p90 ≥ LGD ≥ Ls⁺.
+Properties (fast-check tests in `packages/core/src/sizing.test.ts`): EL non-decreasing in S, LGD and p; S*
+non-decreasing in B and reserve, non-increasing in p, ≤ S_cap; Tail ≥ EL (see the loss-ordering rule below).
+
+**Loss ordering is enforced, not assumed** (model-critic re-review). Cohort tables can come out with LGD < Ls⁺ or
+LGD_p90 < LGD in thin cells. Sizing uses `LGD_eff = max(LGD, Ls⁺)` in EL and `LGD_p90_eff = max(LGD_p90, LGD_eff)`
+in Tail, and returns `lossesAdjusted = true` when either was raised. With this, EL is non-decreasing in p and
+Tail ≥ EL for any LGD, LGD_p90 and Ls; both are unconditional property tests.
+
+**One UI entry point.** `sizeFromPrediction(prediction, market)` is the only sizing call the UI may use; its result
+always carries both `EL(S*)` and `Tail(S*)`. It returns null when `prediction.lgdP90` is null, which is the case for
+M0 (a rates model has no p90 table). The UI then shows "Sizing available with the first trained model". No p90 is
+borrowed from another model, cohort or default.
 
 ## Cohort curves (BUILD_SPEC §7.10)
 

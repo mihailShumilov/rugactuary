@@ -120,6 +120,7 @@ export type HeadModel =
   | z.infer<typeof LogisticHead>
   | z.infer<typeof BaselineBHead>;
 const heads = <T extends z.ZodType>(head: T) => z.strictObject({ "24": head, "72": head, "168": head });
+const LossHead = z.union([z.literal(24), z.literal(72), z.literal(168)]);
 const Splits = z.strictObject({ T_a: Int, T_cut: Int, T_end: Int });
 
 const Common = {
@@ -139,9 +140,17 @@ const Trained = {
   /** 90th percentile of loss given death by cohort (Tail(S), BUILD_SPEC §7.8); same dead rows as `lgd`. */
   lgd_p90: CohortTable,
   splits: Splits,
+  /** Head whose train-fold rows estimated lgd, lgd_p90 and survivor_loss (rule S1, ADR 004). */
+  loss_head: LossHead,
 };
 
-export const RatesModel = z.looseObject({ ...Common, kind: z.literal("rates"), rates: RatesTable });
+/** `loss_head` is optional for rates models: M0 / M0.1 predate it; absent means 24 h (their losses come from 24 h pilot rows). */
+export const RatesModel = z.looseObject({
+  ...Common,
+  kind: z.literal("rates"),
+  rates: RatesTable,
+  loss_head: LossHead.optional(),
+});
 export const LightgbmModel = z.looseObject({
   ...Trained,
   kind: z.literal("lightgbm"),
@@ -404,4 +413,9 @@ export function predictHead(model: Model, x: HeadPredictionInput): HeadPredictio
   const bHead = model.baseline_b?.heads[`${x.h}`];
   const b = bHead === undefined ? null : scoreHead(bHead, x.features);
   return out(p, pA, b === null ? null : finiteP(b.pCal), cell);
+}
+
+/** Head whose rows estimated the model's losses (rule S1); a rates model without `loss_head` means 24 h. */
+export function lossHeadOf(model: Model): HeadH {
+  return model.loss_head ?? 24;
 }
