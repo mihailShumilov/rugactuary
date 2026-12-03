@@ -1,0 +1,157 @@
+# Methodology (public page source)
+
+Source for the `/method` page. This page summarises `docs/protocol.md` (version P1). If the two ever differ, the
+protocol wins. The protocol file's SHA-256 is committed on Solana mainnet (`RA1|protocol|...`). Transaction:
+**TODO (link)**. Protocol sha256: **TODO**.
+
+Probabilities on this site are **Rug Actuary estimates**. Data provided by CoinGecko. On-chain data provided by
+GeckoTerminal.
+
+## 1. What is predicted
+
+For a pool in scope, at prediction time `t0`: the probability that the pool is in a **soft-dead** state at the end
+of a window of length H, where H is 24 h, 72 h or 7 days. The window starts at the block time `s` of the Solana
+transaction that commits the forecast. The label is the state at the window end, not "ever dead during the window":
+a pool that collapses and then recovers before the end is labelled alive. Each horizon is a separate head,
+evaluated separately. The **72 h head is the primary evaluation head**; the 7-day head is the headline number, but
+before 15 Dec 2026 it has no out-of-sample validation (section 8).
+
+Soft death is a price collapse, a liquidity collapse or inactivity. It is not a claim about intent, fraud or scams.
+
+## 2. Scope
+
+A prediction exists only if all of these hold at `t0`; otherwise the site shows the reason instead of a number.
+
+1. Solana; DEX is PumpSwap (`pumpswap`) or Meteora DAMM v2 (`meteora-damm-v2`).
+2. Quote token is wSOL, USDC or a tokenized stock.
+3. Pool age between 1 h and 7 days.
+4. At least 20 trades (anomalous included) in the 6 h before `t0`.
+5. Observed reserve at `t0` of at least $25,000 (never reconstructed; ADR 001).
+6. Base mint is not on the majors denylist.
+7. A non-anomalous trade price exists at or before `t0`.
+
+Decision points are at pool creation + 1, 6, 24 and 72 h. A point more than 30 minutes late is skipped, and a
+forecast that cannot be committed within an hour of `t0` is skipped and counted (never committed late).
+
+## 3. Why forward data only
+
+ADR 001 found that CoinGecko's pool index keeps almost no drained pools after about 7 days (pools per creation
+hour fall from roughly 100-185 to roughly 25 between 168 h and 180 h, and the missing class is reserve < $1). A
+historical window is therefore survivor-only. Reserve reconstruction from trade flow missed its target (median
+absolute error 83%). So the dataset is built forward: every discovered pool is recorded at creation and its outcome
+is resolved from its own end-of-window state.
+
+## 4. Label L1
+
+Window `[s, e]`, `e = floor_to_hour(s + H)`. Reference values come from the committed record: `price_ref` (USD
+price of the last non-anomalous trade at or before `t0`) and `reserve_ref` (reserve in the `t0` snapshot). End
+values come from hourly OHLCV (last close carried forward after the last trade, volume 0) and from the first pool
+observation in `[e, e + 2 h]`.
+
+A pool is **dead** if any of:
+
+1. Price collapse: end price <= 10% of `price_ref`.
+2. Liquidity collapse: end reserve <= max($2,000; 15% of `reserve_ref`).
+3. Inactivity: summed USD volume of the last I(H) hours before `e` is below $100, with I = 12 h (24 h head),
+   24 h (72 h head), 48 h (7-day head).
+
+Decision order, exactly one outcome per row: (1) price or inactivity from a valid OHLCV series, whatever the
+reserve; (2) **delisted** (pool absent from two successful observations, at `e` and at `e + 24 h`) counts as dead;
+(3) no valid OHLCV after 3 attempts is `unresolvable: ohlcv`; (4) no usable reserve observation is `unresolvable:
+reserve`; (5) otherwise reserve decides. Unresolvable rows are excluded from point metrics and reported as bounds
+(Brier with them set to 1 and to 0). A sensitivity analysis counting `delisted` as alive is always shown next to the
+primary one.
+
+## 5. Features F1 (summary)
+
+All features are computed in one file (`packages/core/src/features.ts`) from data with timestamp <= `t0` only:
+trades, closed candles, creation-time metadata, liquidity events before `t0`, and decision-point snapshots <= `t0`.
+Current-state fields (holder counts, top-10 share) never feed a feature. Feature vectors are canonicalised (RFC
+8785), rounded to 6 decimals, hashed, and the hash is committed in each record; features are never recomputed for a
+past `t0`.
+
+Groups: context (age, decision point, DEX, quote, two literal launchpad API fields, time of day); liquidity
+(reserve, reserve growth since the 1 h snapshot, LP removal fraction, LP event count); flow (volume windows, trade
+counts, buy/sell ratio, net flow, anomalous share); participants (unique traders, top-5 buyer share, new-buyer
+rate); developer (sold fraction, sell size, sell count, hours to first sell, NaN when the developer address is
+unknown); price path (return since open, max drawdown, realized volatility, minutes since last trade). Missing
+values are explicit NaN. The full table with definitions is protocol section 4.
+
+## 6. Models and baselines
+
+| Id | Model | Role |
+|---|---|---|
+| A | Base rate per head x DEX x decision point, with fallbacks to head x DEX and then head (cells under 30 rows fall back) | frozen, its probability `p_a` is in every committed record |
+| B | Logistic regression, standardized, L2, isotonic-calibrated | frozen, `p_b` in every record (not yet frozen for M0, so null) |
+| C | GT Score at `t0` mapped to a probability by isotonic regression | fitted once per head on the first 7 days of records, scored only on later records |
+| Main | LightGBM binary, at most 400 trees and 31 leaves, monotone constraints declared in the model card before fitting, then isotonic calibration | the model under test |
+
+**M0 (cold start) is baseline A**, frozen and hashed before the protocol commit. Its 24 h table comes from a pilot
+cohort with declared deviations from L1 (protocol section 5). Its 72 h and 7-day heads are copies of the 24 h table
+and are placeholders, not estimates; a descriptive megafilter-based 72 h run is stored in the model card and is not
+used (about 98% of its rows died, mostly by inactivity, in a population far below the $25,000 scope). M0.1 is
+pre-specified for 6 Dec 16:00 UTC at the latest: the 72 h table is built from resolved pilot 72 h labels. Every model
+hash ever committed is listed in the report, including replaced ones.
+
+## 7. Calibration, splits and metrics
+
+**Splits.** Resolved forward records only, with the committed feature vectors. Folds are assigned per pool by
+creation time with cut times T_a < T_cut <= T_end written into `model.json` (so covered by the model hash) before any
+validation row is scored: train (pools before T_a, windows closed by T_a), calibration (pools in [T_a, T_cut)),
+validation (pools at or after T_cut). No pool is in two folds. Hyper-parameters and features are fixed on the train
+fold only. Isotonic calibration is fitted on the calibration fold only. The model hash is committed in a
+`RA1|model` memo before its validation fold is scored. A head with fewer than 100 validation pools is reported as
+"not yet evaluable"; the split is never changed to make it feasible.
+
+**Metrics** on the committed, clipped probability: Brier score (primary), log loss, ROC-AUC, ECE with 10 equal-mass
+bins, and the reliability diagram over the same bins. Confidence intervals: percentile bootstrap, 1,000 resamples,
+resampling pools (all rows of a pool together), seed 20261203, paired between model and baseline. A day-resampled
+bootstrap is reported as a sensitivity check.
+
+**Minimum sample.** A cell (head, model hash) is published as a result only with at least 200 resolved rows from at
+least 100 pools, at least 20 deaths and at least 20 survivals. Otherwise: "insufficient sample" with n and the event
+count, and no comparison claim.
+
+## 8. Two results, never pooled
+
+1. **Out-of-sample validation** on resolved forward rows, per head and per model hash; "not yet evaluable" when the
+   split is infeasible (expected for the 7-day head before 15 Dec).
+2. **Forward committed track record**: every forecast committed on mainnet, per head and per model hash, and pooled
+   over hashes. For each cell: points due, committed and skipped with reasons (points skipped before the scope check
+   are "scope unknown"), counts of `unresolvable` and `delisted`, and Brier with unresolvable rows set to 1 and to
+   0. A cell with more than 5% unresolvable is labelled "incomplete".
+
+Resolve batches carry outcomes of a single head and commit that batch's Brier score on-chain.
+
+## 9. Confirmatory test (pre-registered)
+
+There is exactly one confirmatory test. It runs once, at **2026-12-15 00:00 UTC**.
+
+- **Rows:** head 72 h, forward committed records under any non-M0 model hash, resolved at the analysis time, pooled
+  across those hashes.
+- **Statistic:** delta-Brier = Brier(model) - Brier(baseline A, the committed `p_a`) on the same rows.
+- **Decision rule:** the model "beats baseline A" if and only if the upper bound of the paired 95% bootstrap
+  interval of delta-Brier is below 0.
+- **Not evaluable:** if the pooled rows fail the minimum sample (section 7), the result is "not evaluable" and no
+  claim is made either way.
+- Numbers shown before the analysis time are interim and descriptive and never support a "beats baseline A" claim.
+  Everything else (other heads, baselines B and C, AUC, ECE, out-of-sample validation) is descriptive and reported
+  without significance language.
+
+## 10. What we report if we do not beat baseline A
+
+- The result is stated plainly in the UI and the README, with the interval and the sample size.
+- The best-calibrated model is shipped, meaning the lowest Brier on the 72 h out-of-sample validation fold, ties
+  going to the simpler model (A before B before Main). That may be baseline A itself.
+- Results are never hidden or re-run on another window. Any change to scope, label, features or protocol is a new
+  version with a new on-chain commit; earlier forecasts stay attributed to their version. Bug fixes create F2 or L2
+  for new records, and corrected outcomes go into a new resolve batch that references the old one, with both reported.
+- The remaining value claims stand on their own: forecasts committed before outcomes, a public verifier, and
+  sizing that shows expected loss next to loss-if-dead.
+
+## 11. Known limitations
+
+See the README. In short: M0 heads for 72 h and 7 days are placeholders; the 7-day head has no out-of-sample
+validation before 15 Dec; samples are small and thresholds above apply; the pilot cohort deviates from L1 in
+declared ways; scope is two DEXes with reserve >= $25,000; soft death is not a scam label. Current sample sizes:
+**TODO (from report.json)**.
