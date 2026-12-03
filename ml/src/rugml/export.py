@@ -35,6 +35,9 @@ def _check_loss(name: str, t: Any) -> None:
 def build_model(
     fitted: dict[str, Any], losses: dict[str, Any], model_id: str, trained_at: str, kind: str = "lightgbm"
 ) -> dict[str, Any]:
+    loss_head = losses.get("card", {}).get("head")
+    if loss_head not in (24, 72, 168):
+        raise ExportError("losses card lacks `head` (use `rugml losses`)")
     _check_loss("lgd", losses.get("lgd"))
     _check_loss("lgd_p90", losses.get("lgd_p90"))
     _check_loss("survivor_loss", losses.get("survivor_loss"))
@@ -60,6 +63,7 @@ def build_model(
         "baseline_a": fitted["baseline_a"],
         **extra,
         "splits": fitted["splits"],
+        "loss_head": loss_head,
         "lgd": losses["lgd"],
         "lgd_p90": losses["lgd_p90"],
         "survivor_loss": losses["survivor_loss"],

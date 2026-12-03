@@ -126,7 +126,9 @@ def evaluate(model: dict[str, Any], df: pl.DataFrame) -> dict[str, Any]:
     }
 
 
-def _ledger_add(ledger: Path, model_hash: str, report_sha: str, memo_sig: str) -> None:
+def _ledger_add(
+    ledger: Path, model_hash: str, report_sha: str, memo_sig: str, memo_block_time: int | None = None
+) -> None:
     data = json.loads(ledger.read_text()) if ledger.exists() else {}
     if model_hash in data:
         raise AlreadyScored(f"validation fold already scored for {model_hash} at {data[model_hash]['scored_at']}")
@@ -134,6 +136,7 @@ def _ledger_add(ledger: Path, model_hash: str, report_sha: str, memo_sig: str) -
         "scored_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "report_sha256": report_sha,
         "model_memo_sig": memo_sig,
+        **({} if memo_block_time is None else {"model_memo_block_time": memo_block_time}),
     }
     ledger.parent.mkdir(parents=True, exist_ok=True)
     ledger.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
@@ -147,18 +150,29 @@ def add_args(p: argparse.ArgumentParser) -> None:
     p.add_argument(
         "--model-memo-sig", required=True, help="signature of the RA1|model memo tx that committed this model hash"
     )
+    p.add_argument(
+        "--model-memo-block-time", type=int, help="block_time (unix s) of that memo tx; must precede scoring (ADR 004)"
+    )
 
 
 def run(args: argparse.Namespace) -> int:
     if not MEMO_SIG.match(args.model_memo_sig):
         raise ValueError("--model-memo-sig must be a base58 Solana transaction signature")
+    if args.model_memo_block_time is not None and args.model_memo_block_time >= datetime.now(UTC).timestamp():
+        raise ValueError("--model-memo-block-time must precede scoring")
     model = load_model(args.model)
     ledger: Path = args.ledger
     if ledger.exists() and model["model_hash"] in json.loads(ledger.read_text()):
         raise AlreadyScored(f"validation fold already scored for {model['model_hash']} (ledger {ledger})")
     report = evaluate(model, load_rows(args.data))
     text = json.dumps(report, allow_nan=False, indent=1) + "\n"
-    _ledger_add(ledger, model["model_hash"], hashlib.sha256(text.encode()).hexdigest(), args.model_memo_sig)
+    _ledger_add(
+        ledger,
+        model["model_hash"],
+        hashlib.sha256(text.encode()).hexdigest(),
+        args.model_memo_sig,
+        args.model_memo_block_time,
+    )
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(text)
     print(json.dumps({"out": str(args.out), "heads": {h: r["status"] for h, r in report["heads"].items()}}))
