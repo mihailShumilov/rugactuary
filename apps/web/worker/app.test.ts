@@ -85,7 +85,7 @@ describe("GET /api/batches", () => {
     expect(page.batches.length).toBe(t.batches.filter((b) => b.kind === "resolve").length);
     for (const b of page.batches) {
       expect(b.kind).toBe("resolve");
-      expect(b.tx_sig).not.toBeNull();
+      expect(b.tx_sig).toMatch(/^FixtureSyntheticNotATransaction/); // obviously fake, never a real signature
       expect(b.explorer_url).toBeNull();
       expect(b.public_url).toMatch(/\/public\/batches\/.+\.jsonl$/);
     }
@@ -296,6 +296,8 @@ describe("GET /api/status", () => {
     const s = StatusResponse.parse(await res.json());
     expect(s.gate).toEqual({ available: false, reason: "fixtures mode" });
     expect(s.latest.commit?.kind).toBe("commit");
+    expect(s.totals.commit_batches).toBe(t.batches.filter((b) => b.kind === "commit").length);
+    expect(s.totals.committed_records).toBeGreaterThan(0);
   });
 });
 

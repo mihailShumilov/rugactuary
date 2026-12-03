@@ -45,6 +45,11 @@ export default function SurvivalCurve({ cohort }: { cohort: OkReport["cohort"] }
     );
   }
   const steps = c.steps;
+  // The curve says nothing beyond the longest follow-up of the cohort: stop the line there and drop later tombstones.
+  const tEnd = Math.min(T_MAX, c.follow_up_h);
+  const end = aliveAt(steps, tEnd);
+  const endLabel = tEnd >= T_MAX ? "day 7" : `hour ${Math.round(tEnd)}`;
+  const stones = STONES.filter((s) => s.t <= tEnd);
   const stepPath = (k: "survival" | "lower" | "upper") => {
     let d = `M${x(0)},${y(1)}`;
     let prev = 1;
@@ -52,7 +57,7 @@ export default function SurvivalCurve({ cohort }: { cohort: OkReport["cohort"] }
       d += ` L${x(s.t_h)},${y(prev)} L${x(s.t_h)},${y(s[k])}`;
       prev = s[k];
     }
-    return `${d} L${x(T_MAX)},${y(prev)}`;
+    return `${d} L${x(tEnd)},${y(prev)}`;
   };
   const band = (() => {
     let up = `M${x(0)},${y(1)}`;
@@ -65,11 +70,10 @@ export default function SurvivalCurve({ cohort }: { cohort: OkReport["cohort"] }
       pu = s.upper;
       pl = s.lower;
     }
-    up += ` L${x(T_MAX)},${y(pu)}`;
-    lows.push(`L${x(T_MAX)},${y(pl)}`);
+    up += ` L${x(tEnd)},${y(pu)}`;
+    lows.push(`L${x(tEnd)},${y(pl)}`);
     return `${up} ${lows.reverse().join(" ")} Z`;
   })();
-  const end = aliveAt(steps, T_MAX);
   const stoneW = 52;
   const stoneH = 50;
   const stone = (cx: number, cy: number) => {
@@ -82,7 +86,8 @@ export default function SurvivalCurve({ cohort }: { cohort: OkReport["cohort"] }
     <Card shadow="pink" aria-labelledby="surv-title">
       <CardTitle id="surv-title">lookalike graveyard</CardTitle>
       <Takeaway>
-        Of {c.n} resolved lookalikes ({label}), {c.events} were dead; {formatPctInt(end)} were still alive at day 7.
+        Of {c.n} resolved lookalikes ({label}), {c.events} were dead; {formatPctInt(end)} were still alive at {endLabel}
+        .
       </Takeaway>
       <figure className="mt-4">
         <div ref={boxRef}>
@@ -97,7 +102,8 @@ export default function SurvivalCurve({ cohort }: { cohort: OkReport["cohort"] }
             <title>Share of lookalike tokens still alive over time</title>
             <desc id="surv-desc">
               Share of lookalike tokens still alive by hours since the forecast, as a step curve with a 95 percent band,
-              with a tombstone at 24 hours, 72 hours and 7 days. Steps are listed in the table below.
+              with a tombstone at each forecast length the cohort was followed to (24 hours, 72 hours, 7 days). Steps
+              are listed in the table below.
             </desc>
             {[0, 0.5, 1].map((t) => (
               <g key={t}>
@@ -124,7 +130,7 @@ export default function SurvivalCurve({ cohort }: { cohort: OkReport["cohort"] }
             </text>
             <path d={band} className="fill-holo-1/50" />
             <path d={stepPath("survival")} fill="none" strokeWidth={3} strokeLinejoin="round" className="stroke-text" />
-            {STONES.map((s) => {
+            {stones.map((s) => {
               const a = aliveAt(steps, s.t);
               const cx = Math.min(Math.max(x(s.t), M.l + stoneW / 2), W - 4 - stoneW / 2);
               const cy = Math.max(y(a), M.t + stoneH);

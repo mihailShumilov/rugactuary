@@ -43,3 +43,12 @@ grep -rniE "detects? (scams?|rugs?)|proven accurate|first (to|ml|on-chain|surviv
 pnpm verify all --since 2026-12-03 --committer <address>   # verifier over all batches
 curl -s <live-url>/status                                  # live status and credits
 ```
+
+## Known console noise: Cloudflare Web Analytics beacon
+
+The live console can show a CSP violation for `static.cloudflareinsights.com/beacon.min.js`. Nothing in this repo
+adds that script (no beacon tag in `apps/web/index.html`, none in the Worker, `observability` in `wrangler.jsonc`
+only turns on Workers logs). It is injected by the Cloudflare zone setting "Web Analytics" (automatic setup), and our
+strict CSP (`script-src 'self'`) correctly blocks it. Fix at submission by switching that setting off in the
+dashboard (Analytics and Logs, Web Analytics, the site, Disable) or by using manual setup. Do not add the host to
+`script-src`/`connect-src`.

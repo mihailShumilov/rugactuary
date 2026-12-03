@@ -61,11 +61,11 @@ describe("cohortCurveView", () => {
   const obs = (n: number, deaths: number) =>
     Array.from({ length: n }, (_, i) => ({ duration: i < deaths ? 86_400 : 604_800, event: i < deaths }));
   it("withholds the curve below 30 rows", () => {
-    const v = cohortCurveView("k", kaplanMeier(obs(29, 5)));
+    const v = cohortCurveView("k", kaplanMeier(obs(29, 5)), 168);
     expect(v).toMatchObject({ n: 29, events: 5, shown: false, steps: [] });
   });
   it("shows steps in hours at 30 rows", () => {
-    const v = cohortCurveView("k", kaplanMeier(obs(30, 10)));
+    const v = cohortCurveView("k", kaplanMeier(obs(30, 10)), 168);
     expect(v.shown).toBe(true);
     expect(v.steps[0]).toMatchObject({ t_h: 24, deaths: 10 });
   });

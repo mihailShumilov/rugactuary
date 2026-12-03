@@ -36,6 +36,11 @@ function RootLayout() {
       <footer className="border-t-2 border-border bg-surface">
         <div className="mx-auto max-w-content px-4 py-6 md:px-6">
           <Attribution />
+          <p className="mt-2 text-xs">
+            <Link to="/status" className="text-muted underline underline-offset-2 hover:text-text">
+              status
+            </Link>
+          </p>
         </div>
       </footer>
     </div>

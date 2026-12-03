@@ -6,9 +6,8 @@ import { DataXray } from "@/components/token/data-xray";
 import { DriverList } from "@/components/token/driver-list";
 import { RiskHero } from "@/components/token/risk-hero";
 import { SizingCalculator } from "@/components/token/sizing-calculator";
-import { AddressChip, Banner, Card, formatTime, Sticker } from "@/components/token/ui";
+import { AddressChip, Card, ModeBanner, Sticker } from "@/components/token/ui";
 import { Button } from "@/components/ui/button";
-import { fetchHealth } from "@/lib/api";
 import { ApiError, type OkReport, tokenQuery } from "@/lib/token-api";
 
 const SlippageCurve = lazy(() => import("@/components/token/slippage-curve"));
@@ -47,17 +46,6 @@ function Notice({ title, children, tone }: { title: string; children: React.Reac
   );
 }
 
-/** Mode comes from /api/health, not from the report, so the banner (and its reserved height) is known early. */
-function ModeBanner({ generatedAt }: { generatedAt: number | undefined }) {
-  const health = useQuery({ queryKey: ["health"], queryFn: fetchHealth });
-  if (health.isPending) return <div aria-hidden className="h-10" />;
-  const mode = health.data?.mode;
-  if (mode === "fixtures") return <Banner>synthetic demo data · every number here is invented</Banner>;
-  if (mode === "replay")
-    return <Banner>replay mode · stored data{generatedAt ? ` as of ${formatTime(generatedAt)}` : ""}</Banner>;
-  return null;
-}
-
 function TokenPage() {
   const { mint } = Route.useParams();
   const q = useQuery(tokenQuery(mint));
@@ -69,7 +57,7 @@ function TokenPage() {
       <div className="mx-auto max-w-content px-4 py-8 md:px-6 md:py-12">
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-xl font-extrabold tracking-tight md:text-2xl">is this one gonna rug?</h1>
+            <h1 className="text-xl font-extrabold tracking-tight md:text-2xl">odds this one dies</h1>
             <div className="mt-2">
               <AddressChip address={mint} kind="token" />
             </div>

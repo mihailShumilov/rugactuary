@@ -309,12 +309,15 @@ function history(
     const died = rand() < deathRate;
     const s = NOW - (8 + Math.floor(rand() * 10)) * 24 * HOUR;
     const pool = addr(`hist:${label}:${i}`);
-    const e = Math.floor((s + 72 * HOUR) / HOUR) * HOUR;
-    const deathAt = died ? Math.min(e, Math.floor((s + (24 + Math.floor(rand() * 48)) * HOUR) / HOUR) * HOUR) : null;
+    // Half the rows are followed for the 72 h window, half for 7 days. L1 dates a death at the end of the window, so
+    // the cohort curve steps at 72 h and 168 h and its follow-up is exactly 7 days (no claim beyond that).
+    const h = rand() < 0.5 ? 72 : 168;
+    const e = Math.floor((s + h * HOUR) / HOUR) * HOUR;
+    const deathAt = died ? e : null;
     resolved.push({
       pool,
       offset_h: 24,
-      h: 72,
+      h,
       dex,
       quote,
       reserve_t0: reserve,
