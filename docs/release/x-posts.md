@@ -1,0 +1,55 @@
+# Build-in-public X post drafts
+
+For the human to publish. Tag @coingecko_api and @superteam. Wording rules: plain facts, no claims of accuracy,
+no "detects scams", no "first" claims. Every number below comes from ADR 001 or ADR 002; re-check before posting.
+Fill TODO links before publishing.
+
+## M1 - data probe (2 Dec 2026)
+
+Draft A (single post):
+
+> Day 1 of building Rug Actuary for #LongTail with @coingecko_api and @superteam: before writing a model I probed
+> the data. Result: CoinGecko's Solana pool index keeps almost no drained pools after ~7 days (pools per creation
+> hour drop from ~100-185 to ~25 at 168-180 h; the missing ones are reserve < $1). So a historical window is
+> survivor-only. We switch to collecting forward from pool creation. Data provided by CoinGecko.
+
+Draft B (thread, 3 posts):
+
+1. > Probing @coingecko_api's on-chain data for a Solana token risk tool (#LongTail, @superteam). Question: can we
+   > backfill a training set that includes dead pools?
+2. > Answer on the PumpSwap pools we checked: no. Past ~7 days of age the drained pools are gone from the list
+   > (reserve < $1 class: 69 -> 3 per creation hour at 168 -> 180 h). Reserve reconstruction from trades also missed
+   > our target (median error 83%).
+3. > So the plan changes: collect forward from creation, snapshot at fixed points, resolve outcomes from each
+   > pool's own end state. Slower, but the dataset keeps the pools that died. Notes: TODO (link to ADR 001).
+
+## M2 - forward pipeline and protocol commit (3 Dec 2026)
+
+Draft A (single post):
+
+> Rug Actuary forward pipeline is collecting: new PumpSwap and Meteora DAMM v2 pools are discovered, snapshotted at
+> 1/6/24/72 h and scored with features computed only from data up to the prediction time. The evaluation protocol
+> is committed on Solana mainnet by its SHA-256 before any scored forecast: TODO (tx link). The rules for what
+> counts as a win or a loss are fixed in advance. @coingecko_api @superteam #LongTail
+
+Draft B (thread, 3 posts):
+
+1. > Rug Actuary now runs a forward collector on @coingecko_api data: every new in-scope Solana pool is recorded at
+   > creation and snapshotted at fixed decision points. @superteam #LongTail
+2. > Before scoring anything we committed the evaluation protocol to Solana as a Memo (sha256 of the document, label
+   > definition, features, the single confirmatory test and its decision rule): TODO (tx link). Changing it means a
+   > new version and a new commit.
+3. > Honest status: the first predictor is a frozen base-rate table, its 72 h and 7-day heads are placeholders, and
+   > the 7-day head can't be validated out of sample before 15 Dec. If the model doesn't beat the base rate, we'll
+   > say so. Protocol: TODO (repo link).
+
+## Later milestones (placeholders, fill from real results)
+
+- First batch committed and verified: "Batch TODO is on mainnet (tx TODO). Anyone can recompute its root with
+  `pnpm verify batch TODO`." Attach verifier output (TODO).
+- First resolved batch: "First TODO-hour outcomes are in: Brier TODO vs base rate TODO on n = TODO resolved rows.
+  Small sample, interval TODO." Only post numbers from `report.json`; if below the minimum sample, say
+  "insufficient sample".
+- Confirmatory test (15 Dec 00:00 UTC): post the verdict verbatim ("beats baseline A", "does not beat baseline A"
+  or "not evaluable"), with delta-Brier interval and n.
+- Submission: repo link, video link, one-line pitch, attribution (Data provided by CoinGecko).
