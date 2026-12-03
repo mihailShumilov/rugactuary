@@ -11,13 +11,31 @@ import {
 import { checkSolPrice } from "./sol-price-check";
 import { fakeD1 } from "./test-helpers";
 
-describe("per-client daily key and read-only check (n2)", () => {
-  it("hashes day|ip (no raw IP), changes daily, and prunes old rows on a counted build", async () => {
+const SECRET = "test-ip-hash-secret-0123456789abcdef";
+
+describe("per-client daily key and read-only check (n2, p2)", () => {
+  it("is an HMAC of day|ip under the secret: no raw IP, changes daily, changes with the secret", async () => {
     const day = 1_796_284_800;
-    const k1 = await clientDailyKey("203.0.113.7", day);
+    const k1 = await clientDailyKey(SECRET, "203.0.113.7", day);
     expect(k1).toMatch(/^build_ip:[0-9a-f]{16}$/);
     expect(k1).not.toContain("203");
-    expect(await clientDailyKey("203.0.113.7", day + 86_400)).not.toBe(k1);
+    expect(await clientDailyKey(SECRET, "203.0.113.7", day + 86_400)).not.toBe(k1);
+    expect(await clientDailyKey(`${SECRET}x`, "203.0.113.7", day)).not.toBe(k1);
+    // Not the old unkeyed SHA-256 of day|ip (which anyone could recompute over the IPv4 space).
+    const plain = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("2026-12-03|203.0.113.7"));
+    const plainHex = [...new Uint8Array(plain)].map((b) => b.toString(16).padStart(2, "0")).join("");
+    expect(k1).not.toBe(`build_ip:${plainHex.slice(0, 16)}`);
+  });
+
+  it("returns null (per-client sub-cap off) when the secret is missing or too short", async () => {
+    expect(await clientDailyKey(undefined, "203.0.113.7", 1_796_284_800)).toBeNull();
+    expect(await clientDailyKey("", "203.0.113.7", 1_796_284_800)).toBeNull();
+    expect(await clientDailyKey("short", "203.0.113.7", 1_796_284_800)).toBeNull();
+  });
+
+  it("checks without counting and prunes old rows on a counted build", async () => {
+    const day = 1_796_284_800;
+    const k1 = (await clientDailyKey(SECRET, "203.0.113.7", day)) ?? "";
     const db = fakeD1();
     const env = { MODE: "live", DB: db };
     db.counts.set("2026-11-01|build_ip:old", 3);

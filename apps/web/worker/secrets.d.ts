@@ -5,4 +5,5 @@ interface Env {
   ADMIN_TOKEN?: string;
   PUBLIC_BASE_URL?: string;
   MODEL_HASH?: string;
+  IP_HASH_SECRET?: string;
 }

@@ -120,10 +120,21 @@ per mint/amount/taker), `RPC_LIMITER` 60/min. They fail closed: a limiter error,
 fixtures, refuses the request (review m3). On top, a global per-UTC-day counter in D1 (`web_daily_usage`, one UPSERT
 per request; D1 is the only store the web Worker already binds, so no Durable Object or KV was added) stops RPC
 relays at 20,000/day and builds at 2,000/day (503 until the next UTC day). D1 missing or failing also refuses.
-Builds are checked before any upstream call but counted only after a build has passed simulation (review n2), so
-failing requests do not burn the day's budget (the per-minute limiter still bounds them). A per-client sub-cap of
-50 successful builds per UTC day (429 `daily_cap_client`) uses the key `build_ip:<first 16 hex of
-SHA-256("day|ip")>`; no raw IP is stored, the hash changes daily, and rows older than 7 days are deleted.
+Successful builds are checked before any upstream call but counted only after a build has passed simulation
+(review n2), so failing requests do not burn the day's success budget. Every attempt that gets past the quote,
+fixtures and success-cap checks is counted as `build_attempt` *before* the Jupiter call (follow-up p1), capped at
+10,000/day (503 `daily_cap`), so a flood of builds that fail simulation is still bounded globally, on top of the
+per-minute limiter.
+
+A per-client sub-cap of 50 successful builds per UTC day (429 `daily_cap_client`) uses the key
+`build_ip:<first 16 hex of HMAC-SHA256(IP_HASH_SECRET, "day|ip")>` (follow-up p2). The key makes the stored value
+irreversible: an unkeyed hash of an IPv4 address can be brute-forced over the 2^32 address space. No raw IP is
+stored or logged, the value changes daily, and rows older than 7 days are deleted. `IP_HASH_SECRET` is a Worker
+secret of at least 32 characters, set by a human: `openssl rand -hex 32 | npx wrangler secret put IP_HASH_SECRET
+--name rug-actuary-web`. If it is missing or too short, the per-client sub-cap is switched off (a structured
+`buy.ip_subcap_disabled` warning is logged, without the IP) and only the global caps (`build_attempt`, `build`,
+the per-minute limiter) apply. Builds are never refused for lack of the secret, and an unkeyed hash is never
+stored as a fallback. Rotating the secret resets every client's count for the day, which is acceptable.
 
 To stop everything at once, lower `DAILY_CAPS` in `worker/guards.ts` or set today's row high with
 `wrangler d1 execute`.

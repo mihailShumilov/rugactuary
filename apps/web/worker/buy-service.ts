@@ -45,6 +45,8 @@ export type BuyBindings = {
   PUBLIC_BASE_URL?: string;
   HELIUS_RPC_URL?: string;
   JUPITER_API_KEY?: string;
+  /** HMAC key for the per-client daily sub-cap (`wrangler secret put IP_HASH_SECRET`). Absent = sub-cap off. */
+  IP_HASH_SECRET?: string;
   DB?: D1Database;
   PUBLIC?: R2Bucket;
   ASSETS?: Fetcher;
@@ -187,12 +189,17 @@ export async function prepareCappedBuy(
       "fixtures_no_transaction",
       "fixtures: no transaction. this is synthetic offline data; a capped buy is built only in live mode.",
     );
-  // Daily caps (review n2): checked here, counted only once a build has passed simulation.
-  const ipKey = await clientDailyKey(req.clientIp ?? "unknown", deps.now());
+  // Daily caps (review n2): successful builds are checked here and counted only after simulation passes.
+  const ipKey = await clientDailyKey(env.IP_HASH_SECRET, req.clientIp ?? "unknown", deps.now());
+  if (ipKey === null)
+    console.warn(JSON.stringify({ level: "warn", event: "buy.ip_subcap_disabled", reason: "IP_HASH_SECRET not set" }));
   if (!(await dailyBudgetLeft(env, "build", deps.now())))
     throw new BuyFailure(503, "daily_cap", "capped buys are paused for today. try again tomorrow.");
-  if (!(await dailyBudgetLeft(env, ipKey, deps.now())))
+  if (ipKey !== null && !(await dailyBudgetLeft(env, ipKey, deps.now())))
     throw new BuyFailure(429, "daily_cap_client", "you reached today's limit of capped quotes. try again tomorrow.");
+  // Follow-up p1: every attempt that reaches Jupiter is counted before the call, so failing builds are bounded too.
+  if (!(await consumeDailyBudget(env, "build_attempt", deps.now())))
+    throw new BuyFailure(503, "daily_cap", "capped buys are paused for today. try again tomorrow.");
 
   const jupiter = deps.jupiter(env);
   const rpc = deps.rpc(env);
@@ -236,7 +243,10 @@ export async function prepareCappedBuy(
       slippageBps: BUY_SLIPPAGE_BPS,
       memo,
     });
-    await Promise.all([consumeDailyBudget(env, "build", deps.now()), consumeDailyBudget(env, ipKey, deps.now())]);
+    await Promise.all([
+      consumeDailyBudget(env, "build", deps.now()),
+      ...(ipKey === null ? [] : [consumeDailyBudget(env, ipKey, deps.now())]),
+    ]);
 
     return {
       transaction: built.wire,

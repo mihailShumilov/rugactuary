@@ -44,6 +44,7 @@ const live = (over: Partial<BuyBindings> = {}): BuyBindings => ({
   DB: fakeD1(),
   BUY_LIMITER: allowAll(),
   RPC_LIMITER: allowAll(),
+  IP_HASH_SECRET: "test-ip-hash-secret-0123456789abcdef",
   ...over,
 });
 const LIVE = live();
@@ -449,6 +450,40 @@ describe("POST /api/buy/build", () => {
     // Another client is unaffected.
     const other = post({ mint: MINT, account: ACCOUNT, budget_usd: 25 }, { "cf-connecting-ip": "198.51.100.1" });
     expect((await mount(ok.deps).request("/api/buy/build", other, live({ DB: db }))).status).toBe(200);
+  });
+
+  it("p1: counts every attempt before the Jupiter call and stops at the global attempt cap", async () => {
+    const day = new Date(NOW * 1000).toISOString().slice(0, 10);
+    const body = post({ mint: MINT, account: ACCOUNT, budget_usd: 25 });
+    const db = fakeD1();
+    const failing = await liveDeps(trained(), { simErr: { InstructionError: [3, "InsufficientFundsForRent"] } });
+    expect((await mount(failing.deps).request("/api/buy/build", body, live({ DB: db }))).status).toBe(422);
+    expect(db.counts.get(`${day}|build_attempt`)).toBe(1);
+    expect(db.counts.get(`${day}|build`)).toBeUndefined();
+
+    db.counts.set(`${day}|build_attempt`, 10_000);
+    const { deps, build } = await liveDeps(trained());
+    const capped = await mount(deps).request("/api/buy/build", body, live({ DB: db }));
+    expect(capped.status).toBe(503);
+    expect(await capped.json()).toMatchObject({ error: { code: "daily_cap" } });
+    expect(build).not.toHaveBeenCalled();
+  });
+
+  it("p2: without IP_HASH_SECRET the per-client sub-cap is off, global caps still apply, no IP key is stored", async () => {
+    const day = new Date(NOW * 1000).toISOString().slice(0, 10);
+    const body = post({ mint: MINT, account: ACCOUNT, budget_usd: 25 }, { "cf-connecting-ip": "203.0.113.7" });
+    const db = fakeD1();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { IP_HASH_SECRET: _omit, ...noSecret } = live({ DB: db });
+    const ok = await liveDeps(trained());
+    expect((await mount(ok.deps).request("/api/buy/build", body, noSecret)).status).toBe(200);
+    expect([...db.counts.keys()].some((k) => k.includes("build_ip:"))).toBe(false);
+    expect(db.counts.get(`${day}|build`)).toBe(1);
+    expect(warn.mock.calls.flat().join(" ")).toContain("buy.ip_subcap_disabled");
+    expect(warn.mock.calls.flat().join(" ")).not.toContain("203.0.113.7");
+    db.counts.set(`${day}|build`, 2_000);
+    expect((await mount(ok.deps).request("/api/buy/build", body, noSecret)).status).toBe(503);
+    warn.mockRestore();
   });
 
   it("rejects unknown fields (strict) and fixtures returns no transaction", async () => {

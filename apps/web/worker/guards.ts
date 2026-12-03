@@ -56,22 +56,39 @@ export async function allowedByLimiter(env: GuardEnv, limiter: RateLimit | undef
   }
 }
 
-export type DailyKind = "rpc" | "build" | "build_ip";
+export type DailyKind = "rpc" | "build" | "build_attempt" | "build_ip";
 
 /**
- * Daily caps. `rpc` and `build` are global (all users); `build_ip` is per client per day (review n2), keyed by a
- * truncated SHA-256 of `day|ip` so no raw IP is stored. Generous for a demo, small next to the Helius plan.
+ * Daily caps. `rpc`, `build` (successful, simulated builds) and `build_attempt` (every request that reaches the
+ * Jupiter call, counted before it; follow-up p1) are global; `build_ip` is per client per day (review n2), keyed by
+ * an HMAC of `day|ip` (p2) so no raw IP is stored. Generous for a demo, small next to the Helius plan.
  */
-export const DAILY_CAPS: Record<DailyKind, number> = { rpc: 20_000, build: 2_000, build_ip: 50 };
+export const DAILY_CAPS: Record<DailyKind, number> = {
+  rpc: 20_000,
+  build: 2_000,
+  build_attempt: 10_000,
+  build_ip: 50,
+};
 /** Per-client rows are pruned after this many days. */
 export const DAILY_USAGE_RETENTION_DAYS = 7;
+/** Minimum length of `IP_HASH_SECRET`; shorter values are treated as absent. */
+export const IP_HASH_SECRET_MIN_LENGTH = 32;
 
 const dayOf = (nowS: number) => new Date(nowS * 1000).toISOString().slice(0, 10);
 
-/** `build_ip:<16 hex>` for a client IP on a UTC day. The hash changes daily; the IP itself is never stored. */
-export async function clientDailyKey(ip: string, nowS: number): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${dayOf(nowS)}|${ip}`));
-  const hex = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+/**
+ * `build_ip:<16 hex>` = HMAC-SHA256(IP_HASH_SECRET, `day|ip`), truncated (follow-up p2). Keyed so the stored value
+ * cannot be reversed by hashing the IPv4 space; changes daily; the IP itself is never stored. Returns null when the
+ * secret is absent or too short: the caller then skips the per-client sub-cap and relies on the global caps only.
+ */
+export async function clientDailyKey(secret: string | undefined, ip: string, nowS: number): Promise<string | null> {
+  if (!secret || secret.length < IP_HASH_SECRET_MIN_LENGTH) return null;
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, [
+    "sign",
+  ]);
+  const mac = await crypto.subtle.sign("HMAC", key, enc.encode(`${dayOf(nowS)}|${ip}`));
+  const hex = [...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, "0")).join("");
   return `build_ip:${hex.slice(0, 16)}`;
 }
 

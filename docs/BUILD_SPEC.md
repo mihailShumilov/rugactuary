@@ -262,6 +262,7 @@ rug-actuary/
 | `COINGECKO_API_KEY` | engine | yes | Header `x-cg-pro-api-key`. Base URL `https://pro-api.coingecko.com/api/v3` |
 | `HELIUS_RPC_URL` | engine, web | yes | `https://mainnet.helius-rpc.com/?api-key=…` |
 | `JUPITER_API_KEY` | web | yes | Header `x-api-key` |
+| `IP_HASH_SECRET` | web | yes | ≥ 32 random chars; HMAC key for the per-client daily build sub-cap (ADR 008). Absent = sub-cap off, global caps only |
 | `COMMITTER_SECRET_KEY` | engine | yes | base58 64-byte keypair of the hot committer wallet. Fund with ≤0.05 SOL |
 | `ADMIN_TOKEN` | engine, web | yes | bearer token for `/admin/*` |
 | `PUBLIC_BASE_URL` | both | no | e.g. `https://<domain>` (TBD) |
@@ -1500,6 +1501,7 @@ npx wrangler secret put ADMIN_TOKEN           --name rug-actuary-engine
 # secrets (web)
 npx wrangler secret put HELIUS_RPC_URL        --name rug-actuary-web
 npx wrangler secret put JUPITER_API_KEY       --name rug-actuary-web
+npx wrangler secret put IP_HASH_SECRET        --name rug-actuary-web   # e.g. `openssl rand -hex 32`
 npx wrangler secret put ADMIN_TOKEN           --name rug-actuary-web
 ```
 
