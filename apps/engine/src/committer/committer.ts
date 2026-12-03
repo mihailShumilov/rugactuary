@@ -21,6 +21,7 @@ import {
   type BatchRow,
   CommitterConfigError,
   type CommitterDeps,
+  ConcurrencyConflict,
   InvariantViolation,
   type PredictionRow,
 } from "./ports";
@@ -201,7 +202,10 @@ export function protocolBatchId(protocolSha256: string): string {
 export async function advanceBatch(deps: CommitterDeps, batch: BatchRow): Promise<CommitResult> {
   const { store, chain, log } = deps;
   let row = batch;
-  if (row.status === "confirmed") return confirmedResult(row);
+  if (row.status === "confirmed") {
+    await repairConfirmedFiles(deps, row);
+    return confirmedResult(row);
+  }
   if (row.status === "failed")
     return { state: "failed", batchId: row.batchId, error: row.error ?? "failed", skipped: 0 };
 
@@ -324,6 +328,12 @@ async function finalize(
     // Committed records are never removed (protocol P1 §2); the verifier reports them.
     deps.log("error", "committer.window_violated", { batchId: row.batchId, violations, blockTime });
   }
+  await writeManifest(deps, row, slot, blockTime);
+  deps.log("info", "committer.confirmed", { batchId: row.batchId, txSig: row.txSig, slot, blockTime });
+  return confirmedResult({ ...row, status: "confirmed", slot, blockTime });
+}
+
+async function writeManifest(deps: CommitterDeps, row: BatchRow, slot: number, blockTime: number): Promise<void> {
   const manifest = {
     batch_id: row.batchId,
     kind: row.kind,
@@ -337,8 +347,24 @@ async function finalize(
     public_url: row.publicUrl,
   };
   await deps.files.put(manifestKey(row.batchId), JSON.stringify(manifest), "application/json");
-  deps.log("info", "committer.confirmed", { batchId: row.batchId, txSig: row.txSig, slot, blockTime });
-  return confirmedResult({ ...row, status: "confirmed", slot, blockTime });
+}
+
+/**
+ * A run that died between markConfirmed and the file writes leaves a confirmed batch without its public JSONL or
+ * manifest. Re-create whatever is missing from the frozen members (the root is re-checked before any write).
+ */
+async function repairConfirmedFiles(deps: CommitterDeps, row: BatchRow): Promise<void> {
+  if (row.kind !== "commit" && row.kind !== "resolve") return;
+  if (!row.txSig || row.slot === null || row.blockTime === null) return;
+  if (!(await deps.files.exists(batchFileKey(row.batchId)))) {
+    if (row.kind === "commit") await writeBatchFile(deps, row, await deps.store.batchedPredictions(row.batchId));
+    else await writeResolveFile(deps, row);
+    deps.log("warn", "committer.repaired_batch_file", { batchId: row.batchId });
+  }
+  if (!(await deps.files.exists(manifestKey(row.batchId)))) {
+    await writeManifest(deps, row, row.slot, row.blockTime);
+    deps.log("warn", "committer.repaired_manifest", { batchId: row.batchId });
+  }
 }
 
 function confirmedResult(row: BatchRow): CommitResult {
@@ -392,6 +418,11 @@ export async function runCommitter(deps: CommitterDeps): Promise<CommitResult[]>
 }
 
 async function onBatchError(deps: CommitterDeps, batchId: string, e: unknown): Promise<CommitResult> {
+  if (e instanceof ConcurrencyConflict) {
+    // Another run owns this batch right now: not an error, and never counted towards failing it.
+    deps.log("info", "committer.lost_race", { batchId });
+    return { state: "pending", batchId, txSig: null, skipped: 0 };
+  }
   const name = e instanceof Error ? e.name : "Error";
   const message = e instanceof Error ? e.message : "unknown error";
   deps.log("error", "committer.batch_error", { batchId, error: name, message });
