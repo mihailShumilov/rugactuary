@@ -797,7 +797,7 @@ tokenApp.get("/api/cohorts", async (c) => {
  */
 export const HTML_HEADERS: Readonly<Record<string, string>> = {
   "content-security-policy":
-    "default-src 'self'; connect-src 'self'; img-src 'self' data:; font-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",
+    "default-src 'self'; connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com; img-src 'self' data: https://www.googletagmanager.com https://*.google-analytics.com; font-src 'self'; style-src 'self'; script-src 'self' https://www.googletagmanager.com; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",
   "x-content-type-options": "nosniff",
   "referrer-policy": "strict-origin-when-cross-origin",
 };

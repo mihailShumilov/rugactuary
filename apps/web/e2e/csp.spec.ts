@@ -15,6 +15,10 @@ test.describe("Content-Security-Policy (production build)", () => {
           (window as unknown as { __csp: string[] }).__csp.push(`${e.violatedDirective} ${e.blockedURI}`);
         });
       });
+      const thirdParty: string[] = [];
+      page.on("request", (r) => {
+        if (/googletagmanager|google-analytics/.test(r.url())) thirdParty.push(r.url());
+      });
       const res = await page.goto(path);
       const csp = res?.headers()["content-security-policy"] ?? "";
       for (const d of [
@@ -35,6 +39,8 @@ test.describe("Content-Security-Policy (production build)", () => {
       await page.waitForLoadState("networkidle");
       const seen = await page.evaluate(() => (window as unknown as { __csp?: string[] }).__csp ?? []);
       expect([...seen, ...violations]).toEqual([]);
+      // Analytics loads on the production hostnames only (public/gtm-init.js), never here.
+      expect(thirdParty).toEqual([]);
     });
   }
 });
