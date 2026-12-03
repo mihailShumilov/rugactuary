@@ -64,6 +64,13 @@
       "when": 1796292022254,
       "tag": "0008_buy_guards",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1796299513638,
+      "tag": "0009_latest_index",
+      "breakpoints": true
     }
   ]
 }

@@ -111,6 +111,8 @@ export const predictions = sqliteTable(
     index("predictions_batch_idx").on(t.batchId, t.status),
     index("predictions_pool_t0_idx").on(t.poolAddress, t.t0),
     index("predictions_status_idx").on(t.status),
+    /** /api/latest: newest records per head. */
+    index("predictions_h_t0_idx").on(t.h, t.t0),
   ],
 );
 

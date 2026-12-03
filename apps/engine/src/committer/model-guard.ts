@@ -3,12 +3,15 @@
  *
  * - The predecessor named in the memo must be the active hash (`MODEL_HASH`): a pre-specified replacement such as
  *   M0.1 is committed only while M0 is still active.
+ * - No forks: no other `RA1|model` batch may be in flight, and no non-failed one may already name the same
+ *   predecessor. This and the active-hash check hold at any time, also after the analysis time.
  * - Before the analysis time, no rates hash may follow a non-rates hash, and no hash may make a head H ∈ {24, 72}
  *   `baseline_a` once a committed hash had H trained. Checked with core `modelOrderViolations` over every committed
  *   hash (records in confirmed commit batches, confirmed protocol / model memos) plus the candidate at `now`.
  * - Fail closed: every committed hash and the candidate must have a verified model.json.
  */
 import { CONFIRMATORY_ANALYSIS_AT, modelOrderViolations } from "@rug-actuary/core";
+import { parseMemo } from "@rug-actuary/solana";
 import { z } from "zod";
 import { verifiedModels } from "../resolver/metrics";
 
@@ -36,6 +39,32 @@ async function committedModels(db: D1Database): Promise<{ model_hash: string; co
   ]);
 }
 
+const ModelBatch = z.object({ model_hash: z.string().nullable(), memo: z.string(), status: z.string() });
+
+/**
+ * No forks in the model chain: refuse while another `RA1|model` batch is not yet confirmed, or when a non-failed
+ * `RA1|model` batch already names the same predecessor. The batch of this very hash is exempt (an idempotent resume
+ * of the same memo, which `commitModel` checks byte for byte).
+ */
+async function modelForkRefusal(db: D1Database, modelHash: string, prevModelHash: string): Promise<string | null> {
+  const res = await db
+    .prepare("SELECT model_hash, memo, status FROM batches WHERE kind = 'model' AND status != 'failed'")
+    .all();
+  const others = z
+    .array(ModelBatch)
+    .parse(res.results)
+    .filter((b) => b.model_hash !== modelHash);
+  const inFlight = others.find((b) => b.status !== "confirmed");
+  if (inFlight) return `another RA1|model batch is not yet confirmed (${(inFlight.model_hash ?? "?").slice(0, 12)})`;
+  const sibling = others.find((b) => {
+    const m = parseMemo(b.memo);
+    return m?.kind === "model" && m.prev12 === prevModelHash.slice(0, 12);
+  });
+  if (sibling)
+    return `predecessor ${prevModelHash.slice(0, 12)} is already replaced by ${(sibling.model_hash ?? "?").slice(0, 12)}`;
+  return null;
+}
+
 /** Null when `modelHash` may be committed in an `RA1|model` memo after `prevModelHash`; otherwise the reason. */
 export async function modelCommitRefusal(
   env: { DB: D1Database; PUBLIC: R2Bucket; MODEL_HASH?: string },
@@ -45,6 +74,10 @@ export async function modelCommitRefusal(
   if (a.prevModelHash !== env.MODEL_HASH)
     return `prev_model_hash ${a.prevModelHash.slice(0, 12)} is not the active hash ${env.MODEL_HASH.slice(0, 12)}`;
   if (a.modelHash === a.prevModelHash) return "model_hash equals the active hash";
+  const fork = await modelForkRefusal(env.DB, a.modelHash, a.prevModelHash);
+  if (fork !== null) return fork;
+  // The active-hash and no-fork checks above apply at any time, also after the analysis time; only the §7
+  // no-revert rule below is bounded by the analysis time.
   const analysisAt = a.analysisAt ?? CONFIRMATORY_ANALYSIS_AT;
   if (a.now >= analysisAt) return null;
   const commits = await committedModels(env.DB);

@@ -1,0 +1,1 @@
+CREATE INDEX `predictions_h_t0_idx` ON `predictions` (`h`,`t0`);

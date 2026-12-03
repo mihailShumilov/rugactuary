@@ -21,7 +21,7 @@ import {
   toHex,
   windowEnd,
 } from "@rug-actuary/core";
-import type { CommitStatus, PreparedMemo, Signature } from "@rug-actuary/solana";
+import { type CommitStatus, modelMemo, type PreparedMemo, type Signature } from "@rug-actuary/solana";
 import { beforeEach, describe, expect, it } from "vitest";
 import { makeClient } from "../src/collector/cg";
 import { advanceBatch, batchFileKey, manifestKey } from "../src/committer/committer";
@@ -746,6 +746,37 @@ describe("RA1|model commit guard (protocol §5, §7 no-revert)", () => {
     expect(
       await modelCommitRefusal({ DB: env.DB, PUBLIC: env.PUBLIC }, { modelHash: m01, prevModelHash: m0, now: NOW }),
     ).toMatch(/MODEL_HASH is not set/);
+  });
+
+  it("refuses forks: a model memo in flight, or a second replacement of the same predecessor, at any time", async () => {
+    const m0 = await putModel("rates", "f-m0");
+    const m01 = await putModel("rates", "f-m01");
+    const alt = await putModel("rates", "f-alt");
+    const e = { DB: env.DB, PUBLIC: env.PUBLIC, MODEL_HASH: m0 };
+    const putBatch = (hash: string, status: string) =>
+      env.DB.prepare(
+        `INSERT INTO batches (batch_id, kind, created_at, n, merkle_root, model_hash, memo, status)
+         VALUES (?, 'model', ?, 0, NULL, ?, ?, ?)`,
+      )
+        .bind(`model-${hash.slice(0, 12)}`, NOW - 60, hash, modelMemo(hash, m0), status)
+        .run();
+    await putBatch(m01, "sent");
+    const after = { analysisAt: NOW - 1 }; // past the analysis time the fork checks still hold
+    expect(await modelCommitRefusal(e, { modelHash: alt, prevModelHash: m0, now: NOW, ...after })).toMatch(
+      /not yet confirmed/,
+    );
+    // Resuming the same hash's own memo is not a fork.
+    expect(await modelCommitRefusal(e, { modelHash: m01, prevModelHash: m0, now: NOW })).toBeNull();
+    await env.DB.prepare("UPDATE batches SET status = 'confirmed' WHERE batch_id = ?")
+      .bind(`model-${m01.slice(0, 12)}`)
+      .run();
+    expect(await modelCommitRefusal(e, { modelHash: alt, prevModelHash: m0, now: NOW, ...after })).toMatch(
+      /already replaced by/,
+    );
+    await env.DB.prepare("UPDATE batches SET status = 'failed' WHERE batch_id = ?")
+      .bind(`model-${m01.slice(0, 12)}`)
+      .run();
+    expect(await modelCommitRefusal(e, { modelHash: alt, prevModelHash: m0, now: NOW })).toBeNull();
   });
 
   it("refuses a rates model or a baseline_a head after a trained commit, and unverified models", async () => {
