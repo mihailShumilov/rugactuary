@@ -842,6 +842,7 @@ Output is human-readable and also JSON (`--json`). The README shows a one-liner 
   5. Respond `{ type:"transaction", transaction:<base64>, message:"Capped at $73 for a $50 risk budget. Expected loss $50, if it dies ≈ $68." }`.
 - The amount is always `min(requested, S*)`. The server never builds a tx above S*.
 - **Register** the Action with the Dialect registry at M5. Test on `dial.to` immediately.
+- Implementation decisions (ADR 006): SOL price from Jupiter Price v3 (the web Worker has no CoinGecko key); no S* (M0, out of scope, p ≥ 0.95) → action disabled and POST 422; Jupiter output validated before assembly; icon `/blink-icon.png` until `/og/t/:mint.png` ships.
 
 ### 10.2 In-app buy
 - Same POST builder via `/api/buy/build` (returns base64).
