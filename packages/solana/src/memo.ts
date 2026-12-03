@@ -51,11 +51,21 @@ export function modelMemo(modelHash: string, prevModelHash: string): string {
   return seal(["model", hex("model", modelHash), hex("prev", prevModelHash).slice(0, 12)]);
 }
 
+/**
+ * `RA1|confirmatory|<sha256>|at=<analysis_at>`: sha256 of JCS(the stored confirmatory result, protocol P1 §7), as
+ * published in `/api/track-record` `confirmatory.result`.
+ */
+export function confirmatoryMemo(resultSha256: string, analysisAt: number): string {
+  if (!Number.isSafeInteger(analysisAt) || analysisAt < 0) throw new TypeError("analysisAt must be unix seconds");
+  return seal(["confirmatory", hex("result", resultSha256), `at=${analysisAt}`]);
+}
+
 export type ParsedMemo =
   | { kind: "protocol"; protocolSha256: string; modelHash: string }
   | { kind: "commit"; batchId: string; root: string; n: number; model12: string; protocol12: string }
   | { kind: "resolve"; batchId: string; root: string; n: number; brier: string; for12: string }
-  | { kind: "model"; modelHash: string; prev12: string };
+  | { kind: "model"; modelHash: string; prev12: string }
+  | { kind: "confirmatory"; resultSha256: string; analysisAt: number };
 
 const HEX12 = /^[0-9a-f]{12}$/;
 const kv = (part: string | undefined, key: string): string | null =>
@@ -99,6 +109,11 @@ export function parseMemo(memo: string): ParsedMemo | null {
       const m = hex64(p[2]);
       const prev = hex12(p[3] ?? null);
       return p.length === 4 && m && prev ? { kind: "model", modelHash: m, prev12: prev } : null;
+    }
+    case "confirmatory": {
+      const sha = hex64(p[2]);
+      const at = int(kv(p[3], "at"));
+      return p.length === 4 && sha && at !== null ? { kind: "confirmatory", resultSha256: sha, analysisAt: at } : null;
     }
     default:
       return null;

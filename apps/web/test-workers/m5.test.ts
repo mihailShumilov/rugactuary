@@ -9,7 +9,8 @@ import { describe, expect, it } from "vitest";
 import { actionsRoutes } from "../worker/actions";
 import type { BuyBindings } from "../worker/buy-service";
 
-const MINT = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
+// The fixture token pack's trained demo mint (fixtures/web/token-pack.json).
+const MINT = "D1Lwiy2FivhQWqSGrAzB1obxFftqvzYwid5XVSBQouYs";
 const worker = exports.default as { fetch(req: string | Request, init?: RequestInit): Promise<Response> };
 
 describe("web Worker in workerd (fixtures)", () => {
@@ -53,8 +54,18 @@ describe("web Worker in workerd (fixtures)", () => {
             symbol: "T",
             pool: null,
             scope: { in: true, reason: null },
-            prediction: { p: 0.3, lgd: 0.85, lgdP90: 0.95, survivorLoss: 0.1, t0: 1, batchId: null, modelHash: null },
+            prediction: {
+              h: 72,
+              p: 0.3,
+              lgd: 0.85,
+              lgdP90: 0.95,
+              survivorLoss: 0.1,
+              t0: 1,
+              batchId: null,
+              modelHash: null,
+            },
             market: { reserveT0Usd: 100_000, fee: 0.0025, feeAssumed: false },
+            sizingBlock: null,
             synthetic: false,
           }),
         }),

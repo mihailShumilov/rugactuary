@@ -1,7 +1,9 @@
 import { expect, test } from "@playwright/test";
 
 // A dial.to-like client against the fixtures-mode Worker: actions.json → GET metadata → POST.
-const MINT = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
+import pack from "../../../fixtures/web/token-pack.json" with { type: "json" };
+
+const MINT = pack.demo.trained;
 const ACCOUNT = "9wFFyRfZBsuAha4YcuxcXLKwMxJR43S7fPfQLusDBzvT";
 
 test("blink: actions.json, metadata and the fixtures POST refusal", async ({ request }, info) => {

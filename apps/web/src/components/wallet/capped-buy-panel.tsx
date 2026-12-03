@@ -1,7 +1,8 @@
 /**
- * Wallet connect + "ape $X (capped)" (BUILD_SPEC §10.2). Lazy-loaded through <CappedBuy>.
+ * Wallet connect + "ape $X (capped)" (BUILD_SPEC §10.2, ADR 008). Lazy-loaded through <CappedBuy>.
  * Order: connect → build on the server (capped at S*, simulated there) → simulate again here → show the summary
  * → the user presses the capped CTA → wallet signs → send via /api/rpc → poll status.
+ * Same-origin only (/api/buy/build, /api/rpc), so it runs under the strict CSP (connect-src 'self', no inline styles).
  */
 import { formatPctInt, formatUsdCents, shortAddress } from "@rug-actuary/core";
 import { address } from "@solana/kit";
@@ -14,6 +15,8 @@ import {
 } from "@solana/kit-plugin-wallet/react";
 import { useAction } from "@solana/react";
 import { useId, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import {
   type Built,
   BuyFlowError,
@@ -28,12 +31,17 @@ import {
 } from "./buy-flow";
 import { getWalletClient } from "./wallet-client";
 
-export type CappedBuyProps = { mint: string; defaultBudgetUsd?: number };
-
-const ctaClass =
-  "inline-flex h-12 items-center justify-center rounded-2xl border-[3px] border-text bg-accent px-6 font-bold text-accent-contrast shadow-[var(--shadow-sticker-ink,4px_4px_0_var(--text))] transition-transform duration-150 ease-out hover:-translate-y-0.5 active:translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60";
-const ghostClass =
-  "inline-flex h-10 items-center justify-center rounded-2xl border-2 border-dashed border-text px-4 text-sm font-medium text-text hover:bg-surface-2 disabled:opacity-60";
+export type CappedBuyProps = {
+  mint: string;
+  /** Controlled risk budget (the token page's sizing calculator). When set, the panel has no budget input. */
+  budgetUsd?: number;
+  /** Budget for the panel's own input when uncontrolled. */
+  defaultBudgetUsd?: number;
+  /** S* the page shows for this budget; the panel says so if the server's cap differs. */
+  expectedSStar?: number;
+  /** "inline" drops the card frame and heading (inside the sizing calculator). */
+  variant?: "card" | "inline";
+};
 
 function errorText(e: unknown): string {
   if (e instanceof BuyFlowError) return e.message;
@@ -45,23 +53,32 @@ function errorText(e: unknown): string {
 type Prepared = { built: Built; sim: SimulationView };
 type Sent = { signature: string; status: Confirmation };
 
-export default function CappedBuyPanel({ mint, defaultBudgetUsd = 25 }: CappedBuyProps) {
+export default function CappedBuyPanel({
+  mint,
+  budgetUsd,
+  defaultBudgetUsd = 25,
+  expectedSStar,
+  variant = "card",
+}: CappedBuyProps) {
   const client = getWalletClient();
   const ready = useIsWalletReady(client);
   const wallets = useWallets(client);
   const connected = useConnectedWallet(client);
   const connect = useConnect(client);
   const disconnect = useDisconnect(client);
-  const [budget, setBudget] = useState(String(defaultBudgetUsd));
+  const [draft, setDraft] = useState(String(defaultBudgetUsd));
   const budgetId = useId();
-  const statusId = useId();
+  const titleId = useId();
 
+  const controlled = budgetUsd !== undefined;
+  const budget = controlled ? budgetUsd : Number(draft);
+  const budgetValid = Number.isFinite(budget) && budget >= 1 && budget <= 1000;
   const account = connected ? address(connected.account.address) : null;
   const canV0 = connected?.supportedTransactionVersions.has(0) ?? false;
 
-  const prepare = useAction(async (_signal: AbortSignal, budgetUsd: number): Promise<Prepared> => {
+  const prepare = useAction(async (_signal: AbortSignal, b: number): Promise<Prepared> => {
     if (!account) throw new BuyFlowError("connect a wallet first");
-    const built = await requestBuild({ mint, account, budgetUsd });
+    const built = await requestBuild({ mint, account, budgetUsd: b });
     await decodeUnsigned(built.transaction, account);
     const sim = await simulate(client.rpc, built.transaction as Parameters<typeof simulate>[1]);
     return { built, sim };
@@ -77,43 +94,46 @@ export default function CappedBuyPanel({ mint, defaultBudgetUsd = 25 }: CappedBu
     return { signature, status };
   });
 
-  const budgetNum = Number(budget);
-  const budgetValid = Number.isFinite(budgetNum) && budgetNum >= 1 && budgetNum <= 1000;
-  const prepared = prepare.data;
+  // A quote for another budget is stale: hide it once the page's budget changes.
+  const prepared = prepare.data && prepare.data.built.summary.budget_usd === budget ? prepare.data : undefined;
   const s = prepared?.built.summary;
+  const capMismatch = s !== undefined && expectedSStar !== undefined && Math.abs(s.s_star_usd - expectedSStar) >= 0.01;
 
   return (
     <section
-      aria-labelledby={`${statusId}-title`}
-      className="rounded-3xl border-[3px] border-text bg-surface p-5 text-text md:p-6"
+      aria-labelledby={titleId}
+      data-testid="capped-buy"
+      className={cn(variant === "card" && "rounded-3xl border-[3px] border-border bg-surface p-5 text-text md:p-6")}
     >
-      <h2 id={`${statusId}-title`} className="text-lg font-extrabold tracking-tight">
+      <h2 id={titleId} className={cn("font-extrabold tracking-tight", variant === "card" ? "text-lg" : "sr-only")}>
         ape with a cap
       </h2>
-      <p className="mt-1 text-sm text-muted">
-        we never build a buy above the max size for your risk budget. you sign in your own wallet.
-      </p>
+      {variant === "card" ? (
+        <p className="mt-1 text-sm text-muted">
+          we never build a buy above the max size for your risk budget. you sign in your own wallet.
+        </p>
+      ) : null}
 
       {!ready ? (
-        <p className="mt-4 text-sm text-muted">looking for wallets…</p>
+        <p className="mt-3 text-sm text-muted">looking for wallets…</p>
       ) : !connected ? (
-        <div className="mt-4">
+        <div className="mt-3">
           {wallets.length === 0 ? (
             <p className="text-sm text-muted">
               no solana wallet found. install a wallet-standard wallet (phantom, solflare, backpack) and reload.
             </p>
           ) : (
-            <ul className="flex flex-wrap gap-3">
+            <ul className="flex flex-wrap gap-3" aria-label="wallets">
               {wallets.map((w) => (
                 <li key={w.name}>
-                  <button
+                  <Button
                     type="button"
-                    className={ghostClass}
+                    variant="outline"
                     disabled={connect.isRunning}
                     onClick={() => connect.dispatch(w)}
                   >
                     connect {w.name.toLowerCase()}
-                  </button>
+                  </Button>
                 </li>
               ))}
             </ul>
@@ -125,18 +145,14 @@ export default function CappedBuyPanel({ mint, defaultBudgetUsd = 25 }: CappedBu
           ) : null}
         </div>
       ) : (
-        <div className="mt-4 space-y-4">
+        <div className="mt-3 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <span>
               connected <span className="font-mono">{shortAddress(connected.account.address)}</span>
             </span>
-            <button
-              type="button"
-              className="text-sm underline underline-offset-2"
-              onClick={() => disconnect.dispatch()}
-            >
+            <Button type="button" variant="link" size="sm" onClick={() => disconnect.dispatch()}>
               disconnect
-            </button>
+            </Button>
           </div>
           {!canV0 ? (
             <p role="alert" className="text-sm text-risk-high">
@@ -148,30 +164,32 @@ export default function CappedBuyPanel({ mint, defaultBudgetUsd = 25 }: CappedBu
             className="flex flex-wrap items-end gap-3"
             onSubmit={(e) => {
               e.preventDefault();
-              if (budgetValid) prepare.dispatch(budgetNum);
+              if (budgetValid) prepare.dispatch(budget);
             }}
           >
-            <label htmlFor={budgetId} className="flex flex-col gap-1 text-sm">
-              risk budget (usd, 1–1000)
-              <input
-                id={budgetId}
-                inputMode="decimal"
-                type="number"
-                min={1}
-                max={1000}
-                step="any"
-                required
-                value={budget}
-                onChange={(e) => setBudget(e.target.value)}
-                className="h-10 w-32 rounded-2xl border-2 border-text bg-surface px-3 font-mono"
-              />
-            </label>
-            <button type="submit" className={ghostClass} disabled={!budgetValid || !canV0 || prepare.isRunning}>
-              {prepare.isRunning ? "pricing…" : "get capped quote"}
-            </button>
+            {controlled ? null : (
+              <label htmlFor={budgetId} className="flex flex-col gap-1 text-sm">
+                risk budget (usd, 1–1000)
+                <input
+                  id={budgetId}
+                  inputMode="decimal"
+                  type="number"
+                  min={1}
+                  max={1000}
+                  step="any"
+                  required
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  className="h-10 w-32 rounded-md border-2 border-border bg-surface px-3 font-mono"
+                />
+              </label>
+            )}
+            <Button type="submit" variant="outline" disabled={!budgetValid || !canV0 || prepare.isRunning}>
+              {prepare.isRunning ? "pricing…" : `get a capped quote for $${budget} risk`}
+            </Button>
           </form>
 
-          <div id={statusId} aria-live="polite" className="space-y-3">
+          <div aria-live="polite" className="space-y-3">
             {prepare.error ? (
               <p role="alert" className="text-sm text-risk-high">
                 {errorText(prepare.error)}
@@ -179,7 +197,7 @@ export default function CappedBuyPanel({ mint, defaultBudgetUsd = 25 }: CappedBu
             ) : null}
             {s && prepared ? (
               <>
-                <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-2xl border-2 border-text bg-surface-2 p-4 text-sm">
+                <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-md border-2 border-border bg-surface-2 p-4 text-sm">
                   <dt className="text-muted">max size (S*)</dt>
                   <dd className="font-mono">{formatUsdCents(s.s_star_usd)}</dd>
                   <dt className="text-muted">you put in</dt>
@@ -190,7 +208,7 @@ export default function CappedBuyPanel({ mint, defaultBudgetUsd = 25 }: CappedBu
                   <dd className="font-mono">{formatUsdCents(s.el_usd)}</dd>
                   <dt className="text-muted">if it dies</dt>
                   <dd className="font-mono">≈ {formatUsdCents(s.tail_usd)}</dd>
-                  <dt className="text-muted">P(dead at day 7)</dt>
+                  <dt className="text-muted">P(death), loss head</dt>
                   <dd className="font-mono">{formatPctInt(s.p_death)}</dd>
                   <dt className="text-muted">slippage bound</dt>
                   <dd className="font-mono">{(s.slippage_bps / 100).toFixed(1)}%</dd>
@@ -204,19 +222,26 @@ export default function CappedBuyPanel({ mint, defaultBudgetUsd = 25 }: CappedBu
                   <dd className="break-all font-mono text-xs">{s.memo}</dd>
                 </dl>
                 <p className="text-xs text-muted">Rug Actuary estimate, not financial advice.</p>
+                {capMismatch ? (
+                  <p role="alert" className="text-sm text-risk-high">
+                    the cap moved since this page loaded ({formatUsdCents(expectedSStar ?? 0)} →{" "}
+                    {formatUsdCents(s.s_star_usd)}). the buy uses the new cap.
+                  </p>
+                ) : null}
                 {prepared.sim.error ? (
                   <p role="alert" className="text-sm text-risk-high">
                     {prepared.sim.error}
                   </p>
                 ) : null}
-                <button
+                <Button
                   type="button"
-                  className={ctaClass}
+                  size="lg"
+                  className="border-[3px]"
                   disabled={!prepared.sim.ok || ape.isRunning}
                   onClick={() => ape.dispatch(prepared)}
                 >
                   {ape.isRunning ? "check your wallet…" : `ape ${formatUsdCents(s.amount_usd)} (capped)`}
-                </button>
+                </Button>
               </>
             ) : null}
             {ape.error ? (

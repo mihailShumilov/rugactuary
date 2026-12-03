@@ -7,6 +7,7 @@ export * from "./buy-tx";
 export * from "./jupiter";
 export {
   commitMemo,
+  confirmatoryMemo,
   MEMO_MAX_BYTES,
   MemoTooLong,
   modelMemo,

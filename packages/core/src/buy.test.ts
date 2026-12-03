@@ -19,6 +19,7 @@ const base: BuyQuote = {
   pool: "9wFFyRfZBsuAha4YcuxcXLKwMxJR43S7fPfQLusDBzvT",
   scope: { in: true, reason: null },
   prediction: {
+    h: 72,
     p: 0.4,
     lgd: 0.85,
     lgdP90: 0.97,
@@ -28,6 +29,7 @@ const base: BuyQuote = {
     modelHash: null,
   },
   market: { reserveT0Usd: 120_000, fee: 0.0025, feeAssumed: false },
+  sizingBlock: null,
   synthetic: false,
 };
 
@@ -39,7 +41,7 @@ describe("decideBuy", () => {
     expect(d.sStar).toBeGreaterThan(0);
     expect(d.el).toBeLessThanOrEqual(50);
     expect(d.tail).toBeGreaterThanOrEqual(d.el);
-    expect(buySummary(d)).toMatch(/P\(dead at day 7\) 40% · max size for \$50 risk: \$[\d,.]+ · expected loss/);
+    expect(buySummary(d)).toMatch(/P\(dead at hour 72\) 40% · max size for \$50 risk: \$[\d,.]+ · expected loss/);
   });
 
   it("refuses out-of-scope, missing, too-risky, M0 (no p90) and zero-size quotes", () => {
@@ -54,7 +56,12 @@ describe("decideBuy", () => {
       code: "too_risky",
     });
     const m0 = decideBuy({ ...base, prediction: { ...pred, lgdP90: null } }, 50);
-    expect(m0).toMatchObject({ ok: false, code: "sizing_unavailable" });
+    expect(m0).toMatchObject({ ok: false, code: "sizing_unavailable", h: 72 });
+    expect(decideBuy({ ...base, sizingBlock: "No feature vector." }, 50)).toMatchObject({
+      ok: false,
+      code: "sizing_unavailable",
+      message: "No feature vector. Without a size cap no buy is offered.",
+    });
     if (!m0.ok) expect(m0.message).toContain("Sizing available with the first trained model");
     expect(
       decideBuy({ ...base, prediction: { ...pred, p: 0.94, lgd: 1, lgdP90: 1, survivorLoss: 0.99 } }, 1),

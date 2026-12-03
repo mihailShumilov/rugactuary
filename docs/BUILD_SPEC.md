@@ -782,7 +782,9 @@ RA1|protocol|<protocol_sha256>|<model_hash>
 RA1|commit|<batch_id>|<merkle_root>|n=<count>|m=<model_hash_12>|p=<protocol_sha256_12>
 RA1|resolve|<resolve_batch_id>|<outcomes_root>|n=<count>|brier=<x.xxxx>|for=<commit_batch_ids_hash_12>
 RA1|model|<model_hash>|<prev_model_hash_12>
+RA1|confirmatory|<sha256 of JCS(confirmatory result)>|at=<analysis_at>
 ```
+- `confirmatory`: committed once, by hand, after the protocol P1 §7 result is stored (ADR 003).
 - `for=`: first 12 hex chars of sha256 of the JCS array of the distinct commit batch ids referenced by the outcomes, sorted in UTF-8 byte order (`core/batch.ts` `commitBatchesHash`).
 - `brier=`: mean (p_death − y)² over the batch's `dead`/`alive` outcomes (unresolvable excluded), 4 decimals; `NaN` if none is resolved.
 
@@ -842,7 +844,7 @@ Output is human-readable and also JSON (`--json`). The README shows a one-liner 
   5. Respond `{ type:"transaction", transaction:<base64>, message:"Capped at $73 for a $50 risk budget. Expected loss $50, if it dies ≈ $68." }`.
 - The amount is always `min(requested, S*)`. The server never builds a tx above S*.
 - **Register** the Action with the Dialect registry at M5. Test on `dial.to` immediately.
-- Implementation decisions (ADR 006): SOL price from Jupiter Price v3 (the web Worker has no CoinGecko key); no S* (M0, out of scope, p ≥ 0.95) → action disabled and POST 422; Jupiter output validated before assembly; icon `/blink-icon.png` until `/og/t/:mint.png` ships.
+- Implementation decisions (ADR 008): one S* for page, Blink and buy (loss-head p, same `sizeFromPrediction` inputs); SOL price from Jupiter Price v3 (the web Worker has no CoinGecko key); no S* (M0, out of scope, p ≥ 0.95) → action disabled and POST 422; Jupiter output validated before assembly; icon `/blink-icon.png` until `/og/t/:mint.png` ships.
 
 ### 10.2 In-app buy
 - Same POST builder via `/api/buy/build` (returns base64).
@@ -945,16 +947,30 @@ All JSON. Errors use `{ error: { code, message } }` with proper HTTP codes. Ever
 | `GET /api/token/:mint` | `RiskReport { mint, symbol, pool, scope:{in,reason}, p_death, horizon_days:7, cohort, lgd, survivor_loss, sizing:{budgets:[{B,S,EL,Tail}]}, slippage:[{S,pct}], drivers:[…], features:{…}, commit?:{batch_id,tx_sig,proof_url}, sources:[DataSource], generated_at }` | 60 s edge, 5 min stale-while-revalidate |
 | `GET /api/token/:mint/size?budget=` | `{ B, S, EL, Tail, lamports }` | 30 s |
 | `GET /api/wallet/:address` | `{ holdings:[{mint, value_usd, report?|scope_reason}], totals:{EL, Tail} }` | 60 s |
-| `GET /api/track-record` | `{ batches:[…], metrics:{by_model:{…}}, reliability:{bins:[…]}, baselines:{…} }` | 5 min |
-| `GET /api/batches/:id` | batch meta + `public_url` + tx | immutable |
-| `GET /api/batches/:id/proof/:pool` | `{ leaf, proof:[…], root }` | immutable |
+| `GET /api/track-record` | `TrackRecord { protocol, latest_commit, totals, snapshots:{nightly_at, hourly_at, metrics_from}, confirmatory:{analysis_at, head, result, verdict}, frozen_at, heads:[{h, label, caveat, pooled, by_model:[cell]}], validation:[per head × hash], scope_unknown, out_of_scope, verify }`; a cell = live counts (due, committed, skipped by reason, resolved, dead, alive, unresolvable, delisted, overdue, invalid, pools) + `sample` + `incomplete` + `metrics` (estimates from the latest nightly `metrics_snapshots` row, null unless the protocol P1 §7 minimum sample is met); `empty:true` before the first commit | 5 min (+ edge cache 300 s) |
+| `GET /api/batches?kind=&limit=&cursor=` | `{ batches:[BatchSummary], next_cursor }` (confirmed only, newest first) | 60 s |
+| `GET /api/batches/:id` | batch meta + memo + `public_url` + `manifest_url` + tx (`explorer_url`, null in fixtures mode) + `verify_command` | 1 h |
+| `GET /api/batches/:id/proof/:pool/:h` | `{ id, leaf, record, proof:[…], root }`, recomputed from the public JSONL (commit batches) | immutable |
+| `GET /api/batches/:id/proof/:pool` | `{ proofs:[…] }` for every head of the pool | immutable |
+| `GET /api/predictions?pool=` | committed predictions of a pool with tx and proof links | 60 s |
+| `GET /api/models/:hash` | `model.json` (verified against its hash) + `card` | immutable |
 | `GET /api/cohorts` | KM curves + LGD tables | 1 h |
-| `GET /api/status` | ops info (no secrets) | no-store |
+| `GET /api/status` | ops info (no secrets); gate usage from the latest `gate_usage_snapshots` row the engine writes on each collect tick, with `as_of` | no-store |
 | `POST /api/buy/build` | `{ transaction }` | no-store |
 | `POST /api/rpc` | JSON-RPC passthrough (allowlist) | no-store |
 | `GET /actions.json`, `GET/POST /api/actions/size/:mint` | Solana Actions spec | GET 60 s |
 | `GET /og/*.png` | image | 10 min |
-| `GET /public/batches/:id.jsonl` | R2 `PUBLIC` passthrough | immutable |
+| `GET /public/batches/:id.jsonl`, `GET /public/batches/:id.tx.json` | R2 `PUBLIC` passthrough for **confirmed** commit/resolve batches only (404 otherwise), CORS `*` | immutable (+ edge cache) |
+
+Schemas live in `packages/core/src/api-types.ts`. That includes the single `metrics_snapshots.json` format, `MetricsSnapshot`, which is built by core `buildMetricsSnapshot` (`evaluation.ts`). The resolver writes it after validating it, and `/api/track-record` reads it. The API publishes a cell's metrics (`PublishedMetrics`: estimates with nightly pool-bootstrap CIs, per-bin reliability CIs, unresolvable bounds, delisted-as-alive Brier, baseline A) only when both the live D1 counts and the snapshot cell meet the protocol P1 §7 minimum sample. Below the minimum it shows only n and events with "insufficient sample", with no Brier and no bounds. Baseline A appears only when its paired rows meet the minimum. Two things are derived from D1 rather than the snapshot: the scope-unknown and out-of-scope counts (`decision_points`). Only outcomes in confirmed resolve batches count. Baseline A comparisons exclude rates (M0) models and list the hashes they include. ECE is a point estimate only, and the UTC-day bootstrap is a published sensitivity check. The one confirmatory test is stored by the engine in the append-only `confirmatory_results` table (migration 0006) and published separately, with its §9 verdict sentence. Out-of-sample validation comes from reports in R2 `public/validation/` that must match the git-committed ledger bundled into the Worker. On 15 Dec the stored confirmatory result is committed on-chain as `RA1|confirmatory|<sha256(JCS(result))>|at=<analysis_at>`, triggered by `POST /admin/commit/confirmatory` (engine; dry run by default). ADR 003 records all of these. Only confirmed batches are public. In `MODE=replay`, `frozen_at` (the latest commit time) drives a banner.
+
+**Bindings.** The web Worker has `DB`, `PUBLIC`, `API_LIMITER` and vars. It has no `RAW` and no `CG_GATE`: gate usage reaches `/api/status` through D1.
+
+**Caching.** In live mode `caches.default` holds `/api/track-record` (300 s) and confirmed public files. Error responses and `MODE=fixtures` are never cached.
+
+**Headers.** `apps/web/public/_headers` sets a strict CSP on pages and assets: `default-src 'self'; connect-src 'self'; img-src 'self' data:; font-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'`. It also sets `X-Content-Type-Options` and `Referrer-Policy`. The theme script is an external file (`/theme-init.js`). The client runs Zod with `jitless` so that it needs no `eval`. The Playwright project `csp` checks the production build under `vite preview` for the header and for zero `securitypolicyviolation` events. HTML that the Worker renders itself (`/t/*`, `/w/*`) is outside `_headers` and must set its own CSP. In `MODE=fixtures` the same routes read the synthetic pack `fixtures/web/pack.json` (`pnpm fixtures:web`), whose snapshot comes from the same builder.
+
+**Rate limit.** `/api/*` is limited per client IP (`CF-Connecting-IP`) by the Workers Rate Limiting binding `API_LIMITER`: 120 requests per 60 s per Cloudflare location. The limit is approximate, and the binding fails open if it errors. Over the limit, the API returns `429 { error: { code: "rate_limited" } }` with `Retry-After: 60` and `no-store`. `/public/*`, pages and assets are not limited. `MODE=fixtures` has no limiter. `COMMITTER_ADDRESS` (the public fee payer, used in the verify one-liner) is a plain var in `apps/web/wrangler.jsonc`.
 
 `DataSource = { provider: "CoinGecko"|"GeckoTerminal"|"Jupiter"|"Helius"|"Rug Actuary", endpoint, params, fetched_at, cache, raw_key? }`.
 
@@ -1251,7 +1267,7 @@ description: Canonical JSON, Merkle trees, Memo formats, the mainnet committer a
 ---
 # On-chain commitment rules
 - Records: JCS (RFC 8785), floats rounded to 6 dp first. Leaf = sha256(0x00‖bytes); node = sha256(0x01‖L‖R); leaves sorted by pool (outcomes by prediction_id); odd → duplicate last.
-- Memo formats (≤500 bytes): `RA1|protocol|…`, `RA1|commit|<batch>|<root>|n=|m=|p=`, `RA1|resolve|<batch>|<root>|n=|brier=|for=`, `RA1|model|<hash>|<prev12>`.
+- Memo formats (≤500 bytes): `RA1|protocol|…`, `RA1|commit|<batch>|<root>|n=|m=|p=`, `RA1|resolve|<batch>|<root>|n=|brier=|for=`, `RA1|model|<hash>|<prev12>`, `RA1|confirmatory|<sha256>|at=<analysis_at>`.
 - Order: write batch JSONL to R2 PUBLIC → build v0 tx (compute budget + memo) → sign with committer (Kit createKeyPairSignerFromBytes) → send via Helius → confirm → store tx_sig/slot/block_time. Idempotent via batches.status; check getSignatureStatuses before any resend.
 - Forward label window starts at the commit block_time. Never backdate. Never delete or rewrite a batch.
 - Committer wallet: dedicated, ≤0.05 SOL, Memo-only. Alert below 0.01 SOL.

@@ -1,8 +1,15 @@
-import { protocolMemo } from "@rug-actuary/solana";
+import { CONFIRMATORY_ANALYSIS_AT, ConfirmatoryResult, confirmatoryResultSha256 } from "@rug-actuary/core";
+import { confirmatoryMemo, protocolMemo } from "@rug-actuary/solana";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
-import { commitProtocol, protocolBatchId, runCommitter } from "./committer/committer";
+import {
+  commitConfirmatory,
+  commitProtocol,
+  confirmatoryBatchId,
+  protocolBatchId,
+  runCommitter,
+} from "./committer/committer";
 import { CommitterConfigError, ConcurrencyConflict, InvariantViolation } from "./committer/ports";
 import { committerDeps, jsonLog, redact } from "./committer/runtime";
 
@@ -104,6 +111,64 @@ admin.post("/commit/protocol", async (c) => {
       });
     }
     return c.json(await commitProtocol(deps, { protocolSha256: protocol_sha256, modelHash: model_hash }));
+  } catch (e) {
+    return committerError(c, e);
+  }
+});
+
+const ConfirmatoryBody = z.strictObject({
+  analysis_at: z.number().int().positive().default(CONFIRMATORY_ANALYSIS_AT),
+  /** Default: build the memo (and simulate it when the committer is configured); nothing is sent. */
+  dry_run: z.boolean().default(true),
+});
+
+/**
+ * Commit the stored confirmatory result (D1 `confirmatory_results`) on-chain as
+ * `RA1|confirmatory|<sha256(JCS(result))>|at=<analysis_at>` (ADR 003). A dry run (the default) returns the memo and
+ * hash, plus a simulation when the committer secrets are configured; `dry_run: false` sends it (idempotent).
+ */
+admin.post("/commit/confirmatory", async (c) => {
+  const body = ConfirmatoryBody.safeParse(await c.req.json().catch(() => ({})));
+  if (!body.success) return c.json({ error: { code: "bad_request", message: z.prettifyError(body.error) } }, 400);
+  const { analysis_at, dry_run } = body.data;
+  const row = await c.env.DB.prepare("SELECT json FROM confirmatory_results WHERE analysis_at = ?")
+    .bind(analysis_at)
+    .first<{ json: string }>();
+  if (!row)
+    return c.json(
+      { error: { code: "not_found", message: "no stored confirmatory result for this analysis time" } },
+      404,
+    );
+  const result = ConfirmatoryResult.parse(JSON.parse(row.json));
+  const resultSha256 = await confirmatoryResultSha256(result);
+  const memo = confirmatoryMemo(resultSha256, analysis_at);
+  try {
+    if (dry_run) {
+      let simulation: { committer: string; compute_unit_limit: number; units_consumed: number | null } | null = null;
+      let existing = null;
+      try {
+        const deps = await committerDeps(c.env);
+        const p = await deps.chain.prepare(memo);
+        existing = await deps.store.getBatch(confirmatoryBatchId(analysis_at));
+        simulation = {
+          committer: deps.chain.address,
+          compute_unit_limit: p.computeUnitLimit,
+          units_consumed: p.unitsConsumed === null ? null : Number(p.unitsConsumed),
+        };
+      } catch (e) {
+        if (!(e instanceof CommitterConfigError)) throw e;
+      }
+      return c.json({
+        dry_run: true,
+        analysis_at,
+        result_sha256: resultSha256,
+        memo,
+        status: result.status,
+        simulation,
+        existing,
+      });
+    }
+    return c.json(await commitConfirmatory(await committerDeps(c.env), { analysisAt: analysis_at, resultSha256 }));
   } catch (e) {
     return committerError(c, e);
   }

@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { commitMemo, MEMO_MAX_BYTES, MemoTooLong, modelMemo, parseMemo, protocolMemo, resolveMemo } from "./memo";
+import {
+  commitMemo,
+  confirmatoryMemo,
+  MEMO_MAX_BYTES,
+  MemoTooLong,
+  modelMemo,
+  parseMemo,
+  protocolMemo,
+  resolveMemo,
+} from "./memo";
 
 const H = "a".repeat(64);
 const G = "b".repeat(64);
@@ -44,6 +53,14 @@ describe("parseMemo", () => {
       for12: G.slice(0, 12),
     });
     expect(parseMemo(modelMemo(H, G))).toEqual({ kind: "model", modelHash: H, prev12: G.slice(0, 12) });
+    expect(confirmatoryMemo(H, 1797292800)).toBe(`RA1|confirmatory|${H}|at=1797292800`);
+    expect(parseMemo(confirmatoryMemo(H, 1797292800))).toEqual({
+      kind: "confirmatory",
+      resultSha256: H,
+      analysisAt: 1797292800,
+    });
+    expect(parseMemo(`RA1|confirmatory|${H}|at=-1`)).toBeNull();
+    expect(() => confirmatoryMemo("nope", 1)).toThrow(TypeError);
   });
 
   it("returns null for foreign or malformed memos", () => {

@@ -16,7 +16,7 @@ import {
   predictionId,
   withinCommitWindow,
 } from "@rug-actuary/core";
-import { commitMemo, protocolMemo, type Signature } from "@rug-actuary/solana";
+import { commitMemo, confirmatoryMemo, protocolMemo, type Signature } from "@rug-actuary/solana";
 import {
   type BatchRow,
   CommitterConfigError,
@@ -192,6 +192,50 @@ export async function commitProtocol(
   await deps.store.insertBuiltBatch(row, []);
   deps.log("info", "committer.built", { batchId, kind: "protocol" });
   return advanceBatch(deps, row);
+}
+
+/**
+ * One-off `RA1|confirmatory|<sha256>|at=<analysis_at>` memo for the stored confirmatory result (protocol P1 §7),
+ * admin-triggered. `resultSha256` = sha256 of JCS(result) (core `confirmatoryResultSha256`). Idempotent per analysis
+ * time; a different hash for the same analysis time is refused.
+ */
+export async function commitConfirmatory(
+  deps: CommitterDeps,
+  a: { analysisAt: number; resultSha256: string },
+): Promise<CommitResult> {
+  const batchId = confirmatoryBatchId(a.analysisAt);
+  const memo = confirmatoryMemo(a.resultSha256, a.analysisAt);
+  const existing = await deps.store.getBatch(batchId);
+  if (existing) {
+    if (existing.memo !== memo) throw new InvariantViolation(`${batchId} exists with a different memo`);
+    return advanceBatch(deps, existing);
+  }
+  const row: BatchRow = {
+    batchId,
+    kind: "confirmatory",
+    createdAt: deps.now(),
+    n: 0,
+    merkleRoot: null,
+    protocolHash: deps.protocolHash,
+    modelHash: null,
+    memo,
+    txSig: null,
+    slot: null,
+    blockTime: null,
+    publicUrl: null,
+    status: "built",
+    lastValidBlockHeight: null,
+    sentAt: null,
+    error: null,
+    failures: 0,
+  };
+  await deps.store.insertBuiltBatch(row, []);
+  deps.log("info", "committer.built", { batchId, kind: "confirmatory" });
+  return advanceBatch(deps, row);
+}
+
+export function confirmatoryBatchId(analysisAt: number): string {
+  return `confirmatory-${analysisAt}`;
 }
 
 export function protocolBatchId(protocolSha256: string): string {

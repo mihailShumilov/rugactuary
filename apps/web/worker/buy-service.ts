@@ -1,5 +1,5 @@
 /**
- * Shared capped-buy pipeline for the Blink POST and POST /api/buy/build (BUILD_SPEC §10.1–10.2, ADR 006):
+ * Shared capped-buy pipeline for the Blink POST and POST /api/buy/build (BUILD_SPEC §10.1–10.2, ADR 008):
  *   quote → decideBuy (S* via sizeFromPrediction) → amount = S* (or a requested amount ≤ S*) → lamports (rounded down)
  *   → Jupiter /build → validate → assemble v0 + Memo → simulate → UNSIGNED base64.
  * Never signs. Never builds above S*. Refuses when no S* exists (M0 models, out of scope, p ≥ 0.95).
@@ -28,7 +28,7 @@ import {
 } from "@rug-actuary/solana";
 import { type Address, address, createSolanaRpc, isAddress } from "@solana/kit";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { type BuyQuoteSource, d1QuoteSource, fixtureQuoteSource } from "./buy-quote";
+import { buyQuoteFor, TokenApiFailure } from "./token";
 
 /** Bindings the M5 routes need. Secrets come from `wrangler secret put`; never echoed. */
 export type BuyBindings = {
@@ -38,6 +38,9 @@ export type BuyBindings = {
   HELIUS_RPC_URL?: string;
   JUPITER_API_KEY?: string;
   DB?: D1Database;
+  PUBLIC?: R2Bucket;
+  ASSETS?: Fetcher;
+  COMMITTER_ADDRESS?: string;
   /** Per-IP limit for tx building (Blink POST, /api/buy/build). Absent in fixtures/tests. */
   BUY_LIMITER?: RateLimit;
   /** Per-IP limit for the /api/rpc proxy. Absent in fixtures/tests. */
@@ -55,6 +58,11 @@ export class BuyFailure extends Error {
   }
 }
 
+/** Where a capped buy gets its numbers. Default: the token report's context (`buyQuoteFor`, ADR 008). */
+export interface BuyQuoteSource {
+  quote(mint: string, nowS: number): Promise<BuyQuote>;
+}
+
 export type BuyDeps = {
   quotes(env: BuyBindings): BuyQuoteSource;
   jupiter(env: BuyBindings): JupiterClient;
@@ -66,9 +74,16 @@ export const isFixtures = (env: BuyBindings) => env.MODE === "fixtures";
 
 export const defaultDeps: BuyDeps = {
   quotes(env) {
-    if (isFixtures(env)) return fixtureQuoteSource;
-    if (!env.DB) throw new BuyFailure(503, "unavailable", "Risk data is not configured");
-    return d1QuoteSource(env.DB);
+    return {
+      async quote(mint) {
+        try {
+          return await buyQuoteFor(env, mint);
+        } catch (e) {
+          if (e instanceof TokenApiFailure) throw new BuyFailure(e.status, e.code, e.message);
+          throw e;
+        }
+      },
+    };
   },
   jupiter(env) {
     if (!env.JUPITER_API_KEY) throw new BuyFailure(503, "unavailable", "Swap building is not configured");

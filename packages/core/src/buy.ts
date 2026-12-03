@@ -1,15 +1,18 @@
 /**
- * Capped buy decisions for the Blink and the in-app buy (BUILD_SPEC §10, ADR 005, ADR 006). Pure: no I/O.
+ * Capped buy decisions for the Blink and the in-app buy (BUILD_SPEC §10, ADR 005, ADR 008). Pure: no I/O.
  *
- * - Sizing only through `sizeFromPrediction` (ADR 005). A model without LGD_p90 (M0 rates) yields no S*, so no buy
+ * - Sizing only through `sizeFromPrediction` (ADR 005), with the same inputs as the token page (the model's loss
+ *   head p, its LGD / LGD_p90 / survivor loss, reserve_t0 and pool fee), so page S* = Blink S* = buy cap. A model without LGD_p90 (M0 rates) yields no S*, so no buy
  *   is offered at all: without S* there is no cap, and the server never builds an uncapped buy.
  * - The amount is S*(B) by default. An explicit amount above S* is refused, never silently built.
  * - Shared HTTP schemas for `POST /api/buy/build` live here (both the Worker and the SPA import them).
  */
 import { z } from "zod";
 import { formatPctInt, formatUsd } from "./format";
+import type { HeadH } from "./records";
 import { constantProductSlippage, S_MIN_USD, sizeFromPrediction } from "./sizing";
 import { SLIPPAGE_CURVE_SIZES_USD } from "./slippage";
+import { ESTIMATE_LABEL, HEAD_END_STATE, SIZING_UNAVAILABLE } from "./token-types";
 
 /** Risk budget bounds (USD), BUILD_SPEC §10.1. */
 export const BUY_BUDGET_MIN_USD = 1;
@@ -20,16 +23,9 @@ export const BLINK_BUDGETS_USD = [10, 25, 50] as const;
 export const BUY_P_DEATH_BLOCK = 0.95;
 /** Jupiter slippage tolerance for capped buys (BUILD_SPEC §10.1). */
 export const BUY_SLIPPAGE_BPS = 300;
-/** Head shown and used for sizing: dead at day 7. */
-export const BUY_HEAD_H = 168;
-/** A stored estimate older than this is not used for a buy (seconds). */
-export const BUY_ESTIMATE_MAX_AGE_S = 24 * 3600;
 export const LAMPORTS_PER_SOL = 1_000_000_000n;
 
-export const ESTIMATE_LABEL = "Rug Actuary estimate";
 export const NOT_ADVICE = "not financial advice";
-export const OUT_OF_SAMPLE_NOTE = "7-day head not yet validated out of sample";
-export const SIZING_UNAVAILABLE_COPY = "Sizing available with the first trained model";
 
 /** Base58 public key shape (32–44 chars). The exact 32-byte check happens where Kit is available. */
 export const Base58Pubkey = z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/, "base58 address");
@@ -41,15 +37,16 @@ export class BuyError extends Error {
 
 // ---------- quote (input) ----------
 
-/** What a capped buy needs to know about a token. Produced by a quote source (D1, risk report or fixtures). */
+/** What a capped buy needs to know about a token. Produced from the token report's context (worker/token.ts). */
 export const BuyQuote = z.strictObject({
   mint: Base58Pubkey,
   symbol: z.string().max(32).nullable(),
   pool: Base58Pubkey.nullable(),
   scope: z.strictObject({ in: z.boolean(), reason: z.string().max(200).nullable() }),
-  /** Head-168 prediction for the pool; null when none is current. */
+  /** The model's loss head (ADR 004 rule S1): its committed p and the model's losses; null without a forecast. */
   prediction: z
     .strictObject({
+      h: z.union([z.literal(24), z.literal(72), z.literal(168)]),
       p: z.number().min(0).max(1),
       lgd: z.number().min(0).max(1),
       lgdP90: z.number().min(0).max(1).nullable(),
@@ -67,6 +64,8 @@ export const BuyQuote = z.strictObject({
       feeAssumed: z.boolean(),
     })
     .nullable(),
+  /** Why sizing is not defined even though a forecast exists (same text the token page shows); null otherwise. */
+  sizingBlock: z.string().max(300).nullable(),
   /** Synthetic fixture data (MODE=fixtures). */
   synthetic: z.boolean(),
 });
@@ -77,6 +76,7 @@ export type BuyQuote = z.infer<typeof BuyQuote>;
 export type BuyRefusalCode = "out_of_scope" | "no_estimate" | "too_risky" | "sizing_unavailable" | "no_size";
 
 export type BuySizing = {
+  h: HeadH;
   p: number;
   budgetUsd: number;
   sStar: number;
@@ -88,7 +88,10 @@ export type BuySizing = {
 
 export type BuyDecision =
   | ({ ok: true } & BuySizing)
-  | { ok: false; code: BuyRefusalCode; message: string; p: number | null };
+  | { ok: false; code: BuyRefusalCode; message: string; p: number | null; h: HeadH | null };
+
+/** "P(dead at hour 72)" for the loss head. */
+export const headLabel = (h: HeadH) => `P(${HEAD_END_STATE[h]})`;
 
 /** S*(B), EL(S*) and Tail(S*) for a quote, or why no capped buy is offered. */
 export function decideBuy(quote: BuyQuote, budgetUsd: number): BuyDecision {
@@ -99,17 +102,33 @@ export function decideBuy(quote: BuyQuote, budgetUsd: number): BuyDecision {
       ok: false,
       code: "out_of_scope",
       p: null,
-      message: `Out of scope${quote.scope.reason ? `: ${quote.scope.reason}` : ""}. No ${ESTIMATE_LABEL}, so no capped buy.`,
+      h: null,
+      message: `${quote.scope.reason ?? "Outside model scope"}. No ${ESTIMATE_LABEL}, so no capped buy.`,
     };
   const pred = quote.prediction;
   if (!pred || !quote.market)
-    return { ok: false, code: "no_estimate", p: null, message: `No current ${ESTIMATE_LABEL} for this token.` };
+    return {
+      ok: false,
+      code: "no_estimate",
+      p: null,
+      h: null,
+      message: `No committed ${ESTIMATE_LABEL} for this token yet, so no capped buy.`,
+    };
   if (pred.p >= BUY_P_DEATH_BLOCK)
     return {
       ok: false,
       code: "too_risky",
       p: pred.p,
-      message: `P(dead at day 7) is ${formatPctInt(pred.p)}. At or above ${formatPctInt(BUY_P_DEATH_BLOCK)} no buy is offered.`,
+      h: pred.h,
+      message: `${headLabel(pred.h)} is ${formatPctInt(pred.p)}. At or above ${formatPctInt(BUY_P_DEATH_BLOCK)} no buy is offered.`,
+    };
+  if (quote.sizingBlock !== null)
+    return {
+      ok: false,
+      code: "sizing_unavailable",
+      p: pred.p,
+      h: pred.h,
+      message: `${quote.sizingBlock} Without a size cap no buy is offered.`,
     };
   const sizing = sizeFromPrediction(
     { p: pred.p, lgd: pred.lgd, lgdP90: pred.lgdP90, survivorLoss: pred.survivorLoss },
@@ -121,17 +140,20 @@ export function decideBuy(quote: BuyQuote, budgetUsd: number): BuyDecision {
       ok: false,
       code: "sizing_unavailable",
       p: pred.p,
-      message: `${SIZING_UNAVAILABLE_COPY}. Without a size cap no buy is offered.`,
+      h: pred.h,
+      message: `${SIZING_UNAVAILABLE}. Without a size cap no buy is offered.`,
     };
   if (sizing.sStar < S_MIN_USD)
     return {
       ok: false,
       code: "no_size",
       p: pred.p,
+      h: pred.h,
       message: `No position fits a ${formatUsd(b.data)} risk budget: even $1 has a higher expected loss.`,
     };
   return {
     ok: true,
+    h: pred.h,
     p: pred.p,
     budgetUsd: b.data,
     sStar: sizing.sStar,
@@ -191,7 +213,7 @@ export function formatUsdCents(v: number): string {
 /** Blink / summary line: P, S*, EL and Tail with the estimate label (BUILD_SPEC §10.1, CLAUDE.md rule 6). */
 export function buySummary(d: Extract<BuyDecision, { ok: true }>): string {
   return (
-    `P(dead at day 7) ${formatPctInt(d.p)} · max size for ${formatUsd(d.budgetUsd)} risk: ${formatUsdCents(d.sStar)} · ` +
+    `${headLabel(d.h)} ${formatPctInt(d.p)} · max size for ${formatUsd(d.budgetUsd)} risk: ${formatUsdCents(d.sStar)} · ` +
     `expected loss ${formatUsdCents(d.el)} · if it dies ≈ ${formatUsdCents(d.tail)}`
   );
 }

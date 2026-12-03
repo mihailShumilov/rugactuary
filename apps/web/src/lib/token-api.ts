@@ -1,0 +1,57 @@
+import { CohortsResponse, SizeResponse, TokenReport } from "@rug-actuary/core";
+import { queryOptions } from "@tanstack/react-query";
+import type { z } from "zod";
+
+/** HTTP failure with the API's `{ error: { code, message } }` body when there is one. */
+export class ApiError extends Error {
+  override name = "ApiError";
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function getJson<T>(url: string, schema: z.ZodType<T>): Promise<T> {
+  const res = await fetch(url);
+  if (!res.ok) {
+    let code = "http_error";
+    let message = `Request failed (${res.status})`;
+    try {
+      const body = (await res.json()) as { error?: { code?: string; message?: string } };
+      code = body.error?.code ?? code;
+      message = body.error?.message ?? message;
+    } catch {
+      // not JSON: keep the generic message
+    }
+    throw new ApiError(res.status, code, message);
+  }
+  return schema.parse(await res.json());
+}
+
+/** Risk report staleTime 60 s (BUILD_SPEC §11.4); 4xx are not retried (main.tsx). */
+export const tokenQuery = (mint: string) =>
+  queryOptions({
+    queryKey: ["token", mint],
+    queryFn: () => getJson(`/api/token/${encodeURIComponent(mint)}`, TokenReport),
+    staleTime: 60_000,
+  });
+
+export const sizeQuery = (mint: string, budget: number) =>
+  queryOptions({
+    queryKey: ["token-size", mint, budget],
+    queryFn: () => getJson(`/api/token/${encodeURIComponent(mint)}/size?budget=${budget}`, SizeResponse),
+    staleTime: 30_000,
+  });
+
+export const cohortsQuery = () =>
+  queryOptions({
+    queryKey: ["cohorts"],
+    queryFn: () => getJson("/api/cohorts", CohortsResponse),
+    staleTime: 3_600_000,
+  });
+
+export type OkReport = Extract<TokenReport, { status: "ok" }>;
+export type CohortCurveData = NonNullable<OkReport["cohort"]["curve"]>;

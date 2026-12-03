@@ -18,8 +18,9 @@ import {
   ESTIMATE_LABEL,
   formatPctInt,
   formatUsdCents,
+  headLabel,
   NOT_ADVICE,
-  OUT_OF_SAMPLE_NOTE,
+  NOT_VALIDATED_NOTE,
   shortAddress,
 } from "@rug-actuary/core";
 import {
@@ -70,7 +71,7 @@ const BudgetQuery = z.strictObject({ budget: BudgetUsd });
 
 function headline(d: BuyDecision): string | null {
   if (d.ok) return `${buySummary(d)}.`;
-  return d.p === null ? null : `P(dead at day 7) ${formatPctInt(d.p)}.`;
+  return d.p === null || d.h === null ? null : `${headLabel(d.h)} ${formatPctInt(d.p)}.`;
 }
 
 /** GET metadata from a quote. Pure given the decisions; exported for tests. */
@@ -86,7 +87,8 @@ export function blinkMetadata(a: {
   const refDecision = ref?.decision;
   const lines = [
     refDecision ? headline(refDecision) : null,
-    `${ESTIMATE_LABEL}, ${NOT_ADVICE}. ${OUT_OF_SAMPLE_NOTE}.`,
+    `${ESTIMATE_LABEL}, ${NOT_ADVICE}.`,
+    refDecision?.h === 168 ? `7-day head: ${NOT_VALIDATED_NOTE.toLowerCase()}.` : null,
     a.synthetic ? "Synthetic fixture data (offline demo)." : ATTRIBUTION,
   ].filter((x): x is string => x !== null);
   const title = `Rug Actuary · ${a.symbol ? `$${a.symbol}` : shortAddress(a.mint)}${a.synthetic ? " (fixtures)" : ""}`;

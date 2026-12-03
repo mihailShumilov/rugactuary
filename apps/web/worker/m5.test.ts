@@ -19,13 +19,19 @@ import { describe, expect, it, vi } from "vitest";
 import { actionsRoutes } from "./actions";
 import { app } from "./app";
 import { buyRoutes } from "./buy";
-import { fixtureQuote } from "./buy-quote";
 import type { BuyBindings, BuyDeps } from "./buy-service";
 import { RPC_MAX_BODY_BYTES, rpcProxyRoutes } from "./rpc-proxy";
 
 const MINT = testAddress(77);
 const ACCOUNT = testAddress(42);
-const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+// Fixture token pack demo mints (fixtures/web/token-pack.json): a trained model, the M0 base-rate model, an
+// out-of-scope pool and a pool without a committed forecast.
+const DEMO = {
+  trained: "D1Lwiy2FivhQWqSGrAzB1obxFftqvzYwid5XVSBQouYs",
+  baserate: "J4apmk1DXYE2YY631fW1T1mD4We5wPPsAb625kvwaTtD",
+  outOfScope: "6ntwLhJZgz4DEASGDw3T2DzjdJFths6G7MWP1vEDQUte",
+  late: "D3wGFjf4mk1uYzDorkLqzgGu9JsG5kv554bjgqApensW",
+} as const;
 const SOL_PX = 150;
 const LIVE: BuyBindings = { MODE: "live", PUBLIC_BASE_URL: "https://ra.example" };
 const FIX: BuyBindings = { MODE: "fixtures" };
@@ -36,6 +42,7 @@ const trained = (over: Partial<NonNullable<BuyQuote["prediction"]>> = {}): BuyQu
   pool: testAddress(3),
   scope: { in: true, reason: null },
   prediction: {
+    h: 72,
     p: 0.4,
     lgd: 0.85,
     lgdP90: 0.97,
@@ -46,6 +53,7 @@ const trained = (over: Partial<NonNullable<BuyQuote["prediction"]>> = {}): BuyQu
     ...over,
   },
   market: { reserveT0Usd: 150_000, fee: 0.0025, feeAssumed: false },
+  sizingBlock: null,
   synthetic: false,
 });
 
@@ -112,14 +120,14 @@ describe("actions.json and preflight", () => {
 
 describe("GET /api/actions/size/:mint", () => {
   it("fixtures: spec-valid metadata with P, S*, EL, Tail, estimate label and budget buttons", async () => {
-    const res = await app.request(`/api/actions/size/${MINT}`, {}, FIX);
+    const res = await app.request(`/api/actions/size/${DEMO.trained}`, {}, FIX);
     expect(res.status).toBe(200);
     expectActionHeaders(res);
     expect(res.headers.get("x-rug-actuary-mode")).toBe("fixtures");
     const body = ActionGetResponse.parse(await res.json());
     expect(body.icon).toBe("http://localhost/blink-icon.png");
-    expect(body.title).toMatch(/^Rug Actuary · \$FX\d{3} \(fixtures\)$/);
-    expect(body.description).toMatch(/P\(dead at day 7\) \d+%/);
+    expect(body.title).toBe("Rug Actuary · D1Lw…ouYs (fixtures)");
+    expect(body.description).toMatch(/P\(dead at hour 72\) \d+%/);
     expect(body.description).toContain("expected loss");
     expect(body.description).toContain("if it dies");
     expect(body.description).toContain("Rug Actuary estimate, not financial advice");
@@ -129,16 +137,16 @@ describe("GET /api/actions/size/:mint", () => {
     expect(actions.length).toBeGreaterThanOrEqual(2);
     expect(actions.every((a) => a.type === "transaction")).toBe(true);
     const param = actions.at(-1);
-    expect(param?.href).toBe(`http://localhost/api/actions/size/${MINT}?budget={budget}`);
+    expect(param?.href).toBe(`http://localhost/api/actions/size/${DEMO.trained}?budget={budget}`);
     expect(param?.parameters?.[0]).toMatchObject({ name: "budget", required: true, min: 1, max: 1000 });
     for (const a of actions.slice(0, -1)) expect(a.label).toMatch(/^\$\d+ risk · ape \$[\d,.]+ \(capped\)$/);
   });
 
   it("disables the action for an out-of-scope (major) token", async () => {
-    const res = await app.request(`/api/actions/size/${USDC}`, {}, FIX);
+    const res = await app.request(`/api/actions/size/${DEMO.outOfScope}`, {}, FIX);
     const body = ActionGetResponse.parse(await res.json());
     expect(body.disabled).toBe(true);
-    expect(body.error?.message).toMatch(/Out of scope/);
+    expect(body.error?.message).toMatch(/^Outside model scope/);
     expect(body.links).toBeUndefined();
   });
 
@@ -159,7 +167,7 @@ describe("GET /api/actions/size/:mint", () => {
       await (await mount(deps).request(`/api/actions/size/${MINT}`, {}, LIVE)).json(),
     );
     expect(body.disabled).toBe(true);
-    expect(body.description).toContain("P(dead at day 7) 96%");
+    expect(body.description).toContain("P(dead at hour 72) 96%");
   });
 
   it("rejects an invalid mint and unknown query params with ActionError + CORS", async () => {
@@ -174,7 +182,7 @@ describe("GET /api/actions/size/:mint", () => {
 
 describe("POST /api/actions/size/:mint", () => {
   it("fixtures: clear error, no transaction", async () => {
-    const res = await app.request(`/api/actions/size/${MINT}?budget=25`, post({ account: ACCOUNT }), FIX);
+    const res = await app.request(`/api/actions/size/${DEMO.trained}?budget=25`, post({ account: ACCOUNT }), FIX);
     expect(res.status).toBe(422);
     expectActionHeaders(res);
     expect(((await res.json()) as { message: string }).message).toMatch(/^fixtures: no transaction/);
@@ -294,7 +302,7 @@ describe("POST /api/buy/build", () => {
       LIVE,
     );
     expect(strict.status).toBe(400);
-    const fx = await app.request("/api/buy/build", post({ mint: MINT, account: ACCOUNT, budget_usd: 25 }), FIX);
+    const fx = await app.request("/api/buy/build", post({ mint: DEMO.trained, account: ACCOUNT, budget_usd: 25 }), FIX);
     expect(fx.status).toBe(422);
     expect(await fx.json()).toMatchObject({ error: { code: "fixtures_no_transaction" } });
   });
@@ -384,9 +392,46 @@ describe("POST /api/rpc", () => {
   });
 });
 
-describe("fixture quotes", () => {
-  it("are deterministic and synthetic", () => {
-    expect(fixtureQuote(MINT, 1000)).toEqual(fixtureQuote(MINT, 1000));
-    expect(fixtureQuote(MINT, 1000).synthetic).toBe(true);
+describe("one S* for page, Blink and buy cap (fixtures token pack)", () => {
+  it("Blink button S* equals /api/token/:mint/size S* for each budget", async () => {
+    const blink = ActionGetResponse.parse(
+      await (await app.request(`/api/actions/size/${DEMO.trained}`, {}, FIX)).json(),
+    );
+    const buttons = (blink.links?.actions ?? []).slice(0, -1);
+    expect(buttons).toHaveLength(3);
+    for (const [i, budget] of [10, 25, 50].entries()) {
+      const size = (await (await app.request(`/api/token/${DEMO.trained}/size?budget=${budget}`, {}, FIX)).json()) as {
+        available: boolean;
+        s_star: number;
+      };
+      expect(size.available).toBe(true);
+      const shown = `$${size.s_star.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      expect(buttons[i]?.label).toBe(`$${budget} risk · ape ${shown} (capped)`);
+    }
+  });
+
+  it("the M0 base-rate token: Blink disabled with the page's reason, buy refused", async () => {
+    const blink = ActionGetResponse.parse(
+      await (await app.request(`/api/actions/size/${DEMO.baserate}`, {}, FIX)).json(),
+    );
+    expect(blink.disabled).toBe(true);
+    expect(blink.error?.message).toContain("Sizing available with the first trained model");
+    const size = (await (await app.request(`/api/token/${DEMO.baserate}/size?budget=50`, {}, FIX)).json()) as {
+      available: boolean;
+    };
+    expect(size.available).toBe(false);
+    const res = await app.request(
+      "/api/buy/build",
+      post({ mint: DEMO.baserate, account: ACCOUNT, budget_usd: 25 }),
+      FIX,
+    );
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ error: { code: "sizing_unavailable" } });
+  });
+
+  it("a token without a committed forecast is disabled", async () => {
+    const blink = ActionGetResponse.parse(await (await app.request(`/api/actions/size/${DEMO.late}`, {}, FIX)).json());
+    expect(blink.disabled).toBe(true);
+    expect(blink.error?.message).toMatch(/No committed Rug Actuary estimate/);
   });
 });

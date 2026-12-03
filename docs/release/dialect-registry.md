@@ -32,7 +32,7 @@ Prices the risk of long-tail Solana tokens and caps your buy: max size for your 
 the loss if it dies.
 
 **Long description:**
-Rug Actuary estimates the probability that a long-tail Solana token is dead at day 7 (a Rug Actuary estimate,
+Rug Actuary estimates the probability that a long-tail Solana token is dead within the model's loss horizon (72 hours today; a Rug Actuary estimate,
 not financial advice) and turns it into a position cap: for a risk budget you choose ($10, $25, $50 or custom),
 it shows the largest position whose expected loss fits that budget, plus the loss if the token dies. The buy
 button builds an unsigned Jupiter swap from SOL that is capped at that size and carries an on-chain memo with the
