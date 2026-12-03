@@ -17,7 +17,7 @@ import {
 } from "@rug-actuary/core";
 import { parseMemo } from "@rug-actuary/solana";
 import { beforeAll, describe, expect, it } from "vitest";
-import { app } from "./app";
+import { API_RATE_LIMIT, app } from "./app";
 import { type FixtureTables, loadFixtureTables } from "./data/fixture-source";
 
 const env = { MODE: "fixtures" };
@@ -286,5 +286,58 @@ describe("GET /api/status", () => {
     const s = StatusResponse.parse(await res.json());
     expect(s.gate).toEqual({ available: false, reason: "fixtures mode" });
     expect(s.latest.commit?.kind).toBe("commit");
+  });
+});
+
+describe("per-IP rate limit on /api/*", () => {
+  /** In-memory stand-in for the Workers Rate Limiting binding. */
+  function fakeLimiter(limit: number) {
+    const counts = new Map<string, number>();
+    const keys: string[] = [];
+    return {
+      keys,
+      limit: async ({ key }: { key: string }) => {
+        keys.push(key);
+        const n = counts.get(key) ?? 0;
+        if (n >= limit) return { success: false };
+        counts.set(key, n + 1);
+        return { success: true };
+      },
+    };
+  }
+  const req = (path: string, bindings: Record<string, unknown>, ip: string) =>
+    app.request(path, { headers: { "cf-connecting-ip": ip } }, bindings);
+
+  it("keys by CF-Connecting-IP and answers a typed 429 with retry-after once the limit is hit", async () => {
+    const limiter = fakeLimiter(2);
+    const b = { MODE: "fixtures", API_LIMITER: limiter };
+    expect((await req("/api/health", b, "1.1.1.1")).status).toBe(200);
+    expect((await req("/api/health", b, "1.1.1.1")).status).toBe(200);
+    const res = await req("/api/health", b, "1.1.1.1");
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toBe(String(API_RATE_LIMIT.periodS));
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(await res.json()).toMatchObject({ error: { code: "rate_limited" } });
+    expect((await req("/api/health", b, "2.2.2.2")).status).toBe(200);
+    expect(limiter.keys).toContain("api:2.2.2.2");
+  });
+
+  it("does not limit public files, and fails open if the limiter throws", async () => {
+    const file = t.batches.find((x) => x.kind === "commit");
+    const pub = await req(
+      `/public/batches/${file?.batch_id}.jsonl`,
+      { MODE: "fixtures", API_LIMITER: fakeLimiter(0) },
+      "3.3.3.3",
+    );
+    expect(pub.status).toBe(200);
+    const broken = {
+      MODE: "fixtures",
+      API_LIMITER: {
+        limit: async () => {
+          throw new Error("limiter down");
+        },
+      },
+    };
+    expect((await req("/api/health", broken, "3.3.3.3")).status).toBe(200);
   });
 });

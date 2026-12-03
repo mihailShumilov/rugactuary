@@ -5,6 +5,4 @@ interface Env {
   ADMIN_TOKEN?: string;
   PUBLIC_BASE_URL?: string;
   MODEL_HASH?: string;
-  // Public (not secret): the committer fee payer, shown in the verify one-liner.
-  COMMITTER_ADDRESS?: string;
 }

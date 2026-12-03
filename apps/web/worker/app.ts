@@ -36,10 +36,15 @@ import { fixtureSource, loadFixtureTables } from "./data/fixture-source";
 import { type BatchRow, batchFileKey, type DataSource, manifestKey } from "./data/source";
 import { assembleTrackRecord } from "./track-record";
 
-export type WebBindings = Pick<
-  Env,
-  "MODE" | "MODEL_HASH" | "DB" | "PUBLIC" | "CG_GATE" | "PUBLIC_BASE_URL" | "COMMITTER_ADDRESS"
->;
+export type WebBindings = Pick<Env, "MODE" | "MODEL_HASH" | "DB" | "PUBLIC" | "CG_GATE" | "PUBLIC_BASE_URL"> & {
+  /** Absent in MODE=fixtures (no committer: fixture transactions are synthetic). */
+  COMMITTER_ADDRESS?: string;
+  /** Workers Rate Limiting binding; absent in MODE=fixtures, where /api/* is not limited. */
+  API_LIMITER?: RateLimit;
+};
+
+/** Documented in BUILD_SPEC §12; must match `ratelimits` in wrangler.jsonc. */
+export const API_RATE_LIMIT = { limit: 120, periodS: 60 } as const;
 type AppEnv = { Bindings: WebBindings };
 type C = Context<AppEnv>;
 
@@ -174,11 +179,42 @@ app.use("*", async (c, next) => {
   c.header("referrer-policy", "strict-origin-when-cross-origin");
 });
 
-app.use("/api/*", async (c, next) => {
-  await next();
-  c.header("x-rug-actuary-mode", c.env.MODE);
-  c.header("x-model-hash", c.env.MODEL_HASH ?? "none");
-});
+// Per-IP rate limit on /api/* (approximate, per Cloudflare location). Fails open if the limiter itself errors.
+app.use(
+  "/api/*",
+  async (c, next) => {
+    const limiter = c.env.API_LIMITER;
+    if (limiter) {
+      const ip = c.req.header("cf-connecting-ip") ?? "unknown";
+      let allowed = true;
+      try {
+        allowed = (await limiter.limit({ key: `api:${ip}` })).success;
+      } catch (e) {
+        console.error(
+          JSON.stringify({
+            level: "error",
+            event: "api.ratelimit_failed",
+            error: e instanceof Error ? e.name : "unknown",
+          }),
+        );
+      }
+      if (!allowed) {
+        c.header("retry-after", String(API_RATE_LIMIT.periodS));
+        throw new ApiFailure(
+          429,
+          "rate_limited",
+          `Too many requests: limit is ${API_RATE_LIMIT.limit} per ${API_RATE_LIMIT.periodS} s per IP`,
+        );
+      }
+    }
+    await next();
+  },
+  async (c, next) => {
+    await next();
+    c.header("x-rug-actuary-mode", c.env.MODE);
+    c.header("x-model-hash", c.env.MODEL_HASH ?? "none");
+  },
+);
 
 app.onError((err, c) => {
   if (err instanceof ApiFailure) {

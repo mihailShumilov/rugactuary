@@ -19,14 +19,19 @@
   "durable_objects": {
     "bindings": [{ "name": "CG_GATE", "class_name": "CoinGeckoGate", "script_name": "rug-actuary-engine" }]
   },
-  "vars": { "MODE": "live" },
-  // `pnpm demo`: CLOUDFLARE_ENV=fixtures. Offline, no D1/R2/DO, no keys.
+  // COMMITTER_ADDRESS is public (the committer's fee payer), shown in the verify one-liner.
+  "vars": { "MODE": "live", "COMMITTER_ADDRESS": "Bbjw92wJBskZK3obt5FyELXvGa9uiWwiSoj8Jfi2ytMN" },
+  // Per-IP limit on /api/* (BUILD_SPEC §12): 120 requests per 60 s per Cloudflare location.
+  "ratelimits": [{ "name": "API_LIMITER", "namespace_id": "4201", "simple": { "limit": 120, "period": 60 } }],
+  // `pnpm demo`: CLOUDFLARE_ENV=fixtures. Offline, no D1/R2/DO/rate limiter, no keys. No COMMITTER_ADDRESS:
+  // fixture transactions are synthetic and not signed by the real committer.
   "env": {
     "fixtures": {
       "vars": { "MODE": "fixtures" },
       "d1_databases": [],
       "r2_buckets": [],
-      "durable_objects": { "bindings": [] }
+      "durable_objects": { "bindings": [] },
+      "ratelimits": []
     }
   }
   // routes / custom_domain: add when the domain is bought
