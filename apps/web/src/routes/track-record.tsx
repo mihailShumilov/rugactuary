@@ -13,6 +13,7 @@ import { ExternalLink } from "lucide-react";
 import type { ReactNode } from "react";
 import { CopyCommand } from "@/components/copy-command";
 import { ReliabilityDiagram, reliabilityTakeaway } from "@/components/reliability-diagram";
+import { Roadmap } from "@/components/token/roadmap";
 import { ModeBanner } from "@/components/token/ui";
 import { Button } from "@/components/ui/button";
 import { batchesQuery, trackRecordQuery } from "@/lib/api";
@@ -102,16 +103,32 @@ function TrackRecordBody({ data }: { data: TrackRecord }) {
         </p>
       )}
 
-      {data.empty && (
-        <section className="mt-8 rounded-lg border-2 bg-surface p-6">
-          <h2 className="text-lg font-medium">No committed forecasts yet</h2>
-          <p className="mt-2 text-sm text-muted">
-            The first commit batch appears here once its Memo transaction confirms. Outcomes follow when each forecast
-            window closes (24 hours, 72 hours and 7 days after the commit).
-          </p>
-        </section>
+      {data.empty ? (
+        <>
+          <div className="mt-8">
+            <Roadmap
+              title="how this fills in"
+              takeaway="Each step appears here with its on-chain link once it happens."
+            />
+          </div>
+          <section className="mt-6 grid items-start gap-4 lg:grid-cols-2">
+            <ProtocolCard protocol={data.protocol} />
+            <ConfirmatorySection data={data} />
+          </section>
+          {data.scope_unknown.length + data.out_of_scope.length > 0 ? <SkipsSection data={data} /> : null}
+        </>
+      ) : (
+        <TrackRecordFull data={data} base={base} committerFlag={committerFlag} />
       )}
+    </>
+  );
+}
 
+function TrackRecordFull({ data, base, committerFlag }: { data: TrackRecord; base: string; committerFlag: string }) {
+  const withRows = data.heads.filter((h) => h.pooled.sample !== "no_data" || h.by_model.length > 0);
+  const without = data.heads.filter((h) => !withRows.includes(h));
+  return (
+    <>
       <section aria-labelledby="summary-title" className="mt-8">
         <h2 id="summary-title" className="sr-only">
           Summary
@@ -130,8 +147,8 @@ function TrackRecordBody({ data }: { data: TrackRecord }) {
 
       <section className="mt-6 grid gap-4 lg:grid-cols-2">
         <ProtocolCard protocol={data.protocol} />
-        <div className="rounded-lg border-2 bg-surface p-5">
-          <h2 className="text-base font-medium">Verify it yourself</h2>
+        <div className="rounded-lg border-2 border-border bg-surface p-5 shadow-sticker-ink">
+          <h2 className="text-base font-extrabold tracking-tight">Verify it yourself</h2>
           <p className="mt-1 text-sm text-muted">
             The open-source verifier downloads the public batch file, recomputes the Merkle root and compares it with
             the Memo read from the chain through your own RPC.
@@ -154,13 +171,33 @@ function TrackRecordBody({ data }: { data: TrackRecord }) {
         </div>
       </section>
 
-      <ConfirmatorySection data={data} />
+      <div className="mt-6">
+        <ConfirmatorySection data={data} />
+      </div>
 
-      {data.heads.map((head) => (
+      {withRows.map((head) => (
         <HeadSection key={head.h} head={head} />
       ))}
+      {without.length > 0 ? (
+        <section aria-labelledby="pending-heads-title" className="mt-12">
+          <h2 id="pending-heads-title" className="text-lg font-extrabold tracking-tight">
+            Heads without outcomes yet
+          </h2>
+          <ul className="mt-3 grid gap-3 md:grid-cols-3">
+            {without.map((head) => (
+              <li key={head.h} className="rounded-lg border-2 border-border bg-surface p-4 shadow-sticker-ink">
+                <p className="font-bold">P({head.label})</p>
+                <p className="mt-1 text-sm text-muted">
+                  No forecast for this head has resolved yet; outcomes are committed when each window closes.
+                </p>
+                {head.caveat && <p className="mt-2 text-xs text-risk-mid">{head.caveat}</p>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
-      <ValidationSection entries={data.validation} />
+      {data.validation.length > 0 ? <ValidationSection entries={data.validation} /> : null}
       <SkipsSection data={data} />
       <BatchesSection />
     </>
@@ -195,8 +232,8 @@ function TxLink({ batch }: { batch: BatchSummary }) {
 
 function ProtocolCard({ protocol }: { protocol: BatchSummary | null }) {
   return (
-    <div className="rounded-lg border-2 bg-surface p-5">
-      <h2 className="text-base font-medium">Protocol P1 commitment</h2>
+    <div className="rounded-lg border-2 border-border bg-surface p-5 shadow-sticker-ink">
+      <h2 className="text-base font-extrabold tracking-tight">Protocol P1 commitment</h2>
       {protocol ? (
         <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
           <dt className="text-muted">sha256</dt>
@@ -249,14 +286,14 @@ function HeadSection({ head }: { head: TrackRecordHead }) {
   const id = `head-${head.h}`;
   return (
     <section aria-labelledby={id} className="mt-12">
-      <h2 id={id} className="text-lg font-medium">
+      <h2 id={id} className="text-lg font-extrabold tracking-tight">
         P({head.label})
       </h2>
       {head.caveat && <p className="mt-1 text-sm text-risk-mid">{head.caveat}</p>}
 
       <div className="mt-4 rounded-lg border-2 bg-surface p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-base font-medium">All model hashes, pooled</h3>
+          <h3 className="text-base font-extrabold tracking-tight">All model hashes, pooled</h3>
           <SampleBadge cell={c} />
         </div>
 
@@ -501,7 +538,7 @@ const VALIDATION_FLAG: Record<ValidationEntry["flags"][number], string> = {
 function ValidationSection({ entries }: { entries: ValidationEntry[] }) {
   return (
     <section aria-labelledby="validation-title" className="mt-12">
-      <h2 id="validation-title" className="text-lg font-medium">
+      <h2 id="validation-title" className="text-lg font-extrabold tracking-tight">
         Out-of-sample validation
       </h2>
       <p className="mt-1 text-sm text-muted">
@@ -557,17 +594,14 @@ function ConfirmatorySection({ data }: { data: TrackRecord }) {
   const r = data.confirmatory.result;
   const s = data.snapshots;
   return (
-    <section aria-labelledby="confirmatory-title" className="mt-6 rounded-lg border-2 bg-surface p-5">
-      <h2 id="confirmatory-title" className="text-base font-medium">
+    <section
+      aria-labelledby="confirmatory-title"
+      className="rounded-lg border-2 border-border bg-surface p-5 shadow-sticker-ink"
+    >
+      <h2 id="confirmatory-title" className="text-base font-extrabold tracking-tight">
         Pre-registered confirmatory test (protocol P1 §7)
       </h2>
       <p className="mt-2 text-sm">{data.confirmatory.verdict}</p>
-      {!r && (
-        <p className="mt-2 text-xs text-muted">
-          Primary head {data.confirmatory.head} h; the {data.confirmatory.fallback_head} h head is used only if the{" "}
-          {data.confirmatory.head} h rows miss the minimum sample.
-        </p>
-      )}
       {r && (
         <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
           <dt className="text-muted">Head</dt>
@@ -636,14 +670,17 @@ function ConfirmatorySection({ data }: { data: TrackRecord }) {
 }
 
 function SkipsSection({ data }: { data: TrackRecord }) {
+  const perModel = !data.empty;
   return (
     <section aria-labelledby="skips-title" className="mt-12">
-      <h2 id="skips-title" className="text-lg font-medium">
+      <h2 id="skips-title" className="text-lg font-extrabold tracking-tight">
         Decision points without a committed forecast
       </h2>
       <p className="mt-1 text-sm text-muted">
-        Every skipped point is counted. In-scope skips (for example a commit that could not confirm within an hour of
-        t0) are listed per model above.
+        Every skipped point is counted.
+        {perModel
+          ? " In-scope skips (for example a commit that could not confirm within an hour of t0) are listed per model above."
+          : ""}
       </p>
       <div className="mt-4 grid gap-4 md:grid-cols-2">
         <ReasonList
@@ -690,7 +727,7 @@ function BatchesSection() {
   const batches = q.data?.pages.flatMap((p) => p.batches) ?? [];
   return (
     <section aria-labelledby="batches-title" className="mt-12">
-      <h2 id="batches-title" className="text-lg font-medium">
+      <h2 id="batches-title" className="text-lg font-extrabold tracking-tight">
         On-chain batches
       </h2>
       <p className="mt-1 text-sm text-muted">

@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { lazy, Suspense, useState } from "react";
 import { CommitReceipt } from "@/components/token/commit-receipt";
 import { DataXray } from "@/components/token/data-xray";
 import { DriverList } from "@/components/token/driver-list";
+import { MintSearch } from "@/components/token/mint-search";
 import { RiskHero } from "@/components/token/risk-hero";
 import { SizingCalculator } from "@/components/token/sizing-calculator";
 import { AddressChip, Card, ModeBanner, Sticker } from "@/components/token/ui";
@@ -35,12 +36,12 @@ function PageSkeleton() {
 function Notice({ title, children, tone }: { title: string; children: React.ReactNode; tone?: "alert" }) {
   return (
     <div className="min-h-[80dvh]">
-      <Card shadow="pink" role={tone === "alert" ? "alert" : undefined} className="min-h-[30rem] max-w-3xl">
+      <Card shadow="pink" role={tone === "alert" ? "alert" : undefined} className="max-w-3xl">
         <Sticker>{title}</Sticker>
         <div className="mt-4 space-y-3 text-base">{children}</div>
-        <Button asChild className="mt-6">
-          <Link to="/">check another token</Link>
-        </Button>
+        <div className="mt-6 border-t-2 border-dashed border-border pt-4">
+          <MintSearch />
+        </div>
       </Card>
     </div>
   );

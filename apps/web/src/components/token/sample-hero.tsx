@@ -2,7 +2,6 @@ import { ESTIMATE_LABEL, formatPctInt } from "@rug-actuary/core";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
-import { ShareCardView } from "./share-card";
 import { riskOf, Sticker } from "./ui";
 import { usePointerTilt } from "./use-tilt";
 
@@ -35,72 +34,65 @@ export function SampleHero() {
   const tiltRef = usePointerTilt<HTMLElement>();
   const risk = riskOf(head.p);
   return (
-    <section aria-labelledby="sample-title" className="mt-16">
+    <section aria-labelledby="sample-title">
       <h2 id="sample-title" className="sr-only">
         Sample report
       </h2>
-      <div className="grid items-start gap-8 lg:grid-cols-12">
-        <article
-          ref={tiltRef}
-          className="foil-border holo-edge tilt relative rounded-lg border-4 border-transparent bg-ink p-4 text-on-ink shadow-sticker-pink-sm md:rounded-xl md:p-6 md:shadow-sticker-pink lg:col-span-8"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <Sticker>sample numbers, not a live token</Sticker>
-            <span className="rounded-full border-2 border-on-ink px-3 py-1 font-mono text-sm">{SAMPLE.ticker}</span>
-          </div>
-          <div role="tablist" aria-label="Sample forecast horizon" className="mt-5 flex gap-2">
-            {SAMPLE.heads.map((x) => (
-              <button
-                key={x.h}
-                role="tab"
-                type="button"
-                aria-selected={x.h === h}
-                onClick={() => setH(x.h)}
-                className={cn(
-                  "rounded-full border-2 border-on-ink px-4 py-1 font-mono text-sm font-medium",
-                  x.h === h ? "bg-on-ink text-ink" : "bg-transparent text-on-ink hover:bg-on-ink/15",
-                )}
-              >
-                {x.label}
-              </button>
-            ))}
-          </div>
-          <p className="mt-6 text-base text-on-ink/80">chance it's dead at hour {head.h}</p>
-          <div className="flex flex-wrap items-end gap-x-6 gap-y-2">
-            <p className="holo-text font-extrabold leading-[0.85] tracking-[-0.06em] tabular-nums text-[112px] sm:text-[140px] md:text-[160px]">
-              <span aria-hidden>{formatPctInt(head.p)}</span>
-              <span className="sr-only">
-                {formatPctInt(head.p)} chance it is dead at hour {head.h} (sample), {risk.word}
-              </span>
-            </p>
-            <div className="mb-2 w-full max-w-[22rem] rotate-2 rounded-md border-2 border-sticker-ink bg-sticker-pink p-4 text-ink sm:w-auto">
-              <p className="text-base font-extrabold">
-                in a bad death (90th pct) <span className="whitespace-nowrap">you lose ≈</span>
-              </p>
-              <p className="font-mono text-4xl font-bold leading-tight">{usd(SAMPLE.tail)}</p>
-              <p className="mt-1 text-sm font-bold">expected loss {usd(SAMPLE.el)}</p>
-              <p className="mt-1 text-sm">
-                at max size {usd(SAMPLE.maxSize)} for a {usd(SAMPLE.maxLoss)} max loss if it dies · {ESTIMATE_LABEL}
-              </p>
-            </div>
-          </div>
-          <p className="mt-4 flex flex-wrap items-center gap-x-3 text-sm">
-            <span className="font-mono text-on-ink/80">{ESTIMATE_LABEL} · sample</span>
-            <span className={cn("font-bold", risk.text)}>{risk.word}</span>
+      <article
+        ref={tiltRef}
+        className="foil-border holo-edge tilt relative rounded-lg border-4 border-transparent bg-ink p-4 text-on-ink shadow-sticker-pink-sm md:rounded-xl md:p-6 md:shadow-sticker-pink"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <Sticker>sample numbers, not a live token</Sticker>
+          <span className="rounded-full border-2 border-on-ink px-3 py-1 font-mono text-sm">{SAMPLE.ticker}</span>
+        </div>
+        <div role="tablist" aria-label="Sample forecast horizon" className="mt-4 flex gap-2">
+          {SAMPLE.heads.map((x) => (
+            <button
+              key={x.h}
+              role="tab"
+              type="button"
+              aria-selected={x.h === h}
+              onClick={() => setH(x.h)}
+              className={cn(
+                "rounded-full border-2 border-on-ink px-4 py-1 font-mono text-sm font-medium",
+                x.h === h ? "bg-on-ink text-ink" : "bg-transparent text-on-ink hover:bg-on-ink/15",
+              )}
+            >
+              {x.label}
+            </button>
+          ))}
+        </div>
+        <p className="mt-4 text-base text-on-ink/80">chance it's dead at hour {head.h}</p>
+        <p className="holo-text font-extrabold leading-[0.85] tracking-[-0.06em] tabular-nums text-[112px] sm:text-[128px]">
+          <span aria-hidden>{formatPctInt(head.p)}</span>
+          <span className="sr-only">
+            {formatPctInt(head.p)} chance it is dead at hour {head.h} (sample), {risk.word}
+          </span>
+        </p>
+        <div className="mt-3 rotate-1 rounded-md border-2 border-sticker-ink bg-sticker-pink p-4 text-ink">
+          <p className="text-base font-extrabold">
+            in a bad death (90th pct) <span className="whitespace-nowrap">you lose ≈</span>
           </p>
-        </article>
-
-        <div className="flex flex-col gap-6 lg:col-span-4">
-          <ShareCardView label={`${SAMPLE.ticker} · sample`} p={head.p} h={head.h} />
-          <p className="text-sm text-muted">
-            every report ends in a card like this one. paste a mint above to get the real numbers, or read the{" "}
-            <Link to="/track-record" className="text-link underline underline-offset-2">
-              committed track record
-            </Link>
-            .
+          <p className="font-mono text-4xl font-bold leading-tight">{usd(SAMPLE.tail)}</p>
+          <p className="mt-1 text-sm font-bold">expected loss {usd(SAMPLE.el)}</p>
+          <p className="mt-1 text-sm">
+            at max size {usd(SAMPLE.maxSize)} for a {usd(SAMPLE.maxLoss)} max loss if it dies · {ESTIMATE_LABEL}
           </p>
         </div>
-      </div>
+        <p className="mt-4 flex flex-wrap items-center gap-x-3 text-sm">
+          <span className="font-mono text-on-ink/80">{ESTIMATE_LABEL} · sample</span>
+          <span className={cn("font-bold", risk.text)}>{risk.word}</span>
+        </p>
+      </article>
+      <p className="mt-4 text-sm text-muted">
+        every report looks like this and ends in a shareable odds card. paste a mint to get the real numbers, or read
+        the{" "}
+        <Link to="/track-record" className="text-link underline underline-offset-2">
+          committed track record
+        </Link>
+        .
+      </p>
     </section>
   );
 }

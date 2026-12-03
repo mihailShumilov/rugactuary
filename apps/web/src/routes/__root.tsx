@@ -22,9 +22,15 @@ function RootLayout() {
             <span aria-hidden className="holo-fill inline-block size-3 rounded-full border-2 border-border" />
             rug actuary
           </Link>
-          <nav aria-label="Main" className="flex items-center gap-4">
-            <Link to="/track-record" className="text-sm text-muted hover:text-text [&.active]:text-text">
+          <nav aria-label="Main" className="flex items-center gap-3 sm:gap-5">
+            <Link
+              to="/track-record"
+              className="text-sm text-muted hover:text-text [&.active]:font-bold [&.active]:text-text"
+            >
               Track record
+            </Link>
+            <Link to="/status" className="text-sm text-muted hover:text-text [&.active]:font-bold [&.active]:text-text">
+              Status
             </Link>
             <ThemeToggle />
           </nav>
@@ -35,11 +41,7 @@ function RootLayout() {
       </main>
       <footer className="border-t-2 border-border bg-surface">
         <div className="mx-auto max-w-content px-4 py-6 md:px-6">
-          <Attribution>
-            <Link to="/status" className="underline underline-offset-2 hover:text-text">
-              Status
-            </Link>
-          </Attribution>
+          <Attribution />
         </div>
       </footer>
     </div>

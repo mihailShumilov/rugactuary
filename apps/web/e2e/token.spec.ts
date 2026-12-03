@@ -77,7 +77,7 @@ test("out of scope, no forecast and unknown tokens get honest states", async ({ 
 
   await page.goto("/t/11111111111111111111111111111111");
   await expect(page.getByText("never seen this one")).toBeVisible();
-  await expect(page.getByRole("link", { name: "check another token" })).toBeVisible();
+  await expect(page.getByLabel("paste a solana token address")).toBeVisible();
 });
 
 test("error state offers a retry", async ({ page }) => {

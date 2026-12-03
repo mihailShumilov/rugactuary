@@ -31,12 +31,6 @@ test.describe("home: latest forecasts board (fixtures mode)", () => {
     await expect(page.getByRole("heading", { level: 1 })).toContainText("odds this one dies");
   });
 
-  test("the browse link jumps to the board", async ({ page }) => {
-    await page.goto("/");
-    await page.getByRole("link", { name: "or browse the latest forecasts" }).click();
-    await expect(page).toHaveURL(/#latest$/);
-  });
-
   test("shows an error state with retry when the API fails", async ({ page }) => {
     await page.route("**/api/latest", (r) =>
       r.fulfill({ status: 500, json: { error: { code: "internal", message: "x" } } }),
@@ -45,7 +39,9 @@ test.describe("home: latest forecasts board (fixtures mode)", () => {
     await expect(page.getByRole("alert").filter({ hasText: "couldn't load the latest forecasts" })).toBeVisible();
   });
 
-  test("shows the empty state when there are no forecasts yet", async ({ page }) => {
+  test("with no forecasts yet it shows one compact timeline, not an empty board or a zero counter", async ({
+    page,
+  }) => {
     await page.route("**/api/latest", (r) =>
       r.fulfill({
         json: {
@@ -56,9 +52,21 @@ test.describe("home: latest forecasts board (fixtures mode)", () => {
         },
       }),
     );
+    await page.route("**/api/track-record", async (r) => {
+      const res = await r.fetch();
+      const body = await res.json();
+      body.empty = true;
+      body.protocol = null;
+      body.latest_commit = null;
+      body.totals = { commit_batches: 0, resolve_batches: 0, committed_records: 0, resolved_records: 0 };
+      await r.fulfill({ response: res, json: body });
+    });
     await page.goto("/");
-    await expect(page.getByText(/first forecasts land after the protocol memo/)).toBeVisible();
-    await expect(page.getByText(/forecasts committed in 0 batches on Solana/)).toBeVisible();
+    const next = page.getByRole("region", { name: "what happens next" });
+    await expect(next.getByRole("listitem")).toHaveCount(4);
+    await expect(next.getByRole("listitem").first()).toHaveAttribute("aria-current", "step");
+    await expect(page.getByText(/forecasts committed in 0 batches/)).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "latest forecasts" })).toHaveCount(0);
   });
 
   test("does not shift layout while the board loads (CLS)", async ({ page }) => {
