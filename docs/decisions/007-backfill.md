@@ -48,14 +48,16 @@ each `featured` pool of any run whose next head has matured). The 72 h and 168 h
 window, so a `label_only` run later completes the labels (the 168 h head of a 72 h point needs pool age ≥ 241 h).
 
 **Window (full mode).** Pools created in `[created_from, created_to)`, split into UTC creation-hour slices × DEX.
-Refused when:
+`created_from` is rounded **up** to the hour, so no slice starts before the window or the age limit. Refused when:
 
 - `created_from` is older than `max_age_h`: default **96 h**, explicit values up to 156 h. Megafilter lists drained
   pools only while < ~7 d old (ADR 001 §3);
 - `created_to` is younger than 27 h: the 1 h point's 24 h head must have matured;
 - no slice remains before the forward cutoff.
 
-**Forward cutoff.** `min(pools.first_seen_at)` at start is stored on the run row (`forward_cutoff`). Slices with
+**Forward cutoff.** `min(min(pools.created_at), min(pools.first_seen_at) − 2 h)` at start is stored on the run row
+(`forward_cutoff`). The forward discovery lists pools up to 2 h old (ADR 002), so its population starts up to 2 h
+before the first `first_seen_at`. Slices with
 `slice_start + 1 h > cutoff` are trimmed (the dry run reports how many). From the cutoff on, the forward collector
 already holds the whole population. Sampling only the pools it does not hold would bias the backfill. Pools the
 forward collector tracks are also excluded at sampling, which is now a no-op safety net.
@@ -91,10 +93,18 @@ Errors:
 - a budget refusal or a 401 stops the run;
 - a gate rate wait is rethrown so the step retries with backoff.
 
-**Megafilter-loss probe (pilot).** `loss_probe_hours = N` lists the first N forward-covered creation hours after
-the cutoff the same way, samples nothing, and counts the forward pools created in that hour (same DEX) that
-megafilter no longer returns (`forward_n`, `forward_missing`). The forward collector discovered each of them at
-creation (ADR 002), so this measures how many pools megafilter drops at that age.
+**Megafilter-loss probe.** A probe lists a creation hour the same way, samples nothing, and counts the reference pools
+created in that hour (same DEX) that megafilter no longer returns (`forward_n`, `forward_missing`). Probe progress
+is keyed by run (`probe:<run>:<mode>:<hour>:<dex>`), so every run probes again: loss grows with age. Two references:
+
+- `loss_probe_baseline: true` (**`baseline_diff`, the pilot gate**): re-lists the creation hours of the frozen
+  ADR 001 baseline `docs/decisions/data/001-recent-window-pools.json` (pools created 2 Dec 09:40–13:40Z, listed at
+  15:43Z: PumpSwap 497, DAMM v2 461) and diffs the pool ids against that file (`kind = probe_baseline`).
+- `loss_probe_hours: N` (diagnostic): the first N forward-covered hours after the cutoff, diffed against the forward
+  `pools` table (`kind = probe`).
+
+A probe hour that lists more than 200 pools, or hits the page cap, is flagged `truncated` and left out of the
+loss gate (its later pages may be cut, which would read as loss).
 
 **Per pool.**
 
@@ -148,14 +158,21 @@ The modes:
 
 - `auto` (default): calibrated **per offset** on forward decision-point snapshots. The calibration joins each
   `snapshots` row (reserve, GeckoTerminal `vol_h6`, `tx_h6`) to its point's F1 vector, which holds the trade-sum
-  `vol_last_6h`. The threshold is the lower `quantile` (0.1) of `vol_h6` among snapshots with reserve ≥ $25k. An
-  offset is usable only if all three gates hold:
-  1. at least `min_n` (100) such snapshots exist;
+  `vol_last_6h`. The threshold is the lower `quantile` (0.1) of the **trade-sum** `vol_last_6h` among joined points
+  with reserve ≥ $25k: the same measure a backfill row computes. An offset is usable only if all three gates hold:
+  1. at least `min_n` (100) such joined points exist;
   2. **precision ≥ `min_precision` (0.5, never lower)**: among snapshots with `vol_h6 ≥ threshold` and
      `tx_h6 ≥ 20`, the share with reserve ≥ $25k;
-  3. **agreement**: on ≥ 30 joined points, the median of trade-sum / `vol_h6` lies in [0.5, 2].
+  3. **agreement** (sanity check that `vol_h6` stands in for the trade sum in gate 2): on ≥ 30 joined points, the
+     median of trade-sum / `vol_h6` lies in [0.5, 2].
 
   Offsets that fail are `proxy_unavailable` (no trades bought). If no offset passes, the start is refused (409).
+  Every dry run prints `proxy_offsets[]`: per offset `pass` / `fail`, the failure (`n`, `precision`, `agreement_n`,
+  `agreement`), n, precision and threshold.
+
+  **Practical coverage.** An offset calibrates only once forward data exists at that age: the forward collector
+  started on 2 Dec, so the 72 h offset cannot reach 100 joined points before ~6 Dec. Until then a backfill covers
+  the **1, 6 and 24 h** offsets only; 72 h points are `proxy_unavailable`.
 - `fixed` (one threshold for all offsets; precision unknown, so the pilot gate fails) or `none`.
 
 The backfill's 6 h volume is the trade sum over **all** trades in `(t0 − 6 h, t0]`, exactly F1 `vol_last_6h`, the
@@ -177,22 +194,28 @@ measure the agreement gate checks. The proxy is not the reserve: the backfill po
 
 ## Pilot success thresholds (before any run above the pilot cap)
 
-A first run with a small cap (e.g. 1,500 credits, ~10 creation hours, `loss_probe_hours: 3`) is scaled up only if
-`GET /admin/backfill/:id/pilot` passes every gate. A gate that was not measured fails.
+**Pilot preset.** Every dry run also returns `pilot_preset`: one concrete plan the human can approve as is. It
+covers the oldest 16 creation hours the age limit allows (ending earlier at the forward cutoff), both DEXes,
+`per_slice` 15 (≤ 480 pools), cap **1,500** credits and `loss_probe_baseline: true`, with its plan, proxy offsets
+and credit estimate.
 
-| Gate | Definition | Threshold |
-| --- | --- | --- |
-| Scope share | processed pools with ≥ 1 in-scope point | ≥ 3% |
-| Trades cap | candidate points (passed the pre-screen) marked `trades_cap` | < 5% |
-| Proxy precision | lowest precision among the offsets the run applied (auto only) | ≥ 50% |
-| Unresolvable: ohlcv | labels with strict L1 `unresolvable:ohlcv` | < 5% |
-| Megafilter loss | forward pools of the probe hours missing from megafilter | < 5% |
+A pilot run is scaled up only if `GET /admin/backfill/:id/pilot` reports `verdict: pass`, i.e. every gate is
+`pass`. Each gate has a minimum n; below it (or when not measured) the gate is `insufficient`, never `pass`.
+
+| Gate | Definition | Threshold | Min n |
+| --- | --- | --- | --- |
+| Scope share | processed pools with ≥ 1 in-scope point | ≥ 3% | 100 pools |
+| Trades cap | candidate points (passed the pre-screen) marked `trades_cap` | < 5% | 40 candidates |
+| Proxy precision | lowest precision among the offsets the run applied (auto only) | ≥ 50% | 1 offset |
+| Unresolvable: ohlcv | labels with strict L1 `unresolvable:ohlcv` plus pools skipped for an OHLCV error, over labels + those pools | < 5% | 50 |
+| Megafilter loss | baseline pools of the non-truncated `baseline_diff` hours missing from megafilter | < 5% | 200 pools |
 
 The report also gives diagnostics:
 
 - developer-null share among in-scope pools;
 - liquidity-capped share;
 - truncated-slice share;
+- forward-table probe loss (diagnostic, not a gate);
 - invalid-item share;
 - mean `anomalous_frac` by head and L1-PI label.
 
@@ -220,7 +243,7 @@ now − 27 h), fewer once the cutoff trims it. ~5,000 pools therefore need `per_
 | tokenInfo + liquidity events | 255 × 2 (more if liquidity paging is long) | 510 |
 | **First run (central)** | | **≈ 13.1k** |
 | Later `label_only` run (72 h / 168 h heads) | 255 × 1 | 255 |
-| Loss probe (pilot, 3 h × 2 DEXes) | 8 pages each | 48 |
+| Loss probe `baseline_diff` (5 h × 2 DEXes) | ~7 pages each (≈ 125 pools/h/DEX) | ≈ 70 |
 
 The range is ≈ 9k (pre-screen 10%, in scope 3%, 10 pages) to ≈ 28k (pre-screen 30%, in scope 10%, 25 pages).
 
@@ -271,7 +294,8 @@ never calls CoinGecko. Use an R2 API token with Object Read only on the RAW buck
 
 ## Open decisions (human)
 
-- Pilot run: cap (suggested ≤ 1,500 credits), window and `loss_probe_hours`. Then read the pilot report before a
-  ~13k (range 9k–28k) run.
+- Pilot run: approve the dry run's `pilot_preset` (16 oldest hours × 2 DEXes, 15 per slice, cap 1,500,
+  `baseline_diff` probe) or a variant. Then read the pilot report (`verdict` must be `pass`) before a ~13k
+  (range 9k–28k) run.
 - When to run `label_only` (after the youngest pool reaches 241 h for complete 168 h heads; before the deadline).
 - Whether the OHLCV endpoint keeps serving pools that left the megafilter index (ADR 001 follow-up, unverified).

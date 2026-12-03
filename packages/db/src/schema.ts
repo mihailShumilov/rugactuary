@@ -260,8 +260,9 @@ export const backfillProgress = sqliteTable("backfill_progress", {
   pages: integer("pages"),
   truncated: integer("truncated", { mode: "boolean" }), // page cap reached with a full last page
   invalid: integer("invalid"), // megafilter items that failed the schema (dropped)
-  // sample: pools sampled for the backfill; probe: a forward-covered hour listed only to measure megafilter loss
-  kind: text("kind", { enum: ["sample", "probe"] }),
+  // sample: pools sampled for the backfill; probe / probe_baseline: an hour listed only to measure megafilter
+  // loss against the forward table / the ADR 001 baseline file (forward_n = reference pools)
+  kind: text("kind", { enum: ["sample", "probe", "probe_baseline"] }),
   forwardN: integer("forward_n"), // probe: forward pools created in the hour (same DEX)
   forwardMissing: integer("forward_missing"), // probe: of those, not returned by megafilter
 });
