@@ -677,6 +677,35 @@ describe("confirmatory test (protocol P1 §7), stored once", () => {
     expect(await run()).toMatchObject({ status: "not_evaluable", primary_sample: { n: 2 }, hashes: [main] });
   });
 
+  it("verifies hashes named only by a protocol / model memo; a model.json uploaded after the deadline fails", async () => {
+    const wall = Math.floor(Date.now() / 1000);
+    const at = wall - 13 * 3600; // deadline = at + 12 h, before the upload below
+    const hash = await putModel("lightgbm", "memo-only");
+    await env.DB.prepare(
+      `INSERT INTO batches (batch_id, kind, created_at, n, merkle_root, model_hash, memo, status, tx_sig, slot,
+         block_time) VALUES ('model-memo-only', 'model', ?, 0, NULL, ?, 'RA1|model|x', 'confirmed', 'sig', 1, ?)`,
+    )
+      .bind(at - 200, hash, at - 100)
+      .run();
+    // Before the deadline the upload time is not checked: verified, no records → not evaluable.
+    const early = await runConfirmatoryOnce(env.DB, at + 3600, () => {}, { analysisAt: at, bucket: env.PUBLIC });
+    expect(early?.status).toBe("not_evaluable");
+    // Past the deadline (another analysis time, same memo): uploaded after the deadline → protocol failure.
+    const at2 = at + 1;
+    const late = await runConfirmatoryOnce(env.DB, wall + 3600, () => {}, { analysisAt: at2, bucket: env.PUBLIC });
+    expect(late).toMatchObject({ status: "protocol_failure", unverified_hashes: [hash] });
+    // A memo-named hash with no model.json at all blocks the run before the deadline.
+    await env.DB.prepare(
+      `INSERT INTO batches (batch_id, kind, created_at, n, merkle_root, model_hash, memo, status, tx_sig, slot,
+         block_time) VALUES ('model-missing', 'model', ?, 0, NULL, ?, 'RA1|model|y', 'confirmed', 'sig', 1, ?)`,
+    )
+      .bind(at - 200, "9".repeat(64), at - 50)
+      .run();
+    await expect(
+      runConfirmatoryOnce(env.DB, at + 3600, () => {}, { analysisAt: at + 2, bucket: env.PUBLIC }),
+    ).rejects.toThrow(ModelKindUnknown);
+  });
+
   it("counts resolved eligible rows without a committed p_a as dropped (24 h fallback rows here)", async () => {
     const main = await putModel("lightgbm", "main-4");
     const batch = "c-2026-12-03T13:45Z-cccccccc";

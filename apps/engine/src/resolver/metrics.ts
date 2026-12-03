@@ -122,9 +122,15 @@ export async function verifiedModelKind(bucket: R2Bucket, hash: string): Promise
  * `verifiedModelKind` plus the heads that publish baseline A itself (`{kind: "baseline_a"}`), as protocol P1 §7 (a)
  * and the no-revert rule need them. A `rates` model is baseline A on every head.
  */
-export async function verifiedModelInfo(bucket: R2Bucket, hash: string): Promise<ConfirmatoryModel> {
+export async function verifiedModelInfo(
+  bucket: R2Bucket,
+  hash: string,
+  opts: { uploadedBy?: number } = {},
+): Promise<ConfirmatoryModel> {
   const obj = await bucket.get(`public/models/${hash}.json`);
   if (!obj) throw new ModelKindUnknown(`model ${hash.slice(0, 12)}: model.json not found`);
+  if (opts.uploadedBy !== undefined && obj.uploaded.getTime() / 1000 > opts.uploadedBy)
+    throw new ModelKindUnknown(`model ${hash.slice(0, 12)}: model.json uploaded after the verification deadline`);
   let json: unknown;
   try {
     json = JSON.parse(await obj.text());
@@ -150,6 +156,7 @@ export async function verifiedModelInfo(bucket: R2Bucket, hash: string): Promise
 export async function verifiedModels(
   bucket: R2Bucket | undefined,
   hashes: Iterable<string>,
+  opts: { uploadedBy?: number } = {},
 ): Promise<{ models: Map<string, ConfirmatoryModel>; unverified: string[]; errors: string[] }> {
   const models = new Map<string, ConfirmatoryModel>();
   const unverified: string[] = [];
@@ -161,7 +168,7 @@ export async function verifiedModels(
       continue;
     }
     try {
-      models.set(hash, await verifiedModelInfo(bucket, hash));
+      models.set(hash, await verifiedModelInfo(bucket, hash, opts));
     } catch (e) {
       if (!(e instanceof ModelKindUnknown)) throw e;
       unverified.push(hash);
@@ -288,13 +295,29 @@ export async function runConfirmatoryOnce(
     };
   });
   const testOpts = { analysisAt, ...(opts.resamples === undefined ? {} : { resamples: opts.resamples }) };
+  // Every committed hash: those with records and those named by a confirmed protocol / model memo.
+  const memoHashes = await db
+    .prepare(
+      `SELECT DISTINCT model_hash FROM batches WHERE kind IN ('protocol', 'model') AND status = 'confirmed'
+         AND model_hash IS NOT NULL AND block_time IS NOT NULL AND block_time < ?`,
+    )
+    .bind(analysisAt)
+    .all();
+  const deadline = analysisAt + (CONFIRMATORY_VERIFY_DEADLINE - CONFIRMATORY_ANALYSIS_AT);
   const { models, unverified, errors } = await verifiedModels(
     opts.bucket,
-    rows.filter((r) => r.committedAt < analysisAt).map((r) => r.model_hash),
+    [
+      ...rows.filter((r) => r.committedAt < analysisAt).map((r) => r.model_hash),
+      ...z
+        .array(z.object({ model_hash: z.string() }))
+        .parse(memoHashes.results)
+        .map((r) => r.model_hash),
+    ],
+    // Past the deadline, a model.json uploaded after it does not count as verified "by" the deadline (§7).
+    now >= deadline ? { uploadedBy: deadline } : {},
   );
   let outcome: ConfirmatoryOutcome;
   if (unverified.length > 0) {
-    const deadline = analysisAt + (CONFIRMATORY_VERIFY_DEADLINE - CONFIRMATORY_ANALYSIS_AT);
     if (now < deadline) throw new ModelKindUnknown(`unverified model.json (retry): ${errors.join("; ")}`);
     log("error", "confirmatory.protocol_failure", { unverified: unverified.join(","), errors: errors.join("; ") });
     outcome = await confirmatoryProtocolFailure(unverified, testOpts);

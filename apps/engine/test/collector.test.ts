@@ -266,10 +266,10 @@ describe("due decision points", () => {
 const BASE = "TokenMint1111111111111111111111111111111pump";
 const DEV = "DevWa11et1111111111111111111111111111111111";
 
-async function putModel(): Promise<string> {
+async function putModel(opts: { committed?: boolean; id?: string } = { committed: true }): Promise<string> {
   const body = {
     format: "rug-actuary-model/v1",
-    model_id: "M0-test",
+    model_id: opts.id ?? "M0-test",
     kind: "rates",
     feature_version: "F1",
     label_version: "L1",
@@ -285,7 +285,18 @@ async function putModel(): Promise<string> {
   };
   const hash = await computeModelHash(body);
   await env.PUBLIC.put(modelKey(hash), JSON.stringify({ ...body, model_hash: hash }));
+  if (opts.committed) await commitModelMemo(hash);
   return hash;
+}
+
+/** A confirmed `RA1|protocol` batch naming `hash` (the predictor builds records only after it). */
+async function commitModelMemo(hash: string): Promise<void> {
+  await env.DB.prepare(
+    `INSERT OR IGNORE INTO batches (batch_id, kind, created_at, n, merkle_root, model_hash, memo, status, tx_sig, slot,
+       block_time) VALUES (?, 'protocol', 1, 0, NULL, ?, 'RA1|protocol|x', 'confirmed', 'sig', 1, 2)`,
+  )
+    .bind(`protocol-${hash.slice(0, 12)}`, hash)
+    .run();
 }
 
 function tradeItem(i: number, ts: number, kind: "buy" | "sell", price: string, anomalous = false, who = `W${i}`) {
@@ -663,10 +674,39 @@ describe("pool job consumer", () => {
     const t0 = realNow() - 30;
     const bad = "f".repeat(64);
     await env.PUBLIC.put(modelKey(bad), JSON.stringify({ kind: "rates" }));
+    await commitModelMemo(bad);
     const job = await seedQueued(addr("J", 5), t0, t0 - 3600 - 120);
     expect(await processPoolJob(jobDepsFor(jobRoute(t0, 30), [], t0 + 60, bad), job)).toMatchObject({
       status: "skipped",
       reason: "model_invalid",
+    });
+  });
+
+  it("builds no records under a hash before a confirmed protocol / model memo names it", async () => {
+    clearModelCache();
+    const hash = await putModel({ committed: false, id: "M0-uncommitted" });
+    const t0 = realNow() - 30;
+    const pool = addr("J", 6);
+    const job = await seedQueued(pool, t0, t0 - 3600 - 120);
+    const calls: string[] = [];
+    expect(await processPoolJob(jobDepsFor(jobRoute(t0, 30), calls, t0 + 60, hash), job)).toEqual({
+      kind: "ack",
+      status: "skipped",
+      reason: "model_not_committed",
+    });
+    expect(calls).toEqual([]); // no CoinGecko call
+    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM predictions WHERE pool_address = ?").bind(pool).first();
+    expect(n).toEqual({ n: 0 });
+    // A memo that is built or sent but not confirmed does not count either.
+    await env.DB.prepare(
+      `INSERT INTO batches (batch_id, kind, created_at, n, merkle_root, model_hash, memo, status)
+       VALUES (?, 'model', 1, 0, NULL, ?, 'RA1|model|x', 'sent')`,
+    )
+      .bind(`model-${hash.slice(0, 12)}`, hash)
+      .run();
+    const job2 = await seedQueued(addr("J", 7), t0, t0 - 3600 - 120);
+    expect(await processPoolJob(jobDepsFor(jobRoute(t0, 30), [], t0 + 60, hash), job2)).toMatchObject({
+      reason: "model_not_committed",
     });
   });
 });

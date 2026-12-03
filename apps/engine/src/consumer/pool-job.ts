@@ -46,7 +46,7 @@ import {
 } from "../collector/trades";
 import type { Log } from "../committer/ports";
 import { jsonLog, redact } from "../committer/runtime";
-import { loadActiveModel } from "../predictor/model-store";
+import { loadActiveModel, modelCommittedOnChain } from "../predictor/model-store";
 
 export const PoolJob = z.object({
   pool: B58,
@@ -207,6 +207,8 @@ export async function processPoolJob(d: JobDeps, job: PoolJob, attempts = 1): Pr
 async function run(d: JobDeps, job: PoolJob): Promise<JobOutcome> {
   const { t0 } = job;
   if (!d.modelHash) return skipNow(d, job, "no_model");
+  // No records under a hash before a confirmed protocol / model memo names it (protocol P1 §2, §5).
+  if (!(await modelCommittedOnChain(d.db, d.modelHash))) return skipNow(d, job, "model_not_committed");
   // t0 freshness: the committer would skip it as commit_late anyway; do not spend credits on it.
   if ((await nextCycle(d.db, d.now(), d.modelHash)).at > t0 + LATEST_CYCLE_AFTER_T0_S)
     return skipNow(d, job, "commit_late");

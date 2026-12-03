@@ -64,6 +64,7 @@ const SKIP_TEXT: Record<string, string> = {
   "budget:trades_cap": "Skipped: this pool trades too often to read within the data budget.",
   no_model: "No model was active when this point was processed.",
   model_invalid: "The active model failed verification, so no forecast was made.",
+  model_not_committed: "The active model was not yet committed on Solana, so no forecast was made.",
   job_error: "The forecast job failed repeatedly.",
   missing_state: "Pool data was incomplete.",
 };
