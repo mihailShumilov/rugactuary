@@ -1,11 +1,13 @@
 /**
  * Pure assembly of a capped buy (BUILD_SPEC §10.1 step 4): Jupiter `/build` instructions → v0 message with
  *   [CU limit (ours), CU price (Jupiter's, clamped), setup…, swap, cleanup?, other…, Memo]
- * lookup tables from `addressesByLookupTableAddress`, blockhash from `blockhashWithMetadata`, fee payer = taker.
+ * lookup tables read on-chain (checked against Jupiter's `addressesByLookupTableAddress`), blockhash from `blockhashWithMetadata`, fee payer = taker.
  * The result is UNSIGNED: the server never signs a user transaction (CLAUDE.md rule 5).
  *
  * Jupiter's response is untrusted input and is validated before use: mints, ExactIn amount equal to our capped
- * lamports, slippage not above ours, no signer other than the taker, no tip instruction.
+ * lamports, slippage not above ours, min out within that slippage, no signer other than the taker, no tip
+ * instruction. The program / instruction allowlist is in `swap-allowlist.ts`.
+
  */
 import {
   AccountRole,
@@ -70,7 +72,13 @@ export function validateSwapBuild(b: JupiterBuildResponse, x: SwapExpectation): 
   if (b.swapMode !== "ExactIn") throw new InvalidSwapBuild(`unexpected swap mode ${b.swapMode}`);
   if (BigInt(b.inAmount) !== x.lamports) throw new InvalidSwapBuild("input amount differs from the capped amount");
   if (b.slippageBps > x.slippageBps) throw new InvalidSwapBuild("slippage above the requested bound");
-  if (BigInt(b.otherAmountThreshold) > BigInt(b.outAmount)) throw new InvalidSwapBuild("min out above quoted out");
+  const out = BigInt(b.outAmount);
+  const minOut = BigInt(b.otherAmountThreshold);
+  if (out <= 0n) throw new InvalidSwapBuild("quoted output is zero");
+  if (minOut > out) throw new InvalidSwapBuild("min out above quoted out");
+  // The on-chain min-out must honour our slippage bound: minOut × 10000 ≥ out × (10000 − bps).
+  if (minOut * 10_000n < out * BigInt(10_000 - x.slippageBps))
+    throw new InvalidSwapBuild("min out below the slippage bound");
   if (b.tipInstruction) throw new InvalidSwapBuild("tip instruction not requested");
   for (const ix of allJupiterInstructions(b))
     for (const a of ix.accounts)
@@ -122,6 +130,7 @@ export function jupiterComputeUnitPrice(b: JupiterBuildResponse): bigint | null 
   return price > BUY_PRIORITY_FEE_CAP_MICRO_LAMPORTS ? BUY_PRIORITY_FEE_CAP_MICRO_LAMPORTS : price;
 }
 
+/** Jupiter's lookup-table map (untrusted; compared with the on-chain tables before use). */
 export function lookupTablesOf(b: JupiterBuildResponse): AddressesByLookupTableAddress {
   const raw = b.addressesByLookupTableAddress ?? {};
   return Object.fromEntries(Object.entries(raw).map(([k, v]) => [address(k), v.map((a) => address(a))]));
@@ -149,6 +158,8 @@ export function assembleBuyTransaction(a: {
   taker: Address;
   memo: string;
   computeUnitLimit: number;
+  /** Lookup tables as read on-chain (`resolveLookupTables`), never Jupiter's map directly. */
+  lookupTables: AddressesByLookupTableAddress;
 }): AssembledBuy {
   assertMemoFits(a.memo);
   if (!Number.isInteger(a.computeUnitLimit) || a.computeUnitLimit <= 0 || a.computeUnitLimit > SWAP_CU_LIMIT_MAX)
@@ -170,7 +181,7 @@ export function assembleBuyTransaction(a: {
     (m) => setTransactionMessageFeePayer(a.taker, m),
     (m) => setTransactionMessageLifetimeUsingBlockhash(lifetime, m),
     (m) => appendTransactionMessageInstructions(instructions, m),
-    (m) => compressTransactionMessageUsingAddressLookupTables(m, lookupTablesOf(b)),
+    (m) => compressTransactionMessageUsingAddressLookupTables(m, a.lookupTables),
   );
   const tx = compileTransaction(message);
   const sizeBytes = getTransactionSize(tx);

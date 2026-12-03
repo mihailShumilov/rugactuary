@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createJupiterClient, JupiterError, WSOL_MINT_ADDRESS } from "./jupiter";
+import { createJupiterClient, JupiterError, jupiterUserMessage, WSOL_MINT_ADDRESS } from "./jupiter";
 import { mockJupiterBuild, testAddress } from "./testing";
 
 const KEY = "test-key-not-real";
@@ -11,7 +11,7 @@ describe("jupiter client", () => {
     const taker = testAddress(1);
     const mint = testAddress(2);
     const fetchFn = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
-      json(mockJupiterBuild({ taker, mint, lamports: 5n })),
+      json(await mockJupiterBuild({ taker, mint, lamports: 5n })),
     );
     const c = createJupiterClient({ apiKey: KEY, fetchFn: fetchFn as unknown as typeof fetch });
     const b = await c.build({ inputMint: WSOL_MINT_ADDRESS, outputMint: mint, amount: 5n, taker, slippageBps: 300 });
@@ -43,8 +43,17 @@ describe("jupiter client", () => {
       })
       .catch((e: unknown) => e);
     expect(err).toBeInstanceOf(JupiterError);
-    expect((err as JupiterError).userMessage).toBe("Jupiter: No routes found");
+    expect((err as JupiterError).userMessage).toBe("jupiter found no route for this token right now.");
     expect(JSON.stringify({ m: (err as Error).message, u: (err as JupiterError).userMessage })).not.toContain(KEY);
+  });
+
+  it("m7: never echoes Jupiter's error text, only a fixed message", () => {
+    expect(jupiterUserMessage(400, "<script>alert(1)</script> visit evil.example")).toBe(
+      "jupiter could not build this swap.",
+    );
+    expect(jupiterUserMessage(400, "Token not tradable")).toBe("this token is not tradable on jupiter.");
+    expect(jupiterUserMessage(429, null)).toMatch(/rate limiting/);
+    expect(jupiterUserMessage(500, "internal detail")).toBe("jupiter could not build this swap.");
   });
 
   it("reads the SOL price from /price/v3", async () => {
@@ -53,6 +62,6 @@ describe("jupiter client", () => {
       fetchFn: (async () =>
         json({ [WSOL_MINT_ADDRESS]: { usdPrice: 151.5, blockId: 1, decimals: 9 } })) as unknown as typeof fetch,
     });
-    expect(await c.solPriceUsd()).toBe(151.5);
+    expect(await c.solPrice()).toEqual({ usdPrice: 151.5, blockId: 1 });
   });
 });

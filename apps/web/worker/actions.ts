@@ -46,6 +46,7 @@ import {
   parseMint,
   prepareCappedBuy,
 } from "./buy-service";
+import { BodyTooLarge, readBodyCapped } from "./guards";
 
 type Env = { Bindings: BuyBindings };
 type C = Context<Env>;
@@ -66,8 +67,10 @@ function actionError(c: C, status: ContentfulStatusCode, message: string) {
   return c.json({ message }, status);
 }
 
-const NoQuery = z.strictObject({});
-const BudgetQuery = z.strictObject({ budget: BudgetUsd });
+/** Blink clients may append their own query keys: only `budget` is read, anything else is ignored (m8). */
+const BudgetQuery = z.object({ budget: BudgetUsd });
+/** Blink POST body cap (m1): `{ "account": "<base58>" }` is < 100 bytes. */
+export const BLINK_POST_MAX_BYTES = 4 * 1024;
 
 function headline(d: BuyDecision): string | null {
   if (d.ok) return `${buySummary(d)}.`;
@@ -89,7 +92,7 @@ export function blinkMetadata(a: {
     refDecision ? headline(refDecision) : null,
     `${ESTIMATE_LABEL}, ${NOT_ADVICE}.`,
     refDecision?.h === 168 ? `7-day head: ${NOT_VALIDATED_NOTE.toLowerCase()}.` : null,
-    a.synthetic ? "Synthetic fixture data (offline demo)." : ATTRIBUTION,
+    a.synthetic ? "synthetic fixture data (offline demo)." : ATTRIBUTION,
   ].filter((x): x is string => x !== null);
   const title = `Rug Actuary · ${a.symbol ? `$${a.symbol}` : shortAddress(a.mint)}${a.synthetic ? " (fixtures)" : ""}`;
   const meta: ActionGetResponse = {
@@ -126,7 +129,7 @@ export function blinkMetadata(a: {
             {
               type: "number",
               name: "budget",
-              label: `risk budget in USD (${BUY_BUDGET_MIN_USD}–${BUY_BUDGET_MAX_USD})`,
+              label: `risk budget in usd (${BUY_BUDGET_MIN_USD}–${BUY_BUDGET_MAX_USD})`,
               required: true,
               min: BUY_BUDGET_MIN_USD,
               max: BUY_BUDGET_MAX_USD,
@@ -144,7 +147,7 @@ export function actionsRoutes(deps: BuyDeps = defaultDeps) {
   app.onError((err, c) => {
     if (err instanceof BuyFailure) return actionError(c, err.status, err.message);
     console.error(JSON.stringify({ level: "error", event: "actions.error", error: err.name }));
-    return actionError(c, 500, "Internal error");
+    return actionError(c, 500, "internal error.");
   });
 
   const preflight = (c: C) => {
@@ -168,7 +171,6 @@ export function actionsRoutes(deps: BuyDeps = defaultDeps) {
   });
 
   app.get("/api/actions/size/:mint", async (c) => {
-    if (!NoQuery.safeParse(c.req.query()).success) return actionError(c, 400, "Unknown query parameters");
     const mint = parseMint(c.req.param("mint"));
     const quote = await deps.quotes(c.env).quote(mint, deps.now());
     const decisions = BLINK_BUDGETS_USD.map((budget) => ({ budget, decision: decideBuy(quote, budget) }));
@@ -187,17 +189,22 @@ export function actionsRoutes(deps: BuyDeps = defaultDeps) {
   });
 
   app.post("/api/actions/size/:mint", async (c) => {
-    if (!(await allowedByLimiter(c.env.BUY_LIMITER, `buy:${clientIp((n) => c.req.header(n))}`))) {
+    if (!(await allowedByLimiter(c.env, c.env.BUY_LIMITER, `buy:${clientIp((n) => c.req.header(n))}`))) {
       c.header("retry-after", String(BUY_RATE_LIMIT.periodS));
-      return actionError(c, 429, `Too many requests: ${BUY_RATE_LIMIT.limit} per ${BUY_RATE_LIMIT.periodS} s`);
+      return actionError(c, 429, `too many requests: ${BUY_RATE_LIMIT.limit} per ${BUY_RATE_LIMIT.periodS} s.`);
     }
     const mint = parseMint(c.req.param("mint"));
     const q = BudgetQuery.safeParse(c.req.query());
     if (!q.success)
-      return actionError(c, 400, `budget must be a number from ${BUY_BUDGET_MIN_USD} to ${BUY_BUDGET_MAX_USD} (USD)`);
-    const raw: unknown = await c.req.json().catch(() => null);
+      return actionError(c, 400, `budget must be a number from ${BUY_BUDGET_MIN_USD} to ${BUY_BUDGET_MAX_USD} (usd).`);
+    let raw: unknown = null;
+    try {
+      raw = JSON.parse(new TextDecoder().decode(await readBodyCapped(c.req.raw, BLINK_POST_MAX_BYTES)));
+    } catch (e) {
+      if (e instanceof BodyTooLarge) return actionError(c, 413, "body too large.");
+    }
     const body = ActionPostRequest.safeParse(raw);
-    if (!body.success) return actionError(c, 400, "Body must be JSON { account }");
+    if (!body.success) return actionError(c, 400, "body must be json { account }.");
     const account = parseAccount(body.data.account);
     const out = await prepareCappedBuy(c.env, deps, { mint, account, budgetUsd: q.data.budget });
     const res = ActionPostResponse.parse({ type: "transaction", transaction: out.transaction, message: out.message });

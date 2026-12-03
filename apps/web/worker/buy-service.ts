@@ -24,11 +24,19 @@ import {
   type JupiterBuildResponse,
   type JupiterClient,
   JupiterError,
+  type SolPrice,
   TransactionTooLarge,
 } from "@rug-actuary/solana";
-import { type Address, address, createSolanaRpc, isAddress } from "@solana/kit";
+import { type Address, address, createSolanaRpc, type GetEpochInfoApi, isAddress, type Rpc } from "@solana/kit";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { consumeDailyBudget } from "./guards";
+import { checkSolPrice, latestReferencePrice, type ReferencePrice } from "./sol-price-check";
 import { buyQuoteFor, TokenApiFailure } from "./token";
+
+export { allowedByLimiter } from "./guards";
+
+/** Helius RPC used server-side for a build: ALTs, balances, simulation, chain tip for the price recency check. */
+export type ServerBuyRpc = BuyRpc & Rpc<GetEpochInfoApi>;
 
 /** Bindings the M5 routes need. Secrets come from `wrangler secret put`; never echoed. */
 export type BuyBindings = {
@@ -66,7 +74,9 @@ export interface BuyQuoteSource {
 export type BuyDeps = {
   quotes(env: BuyBindings): BuyQuoteSource;
   jupiter(env: BuyBindings): JupiterClient;
-  rpc(env: BuyBindings): BuyRpc;
+  rpc(env: BuyBindings): ServerBuyRpc;
+  /** Latest CoinGecko SOL/USD stored by the engine (D1), for the price cross-check. */
+  referencePrice(env: BuyBindings): Promise<ReferencePrice | null>;
   now(): number;
 };
 
@@ -75,9 +85,9 @@ export const isFixtures = (env: BuyBindings) => env.MODE === "fixtures";
 export const defaultDeps: BuyDeps = {
   quotes(env) {
     return {
-      async quote(mint) {
+      async quote(mint, nowS) {
         try {
-          return await buyQuoteFor(env, mint);
+          return await buyQuoteFor(env, mint, nowS);
         } catch (e) {
           if (e instanceof TokenApiFailure) throw new BuyFailure(e.status, e.code, e.message);
           throw e;
@@ -86,29 +96,30 @@ export const defaultDeps: BuyDeps = {
     };
   },
   jupiter(env) {
-    if (!env.JUPITER_API_KEY) throw new BuyFailure(503, "unavailable", "Swap building is not configured");
+    if (!env.JUPITER_API_KEY) throw new BuyFailure(503, "unavailable", "swap building is not configured.");
     return cachedJupiter(env.JUPITER_API_KEY);
   },
   rpc(env) {
-    if (!env.HELIUS_RPC_URL) throw new BuyFailure(503, "unavailable", "RPC is not configured");
+    if (!env.HELIUS_RPC_URL) throw new BuyFailure(503, "unavailable", "RPC is not configured.");
     return createSolanaRpc(env.HELIUS_RPC_URL);
   },
+  referencePrice: (env) => latestReferencePrice(env.DB),
   now: () => Math.floor(Date.now() / 1000),
 };
 
 // Jupiter free key ≈ 1 RPS: SOL price cached 30 s, builds 15 s per (mint, lamports, taker) (solana-actions skill).
 const PRICE_TTL_MS = 30_000;
 const BUILD_TTL_MS = 15_000;
-let priceCache: { at: number; px: number } | null = null;
+let priceCache: { at: number; px: SolPrice } | null = null;
 const buildCache = new Map<string, { at: number; build: JupiterBuildResponse }>();
 
 function cachedJupiter(apiKey: string): JupiterClient {
   const c = createJupiterClient({ apiKey });
   return {
-    async solPriceUsd() {
+    async solPrice() {
       const now = Date.now();
       if (priceCache && now - priceCache.at < PRICE_TTL_MS) return priceCache.px;
-      const px = await c.solPriceUsd();
+      const px = await c.solPrice();
       priceCache = { at: now, px };
       return px;
     },
@@ -127,12 +138,12 @@ function cachedJupiter(apiKey: string): JupiterClient {
 
 export function parseAccount(raw: unknown): Address {
   if (typeof raw !== "string" || !isAddress(raw))
-    throw new BuyFailure(400, "bad_request", "account must be a base58 Solana address (32 bytes)");
+    throw new BuyFailure(400, "bad_request", "account must be a base58 solana address (32 bytes).");
   return address(raw);
 }
 
 export function parseMint(raw: string): string {
-  if (!isAddress(raw)) throw new BuyFailure(400, "bad_request", "mint must be a base58 Solana address (32 bytes)");
+  if (!isAddress(raw)) throw new BuyFailure(400, "bad_request", "mint must be a base58 solana address (32 bytes).");
   return raw;
 }
 
@@ -142,6 +153,7 @@ const REFUSAL_STATUS: Record<string, ContentfulStatusCode> = {
   too_risky: 422,
   sizing_unavailable: 422,
   no_size: 422,
+  stale_estimate: 422,
 };
 
 export type CappedBuyOutcome = {
@@ -173,17 +185,37 @@ export async function prepareCappedBuy(
     throw new BuyFailure(
       422,
       "fixtures_no_transaction",
-      "fixtures: no transaction. This is synthetic offline data; a capped buy is built only in live mode.",
+      "fixtures: no transaction. this is synthetic offline data; a capped buy is built only in live mode.",
     );
+  if (!(await consumeDailyBudget(env, "build", deps.now())))
+    throw new BuyFailure(503, "daily_cap", "capped buys are paused for today. try again tomorrow.");
 
   const jupiter = deps.jupiter(env);
   const rpc = deps.rpc(env);
   try {
-    const solPriceUsd = await jupiter.solPriceUsd();
+    const [jup, tip, reference] = await Promise.all([
+      jupiter.solPrice(),
+      rpc
+        .getEpochInfo({ commitment: "confirmed" })
+        .send()
+        .then((e) => ({ absoluteSlot: e.absoluteSlot, blockHeight: e.blockHeight }))
+        .catch(() => null),
+      deps.referencePrice(env).catch(() => null),
+    ]);
+    const price = checkSolPrice({ jupiter: jup, tip, reference, nowS: deps.now() });
+    if (!price.ok) {
+      console.error(JSON.stringify({ level: "error", event: "buy.price_check_failed", reason: price.reason }));
+      throw new BuyFailure(
+        503,
+        "price_check",
+        "the SOL price could not be verified right now, so no transaction was built. try again shortly.",
+      );
+    }
+    const solPriceUsd = price.usd;
     const lamports = usdToLamports(amount.amountUsd, solPriceUsd);
     // Defence in depth: the lamports are worth at most the capped amount, which is at most S*.
     if (lamports <= 0n || lamportsToUsd(lamports, solPriceUsd) > decision.sStar)
-      throw new BuyFailure(500, "cap_violation", "Refusing to build above the cap");
+      throw new BuyFailure(500, "cap_violation", "refusing to build above the cap.");
     const memo = buyMemo({
       mint: req.mint,
       p: decision.p,
@@ -223,26 +255,13 @@ function toBuyFailure(e: unknown): BuyFailure {
   if (e instanceof JupiterError) return new BuyFailure(502, "jupiter", e.userMessage);
   if (e instanceof BuySimulationFailed) return new BuyFailure(422, "simulation_failed", e.userMessage);
   if (e instanceof InvalidSwapBuild)
-    return new BuyFailure(502, "invalid_route", "Jupiter returned a route we do not accept; no transaction was built");
+    return new BuyFailure(502, "invalid_route", "jupiter returned a route we do not accept. no transaction was built.");
   if (e instanceof TransactionTooLarge)
-    return new BuyFailure(502, "too_large", "The route does not fit in one transaction; try a smaller budget");
+    return new BuyFailure(502, "too_large", "the route does not fit in one transaction. try a smaller budget.");
   console.error(
     JSON.stringify({ level: "error", event: "buy.build_failed", error: e instanceof Error ? e.name : "unknown" }),
   );
-  return new BuyFailure(502, "upstream", "Could not build the transaction right now; try again shortly");
-}
-
-/** Per-IP limit; fails open (logged) if the limiter itself errors. Absent binding = no limit. */
-export async function allowedByLimiter(limiter: RateLimit | undefined, key: string): Promise<boolean> {
-  if (!limiter) return true;
-  try {
-    return (await limiter.limit({ key })).success;
-  } catch (e) {
-    console.error(
-      JSON.stringify({ level: "error", event: "ratelimit.failed", error: e instanceof Error ? e.name : "unknown" }),
-    );
-    return true;
-  }
+  return new BuyFailure(502, "upstream", "could not build the transaction right now. try again shortly.");
 }
 
 export const clientIp = (h: (name: string) => string | undefined) => h("cf-connecting-ip") ?? "unknown";

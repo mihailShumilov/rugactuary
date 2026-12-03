@@ -50,10 +50,10 @@ export async function requestBuild(input: BuildInput, fetchFn: typeof fetch = fe
   const body: unknown = await res.json().catch(() => null);
   if (!res.ok) {
     const err = BuyErrorBody.safeParse(body);
-    throw new BuyFlowError(err.success ? err.data.error.message : `Could not build the buy (${res.status})`);
+    throw new BuyFlowError(err.success ? err.data.error.message : `could not build the buy (${res.status}).`);
   }
   const parsed = BuyBuildResponse.safeParse(body);
-  if (!parsed.success) throw new BuyFlowError("The server returned an unexpected response");
+  if (!parsed.success) throw new BuyFlowError("the server returned an unexpected response.");
   return parsed.data;
 }
 
@@ -61,11 +61,11 @@ export async function requestBuild(input: BuildInput, fetchFn: typeof fetch = fe
 export async function decodeUnsigned(b64: string, account: Address): Promise<ReadyTx> {
   const tx = getTransactionDecoder().decode(getBase64Encoder().encode(b64));
   const compiled = getCompiledTransactionMessageDecoder().decode(tx.messageBytes);
-  if (compiled.version !== 0) throw new BuyFlowError("Expected a v0 transaction");
-  if (compiled.staticAccounts[0] !== account) throw new BuyFlowError("The fee payer is not your wallet");
+  if (compiled.version !== 0) throw new BuyFlowError("expected a v0 transaction.");
+  if (compiled.staticAccounts[0] !== account) throw new BuyFlowError("the fee payer is not your wallet.");
   const signers = Object.keys(tx.signatures);
-  if (signers.length !== 1 || signers[0] !== account) throw new BuyFlowError("Only your wallet may sign this buy");
-  if (Object.values(tx.signatures).some((s) => s !== null)) throw new BuyFlowError("Transaction is already signed");
+  if (signers.length !== 1 || signers[0] !== account) throw new BuyFlowError("only your wallet may sign this buy.");
+  if (Object.values(tx.signatures).some((s) => s !== null)) throw new BuyFlowError("transaction is already signed.");
   const lifetimeConstraint = await getTransactionLifetimeConstraintFromCompiledTransactionMessage(compiled);
   const ready = { ...tx, lifetimeConstraint } as Transaction & TransactionWithLifetime;
   assertIsTransactionWithinSizeLimit(ready);
@@ -87,7 +87,7 @@ export async function simulate(rpc: BuyFlowRpc, wire: Base64EncodedWireTransacti
   return {
     ok: value.err === null,
     unitsConsumed: value.unitsConsumed === undefined ? null : Number(value.unitsConsumed),
-    error: value.err === null ? null : "The swap fails in simulation; nothing was signed.",
+    error: value.err === null ? null : "the swap fails in simulation. nothing was signed.",
   };
 }
 
@@ -104,7 +104,7 @@ export async function signWithWallet(
   const config = abortSignal ? { abortSignal } : {};
   if (isTransactionModifyingSigner(signer)) {
     const [signed] = await signer.modifyAndSignTransactions([tx], config);
-    if (!signed) throw new BuyFlowError("The wallet returned no transaction");
+    if (!signed) throw new BuyFlowError("the wallet returned no transaction.");
     return {
       kind: "signed",
       wire: getBase64EncodedWireTransaction(signed),
@@ -113,7 +113,7 @@ export async function signWithWallet(
   }
   if (isTransactionPartialSigner(signer)) {
     const [sigs] = await signer.signTransactions([tx], config);
-    if (!sigs) throw new BuyFlowError("The wallet returned no signature");
+    if (!sigs) throw new BuyFlowError("the wallet returned no signature.");
     const signed = { ...tx, signatures: { ...tx.signatures, ...sigs } };
     return {
       kind: "signed",
@@ -123,10 +123,10 @@ export async function signWithWallet(
   }
   if (isTransactionSendingSigner(signer)) {
     const [sig] = await signer.signAndSendTransactions([tx], config);
-    if (!sig) throw new BuyFlowError("The wallet returned no signature");
+    if (!sig) throw new BuyFlowError("the wallet returned no signature.");
     return { kind: "sent", signature: getBase58Decoder().decode(sig) as Signature };
   }
-  throw new BuyFlowError("This wallet cannot sign transactions");
+  throw new BuyFlowError("this wallet cannot sign transactions.");
 }
 
 export async function send(rpc: BuyFlowRpc, wire: Base64EncodedWireTransaction): Promise<Signature> {

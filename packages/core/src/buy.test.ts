@@ -31,6 +31,7 @@ const base: BuyQuote = {
   market: { reserveT0Usd: 120_000, fee: 0.0025, feeAssumed: false },
   sizingBlock: null,
   synthetic: false,
+  asOf: 1_765_000_000 + 3_600,
 };
 
 describe("decideBuy", () => {
@@ -60,9 +61,16 @@ describe("decideBuy", () => {
     expect(decideBuy({ ...base, sizingBlock: "No feature vector." }, 50)).toMatchObject({
       ok: false,
       code: "sizing_unavailable",
-      message: "No feature vector. Without a size cap no buy is offered.",
+      message: "no feature vector. without a size cap no buy is offered.",
     });
-    if (!m0.ok) expect(m0.message).toContain("Sizing available with the first trained model");
+    if (!m0.ok) expect(m0.message).toContain("sizing available with the first trained model");
+    // m5: past the loss head's horizon the estimate is stale and no buy is offered.
+    expect(decideBuy({ ...base, asOf: 1_765_000_000 + 72 * 3600 }, 50).ok).toBe(true);
+    expect(decideBuy({ ...base, asOf: 1_765_000_000 + 72 * 3600 + 1 }, 50)).toMatchObject({
+      ok: false,
+      code: "stale_estimate",
+    });
+
     expect(
       decideBuy({ ...base, prediction: { ...pred, p: 0.94, lgd: 1, lgdP90: 1, survivorLoss: 0.99 } }, 1),
     ).toMatchObject({ ok: false, code: "no_size" });

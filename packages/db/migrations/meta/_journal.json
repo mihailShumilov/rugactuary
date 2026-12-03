@@ -50,6 +50,13 @@
       "when": 1796286910918,
       "tag": "0006_track_record",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796291495075,
+      "tag": "0007_buy_guards",
+      "breakpoints": true
     }
   ]
 }

@@ -31,7 +31,7 @@ import {
   sha256Hex,
   TrackRecord,
 } from "@rug-actuary/core";
-import { parseMemo } from "@rug-actuary/solana";
+import { ACTIONS_CORS_HEADERS, parseMemo } from "@rug-actuary/solana";
 import { type Context, Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
@@ -236,6 +236,12 @@ app.use(
       }
       if (!allowed) {
         c.header("retry-after", String(API_RATE_LIMIT.periodS));
+        // Blink clients are cross-origin: answer with the Actions CORS headers and an ActionError body (m4).
+        if (c.req.path.startsWith("/api/actions/")) {
+          for (const [k, v] of Object.entries(ACTIONS_CORS_HEADERS)) c.header(k, v);
+          c.header("cache-control", "no-store");
+          return c.json({ message: "too many requests. try again in a minute." }, 429);
+        }
         throw new ApiFailure(
           429,
           "rate_limited",

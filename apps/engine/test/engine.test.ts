@@ -1,7 +1,30 @@
 import { env, exports } from "cloudflare:workers";
 import { GateUsageSnapshot } from "@rug-actuary/core";
 import { describe, expect, it } from "vitest";
+import { recordSolPrice, SOL_PRICE_RETENTION_S } from "../src/collector/sol-price";
 import { GATE_USAGE_RETENTION_S, recordGateUsage } from "../src/gate/usage-snapshot";
+
+describe("SOL price snapshot (ADR 008, M3)", () => {
+  it("stores CoinGecko SOL/USD, prunes old rows and rejects a malformed response", async () => {
+    const now = 1_796_284_800;
+    await env.DB.prepare("INSERT INTO sol_price_snapshots (observed_at, usd) VALUES (?, 100)")
+      .bind(now - SOL_PRICE_RETENTION_S - 1)
+      .run();
+    const calls: string[] = [];
+    const cg = {
+      request: async (name: "simplePriceSol") => {
+        calls.push(name);
+        return { data: { solana: { usd: 151.25 } } };
+      },
+    };
+    expect(await recordSolPrice(env.DB, cg, now)).toBe(151.25);
+    expect(calls).toEqual(["simplePriceSol"]);
+    const rows = await env.DB.prepare("SELECT observed_at, usd FROM sol_price_snapshots").all();
+    expect(rows.results).toEqual([{ observed_at: now, usd: 151.25 }]);
+    const bad = { request: async () => ({ data: { solana: { usd: "x" } } }) };
+    await expect(recordSolPrice(env.DB, bad, now + 900)).rejects.toThrow();
+  });
+});
 
 describe("admin", () => {
   it("rejects requests without a bearer token", async () => {

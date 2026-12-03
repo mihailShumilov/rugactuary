@@ -68,12 +68,23 @@ export const BuyQuote = z.strictObject({
   sizingBlock: z.string().max(300).nullable(),
   /** Synthetic fixture data (MODE=fixtures). */
   synthetic: z.boolean(),
+  /** Evaluation time (unix s) for the staleness rule: the clock, or the frozen pack's `now` in fixtures. */
+  asOf: z.number().int().nonnegative(),
 });
 export type BuyQuote = z.infer<typeof BuyQuote>;
 
 // ---------- decision ----------
 
-export type BuyRefusalCode = "out_of_scope" | "no_estimate" | "too_risky" | "sizing_unavailable" | "no_size";
+export type BuyRefusalCode =
+  | "out_of_scope"
+  | "no_estimate"
+  | "stale_estimate"
+  | "too_risky"
+  | "sizing_unavailable"
+  | "no_size";
+
+/** Lower-case first letter for the house voice (proper nouns like "Rug Actuary" stay as written). */
+const lc = (s: string) => (s.startsWith("Rug Actuary") ? s : s.charAt(0).toLowerCase() + s.slice(1));
 
 export type BuySizing = {
   h: HeadH;
@@ -103,7 +114,7 @@ export function decideBuy(quote: BuyQuote, budgetUsd: number): BuyDecision {
       code: "out_of_scope",
       p: null,
       h: null,
-      message: `${quote.scope.reason ?? "Outside model scope"}. No ${ESTIMATE_LABEL}, so no capped buy.`,
+      message: `${lc(quote.scope.reason ?? "outside model scope")}. no ${ESTIMATE_LABEL}, so no capped buy.`,
     };
   const pred = quote.prediction;
   if (!pred || !quote.market)
@@ -112,7 +123,16 @@ export function decideBuy(quote: BuyQuote, budgetUsd: number): BuyDecision {
       code: "no_estimate",
       p: null,
       h: null,
-      message: `No committed ${ESTIMATE_LABEL} for this token yet, so no capped buy.`,
+      message: `no committed ${ESTIMATE_LABEL} for this token yet, so no capped buy.`,
+    };
+  // A forecast is about [t0, t0 + h]; past its horizon it says nothing about a buy now (review m5).
+  if (quote.asOf - pred.t0 > pred.h * 3600)
+    return {
+      ok: false,
+      code: "stale_estimate",
+      p: pred.p,
+      h: pred.h,
+      message: `the latest ${ESTIMATE_LABEL} is older than its ${pred.h} h horizon, so no capped buy.`,
     };
   if (pred.p >= BUY_P_DEATH_BLOCK)
     return {
@@ -120,7 +140,7 @@ export function decideBuy(quote: BuyQuote, budgetUsd: number): BuyDecision {
       code: "too_risky",
       p: pred.p,
       h: pred.h,
-      message: `${headLabel(pred.h)} is ${formatPctInt(pred.p)}. At or above ${formatPctInt(BUY_P_DEATH_BLOCK)} no buy is offered.`,
+      message: `${headLabel(pred.h)} is ${formatPctInt(pred.p)}. at or above ${formatPctInt(BUY_P_DEATH_BLOCK)} no buy is offered.`,
     };
   if (quote.sizingBlock !== null)
     return {
@@ -128,7 +148,7 @@ export function decideBuy(quote: BuyQuote, budgetUsd: number): BuyDecision {
       code: "sizing_unavailable",
       p: pred.p,
       h: pred.h,
-      message: `${quote.sizingBlock} Without a size cap no buy is offered.`,
+      message: `${lc(quote.sizingBlock)} without a size cap no buy is offered.`,
     };
   const sizing = sizeFromPrediction(
     { p: pred.p, lgd: pred.lgd, lgdP90: pred.lgdP90, survivorLoss: pred.survivorLoss },
@@ -141,7 +161,7 @@ export function decideBuy(quote: BuyQuote, budgetUsd: number): BuyDecision {
       code: "sizing_unavailable",
       p: pred.p,
       h: pred.h,
-      message: `${SIZING_UNAVAILABLE}. Without a size cap no buy is offered.`,
+      message: `${lc(SIZING_UNAVAILABLE)}. without a size cap no buy is offered.`,
     };
   if (sizing.sStar < S_MIN_USD)
     return {
@@ -149,7 +169,7 @@ export function decideBuy(quote: BuyQuote, budgetUsd: number): BuyDecision {
       code: "no_size",
       p: pred.p,
       h: pred.h,
-      message: `No position fits a ${formatUsd(b.data)} risk budget: even $1 has a higher expected loss.`,
+      message: `no position fits a ${formatUsd(b.data)} risk budget: even $1 has a higher expected loss.`,
     };
   return {
     ok: true,
@@ -181,7 +201,7 @@ export function capAmount(sStar: number, requestedUsd?: number): CappedAmount {
     return {
       ok: false,
       code: "above_cap",
-      message: `Requested ${formatUsd(requestedUsd)} is above the cap of ${formatUsdCents(sStar)} for this risk budget.`,
+      message: `requested ${formatUsd(requestedUsd)} is above the cap of ${formatUsdCents(sStar)} for this risk budget.`,
     };
   return { ok: true, amountUsd: requestedUsd };
 }
@@ -220,8 +240,8 @@ export function buySummary(d: Extract<BuyDecision, { ok: true }>): string {
 
 export function buyConfirmMessage(d: Extract<BuyDecision, { ok: true }>, amountUsd: number): string {
   return (
-    `Capped at ${formatUsdCents(amountUsd)} for a ${formatUsd(d.budgetUsd)} risk budget. ` +
-    `Expected loss ${formatUsdCents(d.el)}, if it dies ≈ ${formatUsdCents(d.tail)}. ${ESTIMATE_LABEL}, ${NOT_ADVICE}.`
+    `capped at ${formatUsdCents(amountUsd)} for a ${formatUsd(d.budgetUsd)} risk budget. ` +
+    `expected loss ${formatUsdCents(d.el)}, if it dies ≈ ${formatUsdCents(d.tail)}. ${ESTIMATE_LABEL}, ${NOT_ADVICE}.`
   );
 }
 

@@ -4,14 +4,18 @@ Date: 2026-12-03. Status: accepted (implementation). Basis: BUILD_SPEC §10, §1
 `solana-actions` skill. Versions verified on 3 Dec 2026: `@solana/kit` 8.6.0, `@solana/kit-plugin-wallet` 0.23.0,
 `@solana/kit-plugin-rpc` 0.23.0, `@solana/react` 8.6.0, `@solana-program/memo` 0.16.0,
 `@solana-program/compute-budget` 0.20.0; Solana Actions spec 2.4 (`solana-developers/solana-actions`,
-`packages/actions-spec`); Jupiter Swap API v2 `/swap/v2/build` and Price API v3 (developers.jup.ag).
+`packages/actions-spec`); Jupiter Swap API v2 `/swap/v2/build` and Price API v3 (developers.jup.ag). Program ids
+and instruction layouts were checked against the generated clients in `solana-program/{system,token,token-2022,
+address-lookup-table}` and the Jupiter CPI crate (`jup-ag/jupiter-cpi`). Production domain: https://rugactuary.com
+(`PUBLIC_BASE_URL`; `www` is served too). Security review fixes (B1, M1–M3, m1–m9) are folded in below.
 
 ## Decisions
 
 **No S\*, no buy.** Sizing comes only from `sizeFromPrediction` (ADR 005). When it returns null (M0 rates models
 have no LGD_p90), when the token is out of scope, when there is no current estimate, or when p ≥ 0.95, the Blink is
-`disabled: true` with an `error` that says why ("Sizing available with the first trained model. Without a size cap
-no buy is offered."), and POST returns 422. Without S\* there is no cap, and the server never builds an uncapped
+`disabled: true` with an `error` that says why ("sizing available with the first trained model. without a size cap
+no buy is offered."), and POST returns 422. A forecast older than its own horizon (`asOf − t0 > h`) is refused the
+same way (`stale_estimate`); in fixtures `asOf` is the frozen pack's `now`. Without S\* there is no cap, and the server never builds an uncapped
 buy. With the M0 model in production, the live Blink therefore shows P(dead at hour N) for the loss head but no buy
 buttons, and the token page shows a disabled "ape (capped), unavailable". This is intended, not a bug.
 
@@ -30,12 +34,17 @@ silently. Lamports = floor(amount / SOL price) in integer micro-USD, so the lamp
 Worker re-checks this before calling Jupiter, and `validateSwapBuild` requires Jupiter's `inAmount` to equal those
 lamports (ExactIn).
 
-**SOL price from Jupiter Price v3, not CoinGecko `simplePriceSol`.** §10.1 names `simplePriceSol`, but the web
-Worker has no CoinGecko key (§5.1 lists it for the engine only) and golden rule 1 forbids a second CoinGecko path.
-Jupiter's price is the same venue that executes the swap, uses the key the web Worker already holds, and is cached
-30 s. If the web Worker later gets a gated CoinGecko client (M4), switching is one function in `buy-service.ts`.
+**SOL price: Jupiter Price v3, checked against CoinGecko.** §10.1 names `simplePriceSol`, but the web Worker has
+no CoinGecko key (§5.1 lists it for the engine only) and golden rule 1 forbids a second CoinGecko path. The web
+Worker prices with Jupiter (cached 30 s) and refuses to build (503 `price_check`) unless all hold (review M3):
+the price is inside 20–2000 USD; Jupiter's `blockId` ("the Solana block at which the price was computed"; the docs
+do not say slot or block height, so either is accepted via one `getEpochInfo`) is at most 1,500 behind the tip; and
+the price is within 3% of the latest CoinGecko SOL/USD in D1 `sol_price_snapshots`, no older than 1 h. The engine
+did not fetch SOL/USD before; its collect cron now calls `simplePriceSol` through the gate once per tick (1 credit
+per 15 min, about 2.9k credits a month, category "collector") and stores it (`apps/engine/src/collector/sol-price.ts`,
+migration `0007_buy_guards`). No stored price, no buy.
 
-**Transaction.** v0 (Jupiter `/build` default, lookup tables from `addressesByLookupTableAddress`), not v1: dial.to
+**Transaction.** v0 (Jupiter `/build` default, lookup tables read on-chain, see below), not v1: dial.to
 and most wallets sign v0 today. Instructions: our CU limit (simulated units × 1.2, max 1.4M), Jupiter's CU price
 clamped to 1,000,000 µlamports/CU, setup, swap, cleanup, other, then the Memo
 `RA1|buy|<mint>|p=<p 4dp>|cap=<S* 2dp>|b=<batch or none>`. Fee payer = the user; the wire transaction is unsigned
@@ -43,15 +52,35 @@ clamped to 1,000,000 µlamports/CU, setup, swap, cleanup, other, then the Memo
 transaction is simulated (`sigVerify: false`, `replaceRecentBlockhash: true`) before it is returned; a failing
 simulation returns 422 with a plain reason and no transaction.
 
-**Jupiter output is untrusted.** Rejected: input mint not wSOL, output mint not the token, swap mode not ExactIn,
-`inAmount` ≠ capped lamports, slippage above 300 bps, min out above quoted out, any tip instruction, any signer other
-than the taker, any non-ComputeBudget instruction in `computeBudgetInstructions`. No program allowlist: Jupiter does
-not document a fixed set of program ids, and the wallet's own simulation shows the balance changes.
+**Jupiter output is untrusted** (`swap-tx.ts`, `swap-allowlist.ts`, `buy-tx.ts`; review B1, M2). In order, before
+anything is returned:
+1. Amounts: input mint wSOL, output mint the token, ExactIn, `inAmount` = capped lamports, slippage ≤ 300 bps,
+   `outAmount` > 0, `otherAmountThreshold` ≤ `outAmount` and `otherAmountThreshold × 10000 ≥ outAmount × (10000 −
+   300)`; no tip instruction; no signer but the taker; `computeBudgetInstructions` only ComputeBudget.
+2. Program / instruction allowlist (fail closed): `swapInstruction` must be the Jupiter aggregator
+   `JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4` (the only router `/build` returns raw instructions for). Setup,
+   cleanup and other instructions may only be: System `TransferSol` taker → the taker's wSOL ATA, at most the capped
+   lamports in total; Associated Token `CreateIdempotent` with payer = owner = taker, mint ∈ {wSOL, token}, token
+   program ∈ {Token, Token-2022} and the derived ATA address; Token / Token-2022 `SyncNative` on the taker's wSOL ATA;
+   `CloseAccount` of the taker's wSOL ATA with destination = owner = taker. Approve, SetAuthority, Transfer and any
+   other program are refused.
+3. Lookup tables are read on-chain through Helius (`getMultipleAccounts`, jsonParsed): owned by
+   `AddressLookupTab1e1111111111111111111111111`, not deactivated, and Jupiter's list must be a prefix of the
+   on-chain list (tables only grow). The transaction is compiled with the on-chain lists, never Jupiter's map.
+4. Balance delta: the taker's lamports and output-token balances (Token and Token-2022 ATAs) are read before
+   (`getMultipleAccounts`, base64), the simulation returns their post state (`accounts: { addresses, encoding:
+   "base64" }`), and the build is refused unless SOL spent ≤ capped lamports + 2 × 2,039,280 (two token-account
+   rents) + 5,000 (base fee) + 1,400,000 (priority fee at our 1,000,000 µlamports/CU cap and the max CU limit), and
+   tokens received ≥ `otherAmountThreshold`.
+Jupiter's HTTP error text is never shown; it maps to a fixed set of messages (review m7).
 
-**Blink details.** Headers on every Actions response (errors included): CORS `*`, methods `GET,POST,PUT,OPTIONS`,
+**Blink details.** Headers on every Actions response (errors included, including the global `/api` 429): CORS `*`,
+methods `GET,POST,OPTIONS` (no PUT; nothing here uses it),
 `X-Action-Version: 2.4`, `X-Blockchain-Ids: solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`. `actions.json` maps `/t/*` to
-`/api/actions/size/*` and `/api/actions/**` to itself. The icon is a static `/blink-icon.png` until `/og/t/:mint.png`
-ships. Copy keeps the honesty rules: "Rug Actuary estimate, not financial advice", "7-day head not yet validated out
+`/api/actions/size/*` and `/api/actions/**` to itself; with `PUBLIC_BASE_URL=https://rugactuary.com` every href and
+the icon are absolute on that domain (e.g. `https://rugactuary.com/api/actions/size/<mint>?budget=25`). The icon is
+a static `/blink-icon.png` until `/og/t/:mint.png` ships. Only the `budget` query key is read; others are ignored.
+The POST body is capped at 4 KB (streamed byte count). Copy keeps the honesty rules: "Rug Actuary estimate, not financial advice", "7-day head not yet validated out
 of sample" when the loss head is 168 h, EL always next to "if it dies", attribution to CoinGecko / GeckoTerminal, buttons say "(capped)".
 In dev, Vite's CORS middleware is off (`server.cors: false`) so the Worker answers preflights exactly as in
 production (Vite's default CORS answers OPTIONS itself and only for localhost origins).
@@ -61,14 +90,25 @@ production (Vite's default CORS answers OPTIONS itself and only for localhost or
 GET and the page's panel render offline; POST returns 422 "fixtures: no transaction …". The RPC proxy returns 503
 in fixtures mode.
 
-**`/api/rpc`.** Single JSON-RPC requests only; methods `getLatestBlockhash`, `sendTransaction`,
-`simulateTransaction`, `getSignatureStatuses`, `getBalance`, `getAccountInfo`, `getMultipleAccounts`; body ≤ 64 KB;
-cross-origin browser requests refused (Origin must be the site); per-IP limit `RPC_LIMITER` 60/min; upstream
-failures replaced by a generic JSON-RPC error, so the Helius URL and key never reach a response or a log.
+**`/api/rpc`** (review M1). Only what the browser flow calls: `simulateTransaction`, `sendTransaction`,
+`getSignatureStatuses`. The server's own build-time reads (lookup tables, balances, chain tip) go to Helius
+directly and are not proxied. Per-method params: transactions are base64, ≤ 1,232 bytes decoded, v0, and must carry
+a parseable `RA1|buy|…` Memo; config keys are allowlisted (`encoding` must be base64, `skipPreflight` cannot be
+true, simulation cannot request accounts); `getSignatureStatuses` takes at most 4 signatures. Requests must come
+from the app: `Sec-Fetch-Site: same-origin` or the `X-RA-Client: web` header the app's RPC client sends (a custom
+header forces a CORS preflight that this route never answers), plus the Origin check. Single requests only; body ≤
+64 KB counted while streaming; upstream failures replaced by a generic JSON-RPC error, so the Helius URL and key
+never reach a response or a log.
 
-**Rate limits.** Workers Rate Limiting bindings, per IP and per Cloudflare location: `BUY_LIMITER` 10/min for the
-Blink POST and `/api/buy/build` (Jupiter's free key is about 1 RPS; `/build` results are cached 15 s per
-mint/amount/taker), `RPC_LIMITER` 60/min. A limiter error fails open and is logged.
+**Rate limits and kill switch.** Workers Rate Limiting bindings, per IP and per Cloudflare location: `BUY_LIMITER`
+10/min for the Blink POST and `/api/buy/build` (Jupiter's free key is about 1 RPS; `/build` results are cached 15 s
+per mint/amount/taker), `RPC_LIMITER` 60/min. They fail closed: a limiter error, or a missing binding outside
+fixtures, refuses the request (review m3). On top, a global per-UTC-day counter in D1 (`web_daily_usage`, one UPSERT
+per request; D1 is the only store the web Worker already binds, so no Durable Object or KV was added) stops RPC
+relays at 20,000/day and builds at 2,000/day (503 until the next UTC day). D1 missing or failing also refuses.
+To stop everything at once, lower `DAILY_CAPS` in `worker/guards.ts` or set today's row high with
+`wrangler d1 execute`.
+
 
 **Wallet.** `@solana/kit-plugin-wallet` (`walletWithoutSigner`, Wallet Standard discovery) + its React hooks and
 `useAction` from `@solana/react`; no wallet-adapter. The panel builds on the server, decodes and checks the tx

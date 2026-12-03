@@ -2,15 +2,21 @@
 // with Kit + mocked Jupiter/RPC in the Workers runtime.
 
 import { exports } from "cloudflare:workers";
-import { ActionGetResponse, ActionPostResponse, type BuyRpc } from "@rug-actuary/solana";
-import { mockJupiterBuild, mockSolanaRpc, simulationResult, testAddress } from "@rug-actuary/solana/testing";
+import { ActionGetResponse, ActionPostResponse, lookupTablesOf } from "@rug-actuary/solana";
+import { mockBuyChain, mockJupiterBuild, mockSolanaRpc, testAddress } from "@rug-actuary/solana/testing";
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import { actionsRoutes } from "../worker/actions";
-import type { BuyBindings } from "../worker/buy-service";
+import type { BuyBindings, ServerBuyRpc } from "../worker/buy-service";
+import { allowAll, fakeD1 } from "../worker/test-helpers";
 
 // The fixture token pack's trained demo mint (fixtures/web/token-pack.json).
 const MINT = "D1Lwiy2FivhQWqSGrAzB1obxFftqvzYwid5XVSBQouYs";
+// vitest-pool-workers resolves the "browser" build of @solana/assertions, which requires globalThis.isSecureContext
+// before WebCrypto use (PDA derivation). The production Worker bundle uses its "workerd" build (no such check), and a
+// Worker is a secure context, so mark it here instead of skipping the assembly test.
+(globalThis as { isSecureContext?: boolean }).isSecureContext ??= true;
+
 const worker = exports.default as { fetch(req: string | Request, init?: RequestInit): Promise<Response> };
 
 describe("web Worker in workerd (fixtures)", () => {
@@ -35,7 +41,7 @@ describe("web Worker in workerd (fixtures)", () => {
   it("rejects RPC methods outside the allowlist", async () => {
     const res = await worker.fetch("http://web/api/rpc", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getProgramAccounts", params: [] }),
     });
     expect(res.status).toBe(403);
@@ -44,7 +50,19 @@ describe("web Worker in workerd (fixtures)", () => {
   it("assembles a capped, unsigned buy with Kit inside workerd", async () => {
     const account = testAddress(42);
     const h = new Hono<{ Bindings: BuyBindings }>();
-    const { rpc } = mockSolanaRpc({ simulateTransaction: () => simulationResult(100_000) });
+    const sample = await mockJupiterBuild({ taker: account, mint: MINT, lamports: 1n });
+    const chain = await mockBuyChain({ taker: account, mint: MINT, lamports: 1n, tables: lookupTablesOf(sample) });
+    const { rpc } = mockSolanaRpc({
+      ...chain,
+      getEpochInfo: () => ({
+        absoluteSlot: 380_000_000,
+        blockHeight: 360_000_000,
+        epoch: 1,
+        slotIndex: 1,
+        slotsInEpoch: 432_000,
+        transactionCount: null,
+      }),
+    });
     h.route(
       "/",
       actionsRoutes({
@@ -67,20 +85,22 @@ describe("web Worker in workerd (fixtures)", () => {
             market: { reserveT0Usd: 100_000, fee: 0.0025, feeAssumed: false },
             sizingBlock: null,
             synthetic: false,
+            asOf: 2,
           }),
         }),
         jupiter: () => ({
           build: async (p) => mockJupiterBuild({ taker: p.taker, mint: p.outputMint, lamports: p.amount }),
-          solPriceUsd: async () => 150,
+          solPrice: async () => ({ usdPrice: 150, blockId: 380_000_000 }),
         }),
-        rpc: () => rpc as unknown as BuyRpc,
+        rpc: () => rpc as unknown as ServerBuyRpc,
+        referencePrice: async () => ({ usd: 150, observedAt: 1 }),
         now: () => 2,
       }),
     );
     const res = await h.request(
       `/api/actions/size/${MINT}?budget=10`,
       { method: "POST", body: JSON.stringify({ account }) },
-      { MODE: "live" },
+      { MODE: "live", DB: fakeD1(), BUY_LIMITER: allowAll() },
     );
     expect(res.status).toBe(200);
     expect(ActionPostResponse.safeParse(await res.json()).success).toBe(true);

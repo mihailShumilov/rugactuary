@@ -5,13 +5,13 @@ and the checks below pass.
 
 ## Pre-submit checks (human)
 
-- [ ] Production domain bought, `PUBLIC_BASE_URL` set, `https://<domain>/actions.json` returns the rules with
+- [x] Production domain live (rugactuary.com, `PUBLIC_BASE_URL=https://rugactuary.com`); check that `https://rugactuary.com/actions.json` returns the rules with
       `Access-Control-Allow-Origin: *`.
-- [ ] `https://dial.to/?action=solana-action:https://<domain>/api/actions/size/<mint>` renders for a live in-scope
+- [ ] `https://dial.to/?action=solana-action:https://rugactuary.com/api/actions/size/<mint>` renders for a live in-scope
       token: title, icon, description with P, max size, expected loss and "if it dies".
 - [ ] A buy button builds and simulates in the dial.to wallet prompt with a small budget ($1–$10) from a test
       wallet (mainnet, the user's own funds; the server never signs).
-- [ ] With the M0 model the action shows `disabled` + "Sizing available with the first trained model". Decide
+- [ ] With the M0 model the action shows `disabled` + "sizing available with the first trained model". Decide
       whether to submit now (informational blink) or after the first trained model makes buys available.
 - [ ] Icon: replace `/blink-icon.png` with `/og/t/:mint.png` if the OG route has shipped.
 
@@ -19,11 +19,11 @@ and the checks below pass.
 
 **Action / project name:** Rug Actuary
 
-**Website:** https://<domain>
+**Website:** https://rugactuary.com
 
 **Action URL(s):**
-- `https://<domain>/actions.json`
-- `https://<domain>/api/actions/size/{mint}` (one action per token; `/t/{mint}` pages map to it)
+- `https://rugactuary.com/actions.json`
+- `https://rugactuary.com/api/actions/size/{mint}` (one action per token; `/t/{mint}` pages map to it)
 
 **Category:** DeFi / trading tools
 

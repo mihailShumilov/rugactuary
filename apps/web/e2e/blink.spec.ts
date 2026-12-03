@@ -18,7 +18,7 @@ test("blink: actions.json, metadata and the fixtures POST refusal", async ({ req
 
   const pre = await request.fetch(`/api/actions/size/${MINT}`, { method: "OPTIONS" });
   expect(pre.status()).toBe(204);
-  expect(pre.headers()["access-control-allow-methods"]).toBe("GET,POST,PUT,OPTIONS");
+  expect(pre.headers()["access-control-allow-methods"]).toBe("GET,POST,OPTIONS");
 
   const get = await request.get(`/api/actions/size/${MINT}`);
   expect(get.status()).toBe(200);

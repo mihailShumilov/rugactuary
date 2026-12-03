@@ -314,14 +314,31 @@ function sizingOf(ctx: Ok, budgetUsd: number): SizingView {
  * Capped-buy inputs from the same context and the same `sizeFromPrediction` inputs as the page's sizing (ADR 008),
  * so the page's S*, the Blink's S* and the buy cap are one number for a given budget.
  */
-export async function buyQuoteFor(env: TokenBindings, mint: string): Promise<BuyQuote> {
+export async function buyQuoteFor(env: TokenBindings, mint: string, nowS: number): Promise<BuyQuote> {
+  return BuyQuote.parse(await rawBuyQuote(env, mint, nowS));
+}
+
+/** Evaluation time for staleness: the frozen pack's `now` in fixtures (a synthetic snapshot), else the clock. */
+async function asOfFor(env: TokenBindings, nowS: number): Promise<number> {
+  if (env.MODE !== "fixtures") return nowS;
+  const m = await import("../../../fixtures/web/token-pack.json");
+  return TokenPack.parse(m.default).now;
+}
+
+async function rawBuyQuote(env: TokenBindings, mint: string, nowS: number): Promise<BuyQuote> {
   const ctx = await resolveContext(await sourceOf(env), mint);
-  const base = { mint, symbol: null, synthetic: env.MODE === "fixtures", sizingBlock: null };
+  const base = {
+    mint,
+    symbol: null,
+    synthetic: env.MODE === "fixtures",
+    sizingBlock: null,
+    asOf: await asOfFor(env, nowS),
+  };
   if (ctx.kind === "unknown")
     return {
       ...base,
       pool: null,
-      scope: { in: false, reason: "Not a token Rug Actuary tracks" },
+      scope: { in: false, reason: "not a token Rug Actuary tracks" },
       prediction: null,
       market: null,
     };
@@ -359,7 +376,7 @@ export async function buyQuoteFor(env: TokenBindings, mint: string): Promise<Buy
       sizingBlock: inputs.reason,
     };
   }
-  return BuyQuote.parse({
+  return {
     ...base,
     pool: ctx.pool.pool_address,
     scope: { in: true, reason: null },
@@ -372,7 +389,7 @@ export async function buyQuoteFor(env: TokenBindings, mint: string): Promise<Buy
       modelHash: ctx.model.model_hash,
     },
     market: { reserveT0Usd: inputs.mk.reserve, fee: inputs.mk.fee, feeAssumed: inputs.mk.feeAssumed },
-  });
+  };
 }
 
 export { ApiFailure as TokenApiFailure };

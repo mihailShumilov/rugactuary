@@ -59,20 +59,41 @@ export class JupiterError extends Error {
   constructor(
     message: string,
     readonly status: number | null,
-    /** Message safe to show users (Jupiter's own 400 text, e.g. "No routes found"). */
+    /** Message safe to show users: one of a fixed set, never Jupiter's raw text (`jupiterUserMessage`). */
     readonly userMessage: string,
   ) {
     super(message);
   }
 }
 
-export type JupiterClient = {
-  build(p: JupiterBuildParams): Promise<JupiterBuildResponse>;
-  /** USD price of SOL (wSOL mint). */
-  solPriceUsd(): Promise<number>;
+export type SolPrice = {
+  usdPrice: number;
+  /** Solana block at which Jupiter computed the price (Price API v3 `blockId`); null if absent. */
+  blockId: number | null;
 };
 
-const PriceResponse = z.record(z.string(), z.object({ usdPrice: z.number().positive() }).loose());
+export type JupiterClient = {
+  build(p: JupiterBuildParams): Promise<JupiterBuildResponse>;
+  /** USD price of SOL (wSOL mint) with Jupiter's recency marker. */
+  solPrice(): Promise<SolPrice>;
+};
+
+/** Map Jupiter's HTTP error to a fixed user message (security review m7: never echo upstream text). */
+export function jupiterUserMessage(status: number, error: string | null): string {
+  if (status === 429) return "jupiter is rate limiting us. try again in a few seconds.";
+  if (status === 400 && error !== null) {
+    if (/no route|could not find any route|route not found/i.test(error))
+      return "jupiter found no route for this token right now.";
+    if (/not tradable|not tradeable|tradable/i.test(error)) return "this token is not tradable on jupiter.";
+    if (/amount|too small|minimum/i.test(error)) return "the capped amount is too small for jupiter to route.";
+  }
+  return "jupiter could not build this swap.";
+}
+
+const PriceResponse = z.record(
+  z.string(),
+  z.object({ usdPrice: z.number().positive().finite(), blockId: z.number().int().nonnegative().optional() }).loose(),
+);
 const ErrorBody = z.object({ error: z.string().max(300) });
 
 export function createJupiterClient(opts: {
@@ -94,18 +115,13 @@ export function createJupiterClient(opts: {
       throw new JupiterError(
         `${path}: request failed (${e instanceof Error ? e.name : "unknown"})`,
         null,
-        "Jupiter is unreachable",
+        "jupiter is unreachable. try again shortly.",
       );
     }
     const body: unknown = await res.json().catch(() => null);
     if (!res.ok) {
       const jup = ErrorBody.safeParse(body);
-      const userMessage =
-        res.status === 400 && jup.success
-          ? `Jupiter: ${jup.data.error}`
-          : res.status === 429
-            ? "Jupiter is rate limiting us, try again in a few seconds"
-            : "Jupiter could not build this swap";
+      const userMessage = jupiterUserMessage(res.status, jup.success ? jup.data.error : null);
       throw new JupiterError(`${path}: HTTP ${res.status}`, res.status, userMessage);
     }
     return body;
@@ -126,15 +142,15 @@ export function createJupiterClient(opts: {
         throw new JupiterError(
           "/swap/v2/build: unexpected response shape",
           200,
-          "Jupiter returned an unexpected response",
+          "jupiter returned an unexpected response.",
         );
       return parsed.data;
     },
-    async solPriceUsd() {
+    async solPrice() {
       const parsed = PriceResponse.safeParse(await get("/price/v3", { ids: WSOL_MINT_ADDRESS }));
-      const px = parsed.success ? parsed.data[WSOL_MINT_ADDRESS]?.usdPrice : undefined;
-      if (px === undefined) throw new JupiterError("/price/v3: no SOL price", 200, "SOL price is unavailable");
-      return px;
+      const row = parsed.success ? parsed.data[WSOL_MINT_ADDRESS] : undefined;
+      if (row === undefined) throw new JupiterError("/price/v3: no SOL price", 200, "the SOL price is unavailable.");
+      return { usdPrice: row.usdPrice, blockId: row.blockId ?? null };
     },
   };
 }

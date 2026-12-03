@@ -1,9 +1,13 @@
 /**
- * Test helpers (not for production code): a synthetic Jupiter `/build` response shaped like the documented one,
- * and a mocked JSON-RPC transport. Import from `@rug-actuary/solana/testing`.
+ * Test helpers (not for production code): a synthetic Jupiter `/build` response shaped like the documented one
+ * (wSOL wrap via ATA + transfer + SyncNative, Jupiter swap, CloseAccount), a mocked JSON-RPC transport and a
+ * mocked chain for the capped-buy checks. Import from `@rug-actuary/solana/testing`.
  */
 import {
+  type Address,
+  address,
   createSolanaRpcFromTransport,
+  getAddressEncoder,
   getBase58Decoder,
   getBase64Decoder,
   getU64Encoder,
@@ -11,9 +15,18 @@ import {
 } from "@solana/kit";
 import type { JupiterBuildResponse, JupiterInstruction } from "./jupiter";
 import { WSOL_MINT_ADDRESS } from "./jupiter";
+import {
+  ADDRESS_LOOKUP_TABLE_PROGRAM_ADDRESS,
+  ASSOCIATED_TOKEN_PROGRAM_ADDRESS,
+  associatedTokenAddress,
+  JUPITER_AGGREGATOR_PROGRAM_ADDRESS,
+  SYSTEM_PROGRAM_ADDRESS,
+  TOKEN_PROGRAM_ADDRESS,
+} from "./swap-allowlist";
 
 const b58 = getBase58Decoder();
 const b64 = getBase64Decoder();
+const addrEnc = getAddressEncoder();
 
 /** Deterministic valid 32-byte address from a seed byte. */
 export function testAddress(seed: number): string {
@@ -24,10 +37,10 @@ export function testAddress(seed: number): string {
 }
 
 export const TEST_PROGRAMS = {
-  system: "11111111111111111111111111111111",
-  token: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
-  ata: "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
-  jupiter: "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+  system: SYSTEM_PROGRAM_ADDRESS,
+  token: TOKEN_PROGRAM_ADDRESS,
+  ata: ASSOCIATED_TOKEN_PROGRAM_ADDRESS,
+  jupiter: JUPITER_AGGREGATOR_PROGRAM_ADDRESS,
   computeBudget: "ComputeBudget111111111111111111111111111111",
 } as const;
 
@@ -41,42 +54,50 @@ export function priceIx(microLamports: bigint): JupiterInstruction {
   };
 }
 
+export const MOCK_OUT_AMOUNT = 123_456_789n;
+/** ceil(out × 0.97): the min out Jupiter would return for 300 bps. */
+export const MOCK_MIN_OUT = 119_753_086n;
+
 /** A `/build` response for an ExactIn wSOL → mint swap of `lamports` by `taker`, with one lookup table. */
-export function mockJupiterBuild(a: {
+export async function mockJupiterBuild(a: {
   taker: string;
   mint: string;
   lamports: bigint;
   slippageBps?: number;
   microLamports?: bigint;
-}): JupiterBuildResponse {
+}): Promise<JupiterBuildResponse> {
   const pool = [testAddress(11), testAddress(12), testAddress(13), testAddress(14), testAddress(15), testAddress(16)];
   const alt = testAddress(99);
-  const takerWsol = testAddress(21);
-  const takerOut = testAddress(22);
+  const taker = address(a.taker);
+  const takerWsol = await associatedTokenAddress(taker, address(WSOL_MINT_ADDRESS), TOKEN_PROGRAM_ADDRESS);
+  const takerOut = await associatedTokenAddress(taker, address(a.mint), TOKEN_PROGRAM_ADDRESS);
   const signer = { pubkey: a.taker, isSigner: true, isWritable: true };
   const ro = (pubkey: string) => ({ pubkey, isSigner: false, isWritable: false });
   const rw = (pubkey: string) => ({ pubkey, isSigner: false, isWritable: true });
+  const createAta = (ata: string, mint: string): JupiterInstruction => ({
+    programId: TEST_PROGRAMS.ata,
+    accounts: [signer, rw(ata), ro(a.taker), ro(mint), ro(TEST_PROGRAMS.system), ro(TEST_PROGRAMS.token)],
+    data: data([1]),
+  });
   return {
     inputMint: WSOL_MINT_ADDRESS,
     outputMint: a.mint,
     inAmount: a.lamports.toString(),
-    outAmount: "123456789",
-    otherAmountThreshold: "119753085",
+    outAmount: MOCK_OUT_AMOUNT.toString(),
+    otherAmountThreshold: MOCK_MIN_OUT.toString(),
     swapMode: "ExactIn",
     slippageBps: a.slippageBps ?? 300,
     priceImpactPct: "0.0123",
     computeBudgetInstructions: [priceIx(a.microLamports ?? 50_000n)],
     setupInstructions: [
-      {
-        programId: TEST_PROGRAMS.ata,
-        accounts: [signer, rw(takerOut), ro(a.taker), ro(a.mint), ro(TEST_PROGRAMS.system), ro(TEST_PROGRAMS.token)],
-        data: data([1]),
-      },
+      createAta(takerOut, a.mint),
+      createAta(takerWsol, WSOL_MINT_ADDRESS),
       {
         programId: TEST_PROGRAMS.system,
         accounts: [signer, rw(takerWsol)],
         data: data([2, 0, 0, 0, ...getU64Encoder().encode(a.lamports)]),
       },
+      { programId: TEST_PROGRAMS.token, accounts: [rw(takerWsol)], data: data([17]) },
     ],
     swapInstruction: {
       programId: TEST_PROGRAMS.jupiter,
@@ -91,7 +112,7 @@ export function mockJupiterBuild(a: {
     },
     cleanupInstruction: {
       programId: TEST_PROGRAMS.token,
-      accounts: [rw(takerWsol), signer, signer],
+      accounts: [rw(takerWsol), rw(a.taker), signer],
       data: data([9]),
     },
     otherInstructions: [],
@@ -120,9 +141,102 @@ export function mockSolanaRpc(handlers: Record<string, Handler>) {
 }
 
 /** simulateTransaction result in the RPC's JSON shape. */
-export function simulationResult(units: number, err: unknown = null, logs: string[] = []) {
+export function simulationResult(units: number, err: unknown = null, logs: string[] = [], accounts: unknown = null) {
   return {
     context: { slot: 1 },
-    value: { err, logs, accounts: null, unitsConsumed: units, returnData: null },
+    value: { err, logs, accounts, unitsConsumed: units, returnData: null },
   };
+}
+
+/** Base64 `[data, "base64"]` of a 165-byte SPL token account (mint, owner, amount). */
+export function tokenAccountData(mint: string, owner: string, amount: bigint): [string, "base64"] {
+  const bytes = new Uint8Array(165);
+  bytes.set(addrEnc.encode(address(mint)), 0);
+  bytes.set(addrEnc.encode(address(owner)), 32);
+  bytes.set(getU64Encoder().encode(amount), 64);
+  bytes[108] = 1; // state = initialized
+  return [b64.decode(bytes), "base64"];
+}
+
+const account = (lamports: bigint, owner: string, d: [string, "base64"] = ["", "base64"]) => ({
+  lamports: Number(lamports),
+  owner,
+  data: d,
+  executable: false,
+  rentEpoch: 0,
+  space: 0,
+});
+
+/**
+ * RPC handlers for the capped-buy checks: lookup tables (jsonParsed), the taker's balances before, and a
+ * simulation that spends `spend` lamports and delivers `out` tokens (defaults: the capped amount + rent + fees, min out).
+ */
+export async function mockBuyChain(a: {
+  taker: string;
+  mint: string;
+  lamports: bigint;
+  tables: Record<string, readonly string[]>;
+  preLamports?: bigint;
+  spend?: bigint;
+  out?: bigint;
+  units?: number;
+  simErr?: unknown;
+  logs?: string[];
+  altOwner?: string;
+  deactivationSlot?: string;
+}) {
+  const pre = a.preLamports ?? 10_000_000_000n;
+  const spend = a.spend ?? a.lamports + 2_039_280n + 5_000n;
+  const out = a.out ?? MOCK_MIN_OUT;
+  const outAta: Address = await associatedTokenAddress(address(a.taker), address(a.mint), TOKEN_PROGRAM_ADDRESS);
+  const handlers: Record<string, Handler> = {
+    getMultipleAccounts: (params) => {
+      const [keys, cfg] = params as [string[], { encoding: string }];
+      if (cfg.encoding === "jsonParsed")
+        return {
+          context: { slot: 1 },
+          value: keys.map((k) => {
+            const list = a.tables[k];
+            if (!list) return null;
+            return {
+              lamports: 1_000_000,
+              owner: a.altOwner ?? ADDRESS_LOOKUP_TABLE_PROGRAM_ADDRESS,
+              executable: false,
+              rentEpoch: 0,
+              space: 56 + 32 * list.length,
+              data: {
+                program: "address-lookup-table",
+                parsed: {
+                  type: "lookupTable",
+                  info: {
+                    addresses: list,
+                    deactivationSlot: a.deactivationSlot ?? "18446744073709551615",
+                    lastExtendedSlot: "1",
+                    lastExtendedSlotStartIndex: 0,
+                  },
+                },
+                space: 56 + 32 * list.length,
+              },
+            };
+          }),
+        };
+      return {
+        context: { slot: 1 },
+        value: keys.map((k) => (k === a.taker ? account(pre, SYSTEM_PROGRAM_ADDRESS) : null)),
+      };
+    },
+    simulateTransaction: (params) => {
+      const cfg = params[1] as { accounts?: { addresses: string[] } };
+      const keys = cfg.accounts?.addresses ?? [];
+      const accounts = keys.map((k) =>
+        k === a.taker
+          ? account(pre - spend, SYSTEM_PROGRAM_ADDRESS)
+          : k === outAta
+            ? account(2_039_280n, TOKEN_PROGRAM_ADDRESS, tokenAccountData(a.mint, a.taker, out))
+            : null,
+      );
+      return simulationResult(a.units ?? 150_000, a.simErr ?? null, a.logs ?? [], a.simErr ? null : accounts);
+    },
+  };
+  return handlers;
 }

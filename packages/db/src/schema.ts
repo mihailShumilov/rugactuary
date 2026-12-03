@@ -234,6 +234,29 @@ export const gateUsageSnapshots = sqliteTable("gate_usage_snapshots", {
   json: text("json").notNull(),
 });
 
+/**
+ * CoinGecko SOL/USD (`simplePriceSol`) recorded by the collect cron. The web Worker has no CoinGecko key; it
+ * cross-checks Jupiter's SOL price against the latest row before building a capped buy (ADR 008, review M3).
+ */
+export const solPriceSnapshots = sqliteTable("sol_price_snapshots", {
+  observedAt: integer("observed_at").primaryKey(),
+  usd: real("usd").notNull(),
+});
+
+/**
+ * Global daily request counters for the web Worker's Helius-backed paths (`rpc` = /api/rpc proxy, `build` = capped
+ * buy builds): a kill switch over all IPs and locations (ADR 008, review M1). Written by the web Worker.
+ */
+export const webDailyUsage = sqliteTable(
+  "web_daily_usage",
+  {
+    day: text("day").notNull(),
+    kind: text("kind").notNull(),
+    count: integer("count").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.kind] })],
+);
+
 export const apiUsage = sqliteTable(
   "api_usage",
   {

@@ -19,6 +19,7 @@ import {
   parseMint,
   prepareCappedBuy,
 } from "./buy-service";
+import { BodyTooLarge, readBodyCapped } from "./guards";
 
 type Env = { Bindings: BuyBindings };
 
@@ -35,24 +36,29 @@ export function buyRoutes(deps: BuyDeps = defaultDeps) {
   app.onError((err, c) => {
     if (err instanceof BuyFailure) return fail(c, err.status, err.code, err.message);
     console.error(JSON.stringify({ level: "error", event: "buy.error", error: err.name }));
-    return fail(c, 500, "internal", "Internal error");
+    return fail(c, 500, "internal", "internal error.");
   });
 
   app.post("/api/buy/build", async (c) => {
-    if (!(await allowedByLimiter(c.env.BUY_LIMITER, `buy:${clientIp((n) => c.req.header(n))}`))) {
+    if (!(await allowedByLimiter(c.env, c.env.BUY_LIMITER, `buy:${clientIp((n) => c.req.header(n))}`))) {
       c.header("retry-after", String(BUY_RATE_LIMIT.periodS));
-      return fail(c, 429, "rate_limited", `Too many requests: ${BUY_RATE_LIMIT.limit} per ${BUY_RATE_LIMIT.periodS} s`);
+      return fail(
+        c,
+        429,
+        "rate_limited",
+        `too many requests: ${BUY_RATE_LIMIT.limit} per ${BUY_RATE_LIMIT.periodS} s.`,
+      );
     }
-    const text = await c.req.text();
-    if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) return fail(c, 413, "too_large", "Body too large");
     let raw: unknown;
     try {
-      raw = JSON.parse(text);
-    } catch {
-      return fail(c, 400, "bad_request", "Body must be JSON");
+      raw = JSON.parse(new TextDecoder().decode(await readBodyCapped(c.req.raw, MAX_BODY_BYTES)));
+    } catch (e) {
+      if (e instanceof BodyTooLarge) return fail(c, 413, "too_large", "body too large.");
+      return fail(c, 400, "bad_request", "body must be json.");
     }
     const parsed = BuyBuildRequest.safeParse(raw);
-    if (!parsed.success) return fail(c, 400, "bad_request", `Invalid request: ${z.prettifyError(parsed.error)}`);
+    if (!parsed.success) return fail(c, 400, "bad_request", `invalid request: ${z.prettifyError(parsed.error)}`);
+
     const req = parsed.data;
     const out = await prepareCappedBuy(c.env, deps, {
       mint: parseMint(req.mint),
