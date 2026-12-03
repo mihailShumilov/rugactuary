@@ -39,6 +39,7 @@ import {
   poolFee,
   predictHead,
   type QuoteKind,
+  RATES_LOSS_CAVEAT,
   type Receipt,
   type ResolvedHead,
   reserveTier,
@@ -631,7 +632,13 @@ async function buildReport(
     heads,
     primary_h: PRIMARY_HEAD,
     model: { hash: ctx.model.model_hash, kind: ctx.model.kind, loss_head: lossHead, note },
-    losses: { lgd: pred.lgd, lgd_p90: pred.lgdP90, survivor_loss: pred.survivorLoss, el_frac: pred.elFrac },
+    losses: {
+      lgd: pred.lgd,
+      lgd_p90: pred.lgdP90,
+      survivor_loss: pred.survivorLoss,
+      el_frac: pred.elFrac,
+      ...(ctx.model.kind === "rates" ? { caveat: RATES_LOSS_CAVEAT } : {}),
+    },
     sizing: sizingOf(ctx, { tail: DEFAULT_MAX_LOSS_USD, el: null }, asOf),
     slippage: slippageOf(ctx),
     cohort: {

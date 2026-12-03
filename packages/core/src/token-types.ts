@@ -32,6 +32,10 @@ export const NOT_VALIDATED_NOTE = "Not yet validated out of sample";
 export const SEVEN_DAY_NOTE =
   "Not yet validated out of sample; the 7-day head is checked only by the committed track record (protocol P1 §1).";
 export const DRIVERS_CAVEAT = "Comparison with past tokens, not a causal explanation.";
+/** Base-rate (M0) loss caveat: a pool that dies by going quiet or by losing its liquidity keeps its last traded
+ * price, so the pilot's loss given death (1 − end/start price) counts it as almost no loss. */
+export const RATES_LOSS_CAVEAT =
+  "Base-rate model: loss given death and expected loss are too low. A pool that dies by going quiet or by losing its liquidity keeps its last traded price, so it counts as almost no loss. Do not use these loss figures; real loss figures come with the first trained model.";
 export const SIZING_UNAVAILABLE = "Sizing available with the first trained model";
 /** Primary head of the hero (ADR 004: 72 h). */
 export const PRIMARY_HEAD = 72 as const;
@@ -492,7 +496,14 @@ export const TokenReport = z.discriminatedUnion("status", [
       loss_head: Head,
       note: z.string().nullable(),
     }),
-    losses: z.strictObject({ lgd: Prob, lgd_p90: Prob.nullable(), survivor_loss: Prob, el_frac: Prob }),
+    losses: z.strictObject({
+      lgd: Prob,
+      lgd_p90: Prob.nullable(),
+      survivor_loss: Prob,
+      el_frac: Prob,
+      /** Set for base-rate (M0) models: their loss figures are known to be too low. */
+      caveat: z.string().optional(),
+    }),
     sizing: SizingView,
     slippage: SlippageView,
     cohort: CohortView,

@@ -62,9 +62,18 @@ test("in-scope token with a trained-like model: hero, sizing with EL and tail, r
 test("rates model: sizing unavailable, base-rate cell instead of drivers, placeholder head", async ({ page }) => {
   await page.goto(`/t/${demo.baserate}`);
   await expect(page.getByText("Sizing available with the first trained model")).toBeVisible();
+  await expect(page.getByTestId("loss-caveat")).toBeVisible();
+  const api = await (await page.request.get(`/api/token/${demo.baserate}`)).json();
+  expect(api.losses.caveat).toMatch(/too low/);
   await expect(page.getByText(/Base-rate cell used/)).toBeVisible();
   await expect(page.getByText(/placeholder head/)).toBeVisible();
   await expect(page.getByText(/Not enough lookalikes yet/)).toBeVisible();
+});
+
+test("a trained model's token page has no base-rate loss caveat", async ({ page }) => {
+  await page.goto(`/t/${demo.trained}`);
+  await expect(page.getByTestId("sizing-lead")).toBeVisible();
+  await expect(page.getByTestId("loss-caveat")).toHaveCount(0);
 });
 
 test("out of scope, no forecast and unknown tokens get honest states", async ({ page }) => {

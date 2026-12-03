@@ -270,6 +270,13 @@ export function SizingCalculator({ report, xray }: { report: OkReport; xray: boo
         ) : (
           <div className="space-y-3">
             <p className="rounded-md border-2 border-dashed border-border p-4 text-sm">{s.reason}</p>
+            {report.losses.caveat ? (
+              <p className="text-sm text-muted" data-testid="loss-caveat">
+                no loss figures yet: the base-rate model counts a pool that dies by going quiet or by losing its
+                liquidity as almost no loss, so its expected loss would look far too small. loss figures and sizing come
+                with the first trained model.
+              </p>
+            ) : null}
             <Button type="button" disabled title="No max size, so no capped buy">
               ape (capped), unavailable
             </Button>
