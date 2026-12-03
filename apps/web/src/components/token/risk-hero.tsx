@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { OkReport } from "@/lib/token-api";
 import { cn } from "@/lib/utils";
 import { Card, formatTime, InfoPop, riskOf, Sticker } from "./ui";
+import { usePointerTilt } from "./use-tilt";
 
 const PILL: Record<number, string> = { 24: "24 h", 72: "72 h", 168: "7 d" };
 const usd2 = (x: number) => (x >= 10_000 ? formatUsd(x) : `$${x.toFixed(2)}`);
@@ -42,11 +43,18 @@ export function RiskHero({ report, xray }: { report: OkReport; xray: boolean }) 
   const head = report.heads.find((x) => x.h === h) ?? report.heads[1];
   const p = head?.p_death ?? 0;
   const counted = useCountUp(p);
+  const tiltRef = usePointerTilt<HTMLElement>();
   if (!head) return null;
   const risk = riskOf(p);
   const s = report.sizing;
   return (
-    <Card tone="ink" shadow="pink" aria-labelledby="hero-title" className="holo-edge relative">
+    <Card
+      ref={tiltRef}
+      tone="ink"
+      shadow="pink"
+      aria-labelledby="hero-title"
+      className="foil-border holo-edge tilt relative border-4 border-transparent"
+    >
       <h2 id="hero-title" className="sr-only">
         Rug risk
       </h2>
@@ -74,18 +82,24 @@ export function RiskHero({ report, xray }: { report: OkReport; xray: boolean }) 
       <div role="tabpanel" aria-live="polite">
         <p className="mt-6 text-base text-on-ink/80">chance it's {head.end_state}</p>
         <div className="flex flex-wrap items-end gap-x-6 gap-y-2">
-          <p className="holo-text font-extrabold leading-[0.85] tracking-[-0.06em] text-[112px] sm:text-[140px] md:text-[160px]">
-            <span aria-hidden>{formatPctInt(counted)}</span>
+          <p className="holo-text grid font-extrabold leading-[0.85] tracking-[-0.06em] tabular-nums text-[112px] sm:text-[140px] md:text-[160px]">
+            {/* The final value is an invisible sizer, so the count-up never changes the box. */}
+            <span aria-hidden className="invisible col-start-1 row-start-1">
+              {formatPctInt(p)}
+            </span>
+            <span aria-hidden className="col-start-1 row-start-1">
+              {formatPctInt(counted)}
+            </span>
             <span className="sr-only">
               {formatPctInt(p)} chance it is {head.end_state}, {risk.word}
             </span>
           </p>
           {s.available ? (
-            <div className="sticker-settle mb-2 max-w-[19rem] rotate-2 rounded-md border-2 border-sticker-ink bg-sticker-pink p-3 text-ink [--sticker-rot:2deg]">
-              <p className="text-sm font-extrabold">if it dies you lose ≈</p>
-              <p className="font-mono text-[28px] font-bold leading-tight">{usd2(s.tail_at_s_star)}</p>
-              <p className="mt-1 text-xs font-bold">expected loss {usd2(s.el_at_s_star)}</p>
-              <p className="mt-1 text-xs">
+            <div className="sticker-settle mb-2 w-full max-w-[22rem] rotate-2 rounded-md border-2 border-sticker-ink bg-sticker-pink p-4 text-ink [--sticker-rot:2deg] sm:w-auto">
+              <p className="text-base font-extrabold">if it dies you lose ≈</p>
+              <p className="font-mono text-4xl font-bold leading-tight">{usd2(s.tail_at_s_star)}</p>
+              <p className="mt-1 text-sm font-bold">expected loss {usd2(s.el_at_s_star)}</p>
+              <p className="mt-1 text-sm">
                 at max size {usd2(s.s_star)} for a {usd2(s.budget_usd)} budget · {ESTIMATE_LABEL}
               </p>
             </div>

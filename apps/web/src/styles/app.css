@@ -182,11 +182,12 @@
     pointer-events: none;
   }
   .dark body::before {
-    opacity: 0.22;
+    opacity: 0.4;
     background:
-      radial-gradient(34vmax 34vmax at 15% 10%, var(--holo-1), transparent 70%),
-      radial-gradient(32vmax 32vmax at 85% 15%, var(--holo-2), transparent 70%),
-      radial-gradient(30vmax 30vmax at 60% 90%, var(--holo-4), transparent 70%);
+      radial-gradient(42vmax 42vmax at 12% 12%, var(--holo-1), transparent 68%),
+      radial-gradient(40vmax 40vmax at 88% 18%, var(--holo-2), transparent 68%),
+      radial-gradient(40vmax 40vmax at 70% 88%, var(--holo-3), transparent 68%),
+      radial-gradient(34vmax 34vmax at 18% 85%, var(--holo-4), transparent 68%);
   }
   .dark body::after {
     mix-blend-mode: screen;
@@ -230,11 +231,21 @@
   }
 }
 
+/* Foil lettering: a holo gradient that slowly slides, with a soft glint passing over it. */
 @utility holo-text {
-  background-image: linear-gradient(100deg, var(--holo-1), var(--holo-2) 40%, var(--holo-3) 70%, var(--holo-4));
+  background-image:
+    linear-gradient(115deg, transparent 42%, rgb(255 255 255 / 0.7) 50%, transparent 58%),
+    linear-gradient(100deg, var(--holo-1), var(--holo-2) 25%, var(--holo-3) 50%, var(--holo-4) 75%, var(--holo-1));
+  background-size:
+    300% 100%,
+    200% 100%;
+  background-position:
+    120% 0,
+    0% 0;
   background-clip: text;
   -webkit-background-clip: text;
   color: transparent;
+  animation: foil-text 7s linear infinite;
 }
 
 @utility holo-fill {
@@ -245,38 +256,73 @@
   animation: sticker-pop 220ms ease-out both;
 }
 
-/* Diagonal shimmer across a card edge on hover. */
+/* Diagonal shimmer sweeping across the card every few seconds, brighter on hover. */
 @utility holo-edge {
   position: relative;
   overflow: hidden;
   &::after {
     content: "";
     position: absolute;
-    inset: -2px;
+    inset: 0;
     border-radius: inherit;
     background: linear-gradient(
       115deg,
-      transparent 35%,
+      transparent 38%,
       var(--holo-1) 45%,
-      var(--holo-2) 50%,
+      rgb(255 255 255 / 0.9) 50%,
       var(--holo-3) 55%,
-      transparent 65%
+      transparent 62%
     );
-    background-size: 250% 100%;
+    background-size: 300% 100%;
     background-position: 130% 0;
-    mix-blend-mode: screen;
-    opacity: 0;
+    mix-blend-mode: soft-light;
+    opacity: 0.55;
     pointer-events: none;
-    transition: opacity 200ms ease-out;
+    animation: shimmer 7s ease-in-out infinite;
   }
   &:hover::after {
-    opacity: 0.45;
-    animation: shimmer 1.2s ease-out 1;
+    opacity: 0.9;
   }
 }
 
-@keyframes shimmer {
+@keyframes foil-text {
   to {
+    background-position:
+      -120% 0,
+      200% 0;
+  }
+}
+
+@property --foil-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes foil-spin {
+  to {
+    --foil-angle: 360deg;
+  }
+}
+
+/* Animated holo foil border (a conic gradient that rotates) around a solid ink fill. */
+@utility foil-border {
+  border-color: transparent;
+  background-color: var(--ink);
+  background-image:
+    linear-gradient(var(--ink), var(--ink)),
+    conic-gradient(from var(--foil-angle), var(--holo-1), var(--holo-2), var(--holo-3), var(--holo-4), var(--holo-1));
+  background-origin: border-box;
+  background-clip: padding-box, border-box;
+  animation: foil-spin 9s linear infinite;
+}
+
+@keyframes shimmer {
+  0%,
+  55% {
+    background-position: 130% 0;
+  }
+  100% {
     background-position: -30% 0;
   }
 }
@@ -297,4 +343,22 @@
 
 @utility sticker-settle {
   animation: sticker-pop-settle 320ms ease-out both;
+}
+
+/* Pointer tilt: transform only, driven by --tilt-x / --tilt-y set from a rAF handler. */
+@utility tilt {
+  transform: perspective(1000px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg));
+  transition: transform 120ms ease-out;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .holo-text,
+  .foil-border,
+  .holo-edge::after {
+    animation: none;
+  }
+  .tilt {
+    transform: none;
+  }
 }

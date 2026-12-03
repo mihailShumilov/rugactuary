@@ -125,7 +125,7 @@ export function SizingCalculator({ report, xray }: { report: OkReport; xray: boo
                 ape {usd2(s.s_star)} (capped), soon
               </Button>
             </div>
-            <div className="mt-5 flex flex-wrap items-center gap-5">
+            <div className="mt-5 flex flex-col items-stretch gap-5 sm:flex-row sm:flex-wrap sm:items-center">
               <Button asChild variant="outline">
                 <a href={shareUrl(report)} target="_blank" rel="noreferrer">
                   share my odds card on X

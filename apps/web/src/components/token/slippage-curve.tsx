@@ -95,16 +95,16 @@ export default function SlippageCurve({ report }: { report: OkReport }) {
             />
             <path d={line("buy")} fill="none" strokeWidth={3} strokeLinejoin="round" className="stroke-risk-low" />
             <text
-              x={x(last.size_usd) - 4}
-              y={y(last.sell_at_death) - 8}
+              x={x(last.size_usd) - 12}
+              y={y(last.sell_at_death) + 5}
               textAnchor="end"
               className="fill-risk-high text-xs font-bold"
             >
               exit after collapse
             </text>
             <text
-              x={x(last.size_usd) - 4}
-              y={y(last.buy) + 18}
+              x={x(last.size_usd) - 12}
+              y={y(last.buy) + 5}
               textAnchor="end"
               className="fill-risk-low text-xs font-bold"
             >
@@ -123,7 +123,7 @@ export default function SlippageCurve({ report }: { report: OkReport }) {
                 />
                 <text
                   x={x(sStar) + (flip ? -6 : 6)}
-                  y={(M.t + H - M.b) / 2}
+                  y={M.t + 12}
                   textAnchor={flip ? "end" : "start"}
                   className="fill-text font-mono text-xs font-bold"
                 >

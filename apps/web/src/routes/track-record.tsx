@@ -22,6 +22,7 @@ import {
   fmtInterval,
   fmtScore,
   fmtUtc,
+  fmtUtcShort,
   shortHash,
 } from "@/lib/format";
 
@@ -114,9 +115,9 @@ function TrackRecordBody({ data }: { data: TrackRecord }) {
           <Stat label="Committed forecasts" value={fmtInt(data.totals.committed_records)} />
           <Stat label="Resolved forecasts" value={fmtInt(data.totals.resolved_records)} />
           <Stat
-            label="Latest commit"
-            value={data.latest_commit ? fmtUtc(data.latest_commit.block_time) : "—"}
-            extra={data.latest_commit && <TxLink batch={data.latest_commit} />}
+            label="Latest commit (UTC)"
+            value={data.latest_commit?.block_time ? fmtUtcShort(data.latest_commit.block_time) : "—"}
+            extra={data.latest_commit?.explorer_url ? <TxLink batch={data.latest_commit} /> : null}
           />
         </dl>
       </section>
@@ -157,9 +158,9 @@ function TrackRecordBody({ data }: { data: TrackRecord }) {
 
 function Stat({ label, value, extra }: { label: string; value: string; extra?: ReactNode }) {
   return (
-    <div className="rounded-lg border-2 bg-surface p-5 shadow-sticker-ink">
+    <div className="h-auto rounded-lg border-2 bg-surface p-5 shadow-sticker-ink">
       <dt className="text-sm text-muted">{label}</dt>
-      <dd className="mt-2 font-mono text-lg leading-tight">{value}</dd>
+      <dd className="mt-2 whitespace-nowrap font-mono text-lg leading-tight">{value}</dd>
       {extra && <dd className="mt-2 text-sm">{extra}</dd>}
     </div>
   );

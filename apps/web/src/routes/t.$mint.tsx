@@ -19,8 +19,9 @@ export const Route = createFileRoute("/t/$mint")({ component: TokenPage });
 /** Same radius as `Card`, so loading and loaded blocks match. */
 const SKELETON = "animate-pulse rounded-lg border-2 border-border bg-surface-2 md:rounded-xl";
 
-function ChartSkeleton({ label }: { label: string }) {
-  return <div role="status" aria-label={label} className={`${SKELETON} h-[26rem]`} />;
+/** `size` carries the measured height of the loaded chart card, so the swap does not shift the page. */
+function ChartSkeleton({ label, size }: { label: string; size: string }) {
+  return <div role="status" aria-label={label} className={`${SKELETON} ${size}`} />;
 }
 
 /** Hero-shaped until the status is known, in a box as tall as the shortest final page (no footer jump). */
@@ -142,13 +143,13 @@ function Report({ report, xray }: { report: OkReport; xray: boolean }) {
           <SizingCalculator report={report} xray={xray} />
         </div>
         <div className="order-3">
-          <Suspense fallback={<ChartSkeleton label="Loading slippage chart" />}>
+          <Suspense fallback={<ChartSkeleton label="Loading slippage chart" size="h-[31.25rem]" />}>
             <SlippageCurve report={report} />
           </Suspense>
         </div>
       </div>
       <div className="order-5 lg:col-span-12">
-        <Suspense fallback={<ChartSkeleton label="Loading cohort chart" />}>
+        <Suspense fallback={<ChartSkeleton label="Loading cohort chart" size="h-[33.5rem] md:h-[29.5rem]" />}>
           <SurvivalCurve cohort={report.cohort} />
         </Suspense>
       </div>
