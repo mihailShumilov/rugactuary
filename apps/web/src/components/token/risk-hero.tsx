@@ -1,19 +1,52 @@
-import { ESTIMATE_LABEL, formatPct1, formatPctInt, NOT_VALIDATED_NOTE } from "@rug-actuary/core";
-import { useState } from "react";
+import { ESTIMATE_LABEL, formatPct1, formatPctInt, formatUsd, NOT_VALIDATED_NOTE } from "@rug-actuary/core";
+import { useEffect, useRef, useState } from "react";
 import type { OkReport } from "@/lib/token-api";
 import { cn } from "@/lib/utils";
 import { Card, formatTime, InfoPop, riskOf, Sticker } from "./ui";
 
 const PILL: Record<number, string> = { 24: "24 h", 72: "72 h", 168: "7 d" };
+const usd2 = (x: number) => (x >= 10_000 ? formatUsd(x) : `$${x.toFixed(2)}`);
 
-/** Ink card, holo number, rotated risk sticker, head pills. The horizon is always stated as an end state. */
+/** Counts a number up to `target` over ~700 ms (ease-out). Reduced motion: jumps straight to the target. */
+function useCountUp(target: number): number {
+  const [shown, setShown] = useState(target);
+  const from = useRef(0);
+  const first = useRef(true);
+  useEffect(() => {
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const start = first.current ? 0 : from.current;
+    first.current = false;
+    if (reduce) {
+      from.current = target;
+      setShown(target);
+      return;
+    }
+    let raf = 0;
+    const t0 = performance.now();
+    const tick = (now: number) => {
+      const k = Math.min(1, (now - t0) / 700);
+      const v = start + (target - start) * (1 - (1 - k) ** 3);
+      from.current = v;
+      setShown(v);
+      if (k < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [target]);
+  return shown;
+}
+
+/** The risk number is the poster: ink card, 160 px holo %, rotated risk sticker, pink "if it dies" sticker. */
 export function RiskHero({ report, xray }: { report: OkReport; xray: boolean }) {
   const [h, setH] = useState<number>(report.primary_h);
   const head = report.heads.find((x) => x.h === h) ?? report.heads[1];
+  const p = head?.p_death ?? 0;
+  const counted = useCountUp(p);
   if (!head) return null;
-  const risk = riskOf(head.p_death);
+  const risk = riskOf(p);
+  const s = report.sizing;
   return (
-    <Card tone="ink" shadow="pink" aria-labelledby="hero-title" className="relative overflow-hidden">
+    <Card tone="ink" shadow="pink" aria-labelledby="hero-title" className="holo-edge relative">
       <h2 id="hero-title" className="sr-only">
         Rug risk
       </h2>
@@ -35,17 +68,29 @@ export function RiskHero({ report, xray }: { report: OkReport; xray: boolean }) 
             </button>
           ))}
         </div>
-        <Sticker>{risk.word}</Sticker>
+        <Sticker className="sticker-settle text-base">{risk.word}</Sticker>
       </div>
 
       <div role="tabpanel" aria-live="polite">
         <p className="mt-6 text-base text-on-ink/80">chance it's {head.end_state}</p>
-        <p className="holo-text font-extrabold leading-[0.9] tracking-[-0.05em] text-[96px] md:text-[160px]">
-          <span aria-hidden>{formatPctInt(head.p_death)}</span>
-          <span className="sr-only">
-            {formatPctInt(head.p_death)} chance it is {head.end_state}, {risk.word}
-          </span>
-        </p>
+        <div className="flex flex-wrap items-end gap-x-6 gap-y-2">
+          <p className="holo-text font-extrabold leading-[0.85] tracking-[-0.06em] text-[112px] sm:text-[140px] md:text-[160px]">
+            <span aria-hidden>{formatPctInt(counted)}</span>
+            <span className="sr-only">
+              {formatPctInt(p)} chance it is {head.end_state}, {risk.word}
+            </span>
+          </p>
+          {s.available ? (
+            <div className="sticker-settle mb-2 max-w-[19rem] rotate-2 rounded-md border-2 border-sticker-ink bg-sticker-pink p-3 text-ink [--sticker-rot:2deg]">
+              <p className="text-sm font-extrabold">if it dies you lose ≈</p>
+              <p className="font-mono text-[28px] font-bold leading-tight">{usd2(s.tail_at_s_star)}</p>
+              <p className="mt-1 text-xs font-bold">expected loss {usd2(s.el_at_s_star)}</p>
+              <p className="mt-1 text-xs">
+                at max size {usd2(s.s_star)} for a {usd2(s.budget_usd)} budget · {ESTIMATE_LABEL}
+              </p>
+            </div>
+          ) : null}
+        </div>
         <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
           <span className="font-mono text-on-ink/80">{ESTIMATE_LABEL}</span>
           <InfoPop label="Where this number comes from">

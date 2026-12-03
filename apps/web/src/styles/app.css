@@ -22,6 +22,8 @@
   --ink: #1b1035;
   --on-ink: #ffffff;
   --focus: #5a2bd6;
+  /* text links: never the mint accent (it fails contrast on light surfaces) */
+  --link: #5a2bd6;
   /* risk, text on a light surface (AA-checked) */
   --risk-low: #1f5fd6;
   --risk-mid: #8a5a00;
@@ -38,6 +40,8 @@
   --sticker-cyan: #7ce7ff;
   --sticker-yellow: #ffec8c;
   --sticker-ink: #1b1035;
+  /* faint foil grain (data: SVG noise; img-src allows data:) */
+  --foil: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .9 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
 .dark {
@@ -53,6 +57,7 @@
   --on-ink: #ffffff;
   /* ink shadows turn dark so the sticker still reads against the lavender outline */
   --sticker-ink: #0b0618;
+  --link: #cbb8ff;
   /* text risk colors use the on-ink set on dark surfaces */
   --risk-low: #7ce7ff;
   --risk-mid: #ffec8c;
@@ -92,6 +97,7 @@
   --color-risk-low: var(--risk-low);
   --color-risk-mid: var(--risk-mid);
   --color-risk-high: var(--risk-high);
+  --color-link: var(--link);
   --color-ink: var(--ink);
   --color-on-ink: var(--on-ink);
   --color-risk-low-on-ink: var(--risk-low-on-ink);
@@ -143,7 +149,10 @@
     @apply bg-bg text-text font-sans antialiased;
     font-variant-numeric: tabular-nums;
   }
-  /* One holo backdrop per page, behind content. Text sits on solid cards only. */
+  /*
+   * One holo backdrop per page, behind content (text sits on solid cards only). Light: a slowly drifting mesh of
+   * holo blobs plus faint foil grain. Dark: radial holo blobs over solid ink. CSS only; paused under reduced motion.
+   */
   body {
     position: relative;
     isolation: isolate;
@@ -151,20 +160,37 @@
   body::before {
     content: "";
     position: fixed;
-    inset: -20vmax;
-    z-index: -1;
-    background: conic-gradient(
-      from 90deg at 50% 50%,
-      var(--holo-1),
-      var(--holo-2),
-      var(--holo-3),
-      var(--holo-4),
-      var(--holo-1)
-    );
-    filter: blur(80px);
-    opacity: 0.35;
-    animation: holo-drift 40s linear infinite;
+    inset: -25vmax;
+    z-index: -2;
+    background:
+      radial-gradient(40vmax 40vmax at 20% 25%, var(--holo-1), transparent 70%),
+      radial-gradient(38vmax 38vmax at 80% 20%, var(--holo-2), transparent 70%),
+      radial-gradient(42vmax 42vmax at 70% 80%, var(--holo-3), transparent 70%),
+      radial-gradient(36vmax 36vmax at 25% 85%, var(--holo-4), transparent 70%);
+    opacity: 0.45;
+    animation: holo-drift 48s ease-in-out infinite alternate;
     pointer-events: none;
+  }
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background-image: var(--foil);
+    opacity: 0.07;
+    mix-blend-mode: multiply;
+    pointer-events: none;
+  }
+  .dark body::before {
+    opacity: 0.22;
+    background:
+      radial-gradient(34vmax 34vmax at 15% 10%, var(--holo-1), transparent 70%),
+      radial-gradient(32vmax 32vmax at 85% 15%, var(--holo-2), transparent 70%),
+      radial-gradient(30vmax 30vmax at 60% 90%, var(--holo-4), transparent 70%);
+  }
+  .dark body::after {
+    mix-blend-mode: screen;
+    opacity: 0.05;
   }
   :focus-visible {
     outline: 3px solid var(--focus);
@@ -189,8 +215,11 @@
 }
 
 @keyframes holo-drift {
+  from {
+    transform: translate3d(-3%, -2%, 0) rotate(0deg) scale(1);
+  }
   to {
-    transform: rotate(360deg);
+    transform: translate3d(3%, 2%, 0) rotate(25deg) scale(1.08);
   }
 }
 
@@ -214,4 +243,58 @@
 
 @utility sticker-pop {
   animation: sticker-pop 220ms ease-out both;
+}
+
+/* Diagonal shimmer across a card edge on hover. */
+@utility holo-edge {
+  position: relative;
+  overflow: hidden;
+  &::after {
+    content: "";
+    position: absolute;
+    inset: -2px;
+    border-radius: inherit;
+    background: linear-gradient(
+      115deg,
+      transparent 35%,
+      var(--holo-1) 45%,
+      var(--holo-2) 50%,
+      var(--holo-3) 55%,
+      transparent 65%
+    );
+    background-size: 250% 100%;
+    background-position: 130% 0;
+    mix-blend-mode: screen;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 200ms ease-out;
+  }
+  &:hover::after {
+    opacity: 0.45;
+    animation: shimmer 1.2s ease-out 1;
+  }
+}
+
+@keyframes shimmer {
+  to {
+    background-position: -30% 0;
+  }
+}
+
+@keyframes sticker-pop-settle {
+  0% {
+    opacity: 0;
+    transform: scale(0.96) rotate(-8deg);
+  }
+  70% {
+    transform: scale(1.03) rotate(-2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(var(--sticker-rot, -3deg));
+  }
+}
+
+@utility sticker-settle {
+  animation: sticker-pop-settle 320ms ease-out both;
 }

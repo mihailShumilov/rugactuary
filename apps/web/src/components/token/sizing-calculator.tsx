@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { type OkReport, sizeQuery } from "@/lib/token-api";
+import { ShareCardPreview } from "./share-card";
 import { Card, CardTitle, InfoPop } from "./ui";
 
 const PRESETS = [10, 25, 50] as const;
@@ -118,15 +119,19 @@ export function SizingCalculator({ report, xray }: { report: OkReport; xray: boo
                 <li>Loss estimates were adjusted so the loss given death is never below a survivor's loss.</li>
               ) : null}
             </ul>
-            <div className="mt-5 flex flex-wrap gap-3">
+            {/* Stable slot: the capped-buy component replaces the placeholder button inside it. */}
+            <div data-slot="buy" className="mt-5">
               <Button type="button" disabled title="In-app buying arrives with the wallet milestone">
                 ape {usd2(s.s_star)} (capped), soon
               </Button>
+            </div>
+            <div className="mt-5 flex flex-wrap items-center gap-5">
               <Button asChild variant="outline">
                 <a href={shareUrl(report)} target="_blank" rel="noreferrer">
                   share my odds card on X
                 </a>
               </Button>
+              <ShareCardPreview report={report} />
             </div>
           </div>
         ) : (
