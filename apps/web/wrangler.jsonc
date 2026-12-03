@@ -17,7 +17,15 @@
   // m4): /api/status reads gate usage the engine records in D1.
   "r2_buckets": [{ "binding": "PUBLIC", "bucket_name": "rugactuary-public" }],
   // COMMITTER_ADDRESS is public (the committer's fee payer), shown in the verify one-liner.
-  "vars": { "MODE": "live", "COMMITTER_ADDRESS": "Bbjw92wJBskZK3obt5FyELXvGa9uiWwiSoj8Jfi2ytMN" },
+  "vars": {
+    "MODE": "live",
+    "COMMITTER_ADDRESS": "Bbjw92wJBskZK3obt5FyELXvGa9uiWwiSoj8Jfi2ytMN",
+    "PUBLIC_BASE_URL": "https://rugactuary.com"
+  },
+  "routes": [
+    { "pattern": "rugactuary.com", "custom_domain": true },
+    { "pattern": "www.rugactuary.com", "custom_domain": true }
+  ],
   // Per-IP limit on /api/* (BUILD_SPEC §12): 120 requests per 60 s per Cloudflare location.
   "ratelimits": [{ "name": "API_LIMITER", "namespace_id": "4201", "simple": { "limit": 120, "period": 60 } }],
   // `pnpm demo`: CLOUDFLARE_ENV=fixtures. Offline, no D1/R2/rate limiter, no keys. No COMMITTER_ADDRESS:
@@ -25,10 +33,11 @@
   "env": {
     "fixtures": {
       "vars": { "MODE": "fixtures" },
+      "routes": [],
+      "workers_dev": true,
       "d1_databases": [],
       "r2_buckets": [],
       "ratelimits": []
     }
   }
-  // routes / custom_domain: add when the domain is bought
 }
