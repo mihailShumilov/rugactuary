@@ -1,45 +1,67 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "@fontsource-variable/geist";
-@import "@fontsource-variable/geist-mono";
+@import "@fontsource-variable/bricolage-grotesque/wght.css";
+@import "@fontsource/dm-mono/latin-400.css";
+@import "@fontsource/dm-mono/latin-500.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
- * "Actuarial terminal" tokens (BUILD_SPEC §11.2). Dark is the source of truth; light derives from it.
- * Components use Tailwind utilities generated from these tokens only — never raw hex.
+ * "Holo Sticker Drop" tokens (design-system skill). Light ("holo") is the default; dark ("ink") keeps the same token
+ * names and sticker language. Components use Tailwind utilities generated from these tokens only, never raw hex.
  */
 :root {
-  --bg: #f7f8fa;
+  --bg: #f4f0ff;
   --surface: #ffffff;
-  --surface-2: #f0f2f5;
-  --border: #d9dee5;
-  --text: #0b0d10;
-  --muted: #555f6d;
-  --accent: #0f766e;
-  --accent-contrast: #ffffff;
-  --risk-low: #1d5fc2;
-  --risk-mid: #8f5b00;
-  --risk-high: #c2223b;
+  --surface-2: #ede6ff;
+  --border: #1b1035;
+  --text: #1b1035;
+  --muted: #4a3d6b;
+  --accent: #a0ffc8;
+  --accent-contrast: #1b1035;
+  --ink: #1b1035;
+  --on-ink: #ffffff;
+  --focus: #5a2bd6;
+  /* risk, text on a light surface (AA-checked) */
+  --risk-low: #1f5fd6;
+  --risk-mid: #8a5a00;
+  --risk-high: #c2185b;
+  /* risk, on ink cards */
+  --risk-low-on-ink: #7ce7ff;
+  --risk-mid-on-ink: #ffec8c;
+  --risk-high-on-ink: #ff8cdc;
+  --holo-1: #7ce7ff;
+  --holo-2: #ff8cdc;
+  --holo-3: #ffec8c;
+  --holo-4: #a0ffc8;
+  --sticker-pink: #ff5fa8;
+  --sticker-cyan: #7ce7ff;
+  --sticker-yellow: #ffec8c;
+  --sticker-ink: #1b1035;
 }
 
 .dark {
-  --bg: #0b0d10;
-  --surface: #12151a;
-  --surface-2: #171b22;
-  --border: #232a33;
-  --text: #e8ecf1;
-  --muted: #8b95a3;
-  --accent: #5eead4;
-  --accent-contrast: #0b0d10;
-  --risk-low: #4c9aff;
-  --risk-mid: #f5b841;
-  --risk-high: #f0506e;
+  --bg: #120a26;
+  --surface: #1b1035;
+  --surface-2: #251848;
+  --border: #cbb8ff;
+  --text: #ffffff;
+  --muted: #cbb8ff;
+  --accent: #a0ffc8;
+  --accent-contrast: #1b1035;
+  --ink: #0b0618;
+  --on-ink: #ffffff;
+  /* ink shadows turn dark so the sticker still reads against the lavender outline */
+  --sticker-ink: #0b0618;
+  /* text risk colors use the on-ink set on dark surfaces */
+  --risk-low: #7ce7ff;
+  --risk-mid: #ffec8c;
+  --risk-high: #ff8cdc;
 }
 
 @theme inline {
-  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "Geist Mono Variable", ui-monospace, "SFMono-Regular", monospace;
+  --font-sans: "Bricolage Grotesque Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "DM Mono", ui-monospace, "SFMono-Regular", monospace;
 
   /* Type scale 12/14/16/20/28/44/64 */
   --text-xs: 12px;
@@ -55,7 +77,9 @@
   --text-2xl: 44px;
   --text-2xl--line-height: 52px;
   --text-hero: 64px;
+  --text-hero-lg: 120px;
   --text-hero--line-height: 1;
+  --text-hero-lg--line-height: 0.9;
 
   --color-bg: var(--bg);
   --color-surface: var(--surface);
@@ -68,6 +92,18 @@
   --color-risk-low: var(--risk-low);
   --color-risk-mid: var(--risk-mid);
   --color-risk-high: var(--risk-high);
+  --color-ink: var(--ink);
+  --color-on-ink: var(--on-ink);
+  --color-risk-low-on-ink: var(--risk-low-on-ink);
+  --color-risk-mid-on-ink: var(--risk-mid-on-ink);
+  --color-risk-high-on-ink: var(--risk-high-on-ink);
+  --color-holo-1: var(--holo-1);
+  --color-holo-2: var(--holo-2);
+  --color-holo-3: var(--holo-3);
+  --color-holo-4: var(--holo-4);
+  --color-sticker-pink: var(--sticker-pink);
+  --color-sticker-cyan: var(--sticker-cyan);
+  --color-sticker-yellow: var(--sticker-yellow);
 
   /* shadcn/ui aliases */
   --color-background: var(--bg);
@@ -85,10 +121,17 @@
   --color-ring: var(--accent);
   --color-destructive: var(--risk-high);
 
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
-  --radius: 8px;
+  --radius-sm: 8px;
+  --radius-md: 16px;
+  --radius-lg: 28px;
+  --radius-xl: 36px;
+  --radius: 16px;
+
+  --shadow-sticker-pink: 10px 10px 0 var(--sticker-pink);
+  --shadow-sticker-cyan: 10px 10px 0 var(--sticker-cyan);
+  --shadow-sticker-ink: 4px 4px 0 var(--sticker-ink);
+  --shadow-sticker-pink-sm: 6px 6px 0 var(--sticker-pink);
+  --shadow-sticker-cyan-sm: 6px 6px 0 var(--sticker-cyan);
   --container-content: 1200px;
 }
 
@@ -100,10 +143,40 @@
     @apply bg-bg text-text font-sans antialiased;
     font-variant-numeric: tabular-nums;
   }
+  /* One holo backdrop per page, behind content. Text sits on solid cards only. */
+  body {
+    position: relative;
+    isolation: isolate;
+  }
+  body::before {
+    content: "";
+    position: fixed;
+    inset: -20vmax;
+    z-index: -1;
+    background: conic-gradient(
+      from 90deg at 50% 50%,
+      var(--holo-1),
+      var(--holo-2),
+      var(--holo-3),
+      var(--holo-4),
+      var(--holo-1)
+    );
+    filter: blur(80px);
+    opacity: 0.35;
+    animation: holo-drift 40s linear infinite;
+    pointer-events: none;
+  }
   :focus-visible {
-    @apply outline-2 outline-offset-2 outline-accent;
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .dark :focus-visible {
+    outline-color: var(--holo-3);
   }
   @media (prefers-reduced-motion: reduce) {
+    body::before {
+      animation: none;
+    }
     *,
     ::before,
     ::after {
@@ -113,4 +186,32 @@
       transition-duration: 0.01ms !important;
     }
   }
+}
+
+@keyframes holo-drift {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes sticker-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.96) rotate(-4deg);
+  }
+}
+
+@utility holo-text {
+  background-image: linear-gradient(100deg, var(--holo-1), var(--holo-2) 40%, var(--holo-3) 70%, var(--holo-4));
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+}
+
+@utility holo-fill {
+  background-image: linear-gradient(100deg, var(--holo-1), var(--holo-2) 40%, var(--holo-3) 70%, var(--holo-4));
+}
+
+@utility sticker-pop {
+  animation: sticker-pop 220ms ease-out both;
 }
