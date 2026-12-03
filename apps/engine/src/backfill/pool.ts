@@ -5,10 +5,13 @@
  * Call pattern (all category `backfill`):
  * 1. one `poolOhlcv` (hour, usd, base, include_empty_intervals, before = this hour): the pre-screen reads only the
  *    six candles closed by each t0; labels read the candles after t0 (never features);
- * 2. for points that pass the pre-screen, `trades/range` [created − 60 s, max t0] in ascending 24 h chunks
- *    (stored as JSONL segments under `backfill/trades/<pool>/`), then the exact scope per point from trades ≤ t0;
- * 3. for pools with an in-scope point: `tokenInfo` (developer address only) and `liquidity_events`.
- * A pool whose later heads have not matured stays `featured`; a later run fetches OHLCV again and labels them.
+ * 2. for points that pass the pre-screen, `trades/range` from created − 60 s in ascending chunks that end at
+ *    each candidate t0 (≤ 24 h each; stored as JSONL segments under `backfill/trades/<pool>/`), then the exact
+ *    scope per point from trades ≤ t0. The page cap stops the pass at the last fully read chunk end: points with
+ *    t0 at or before it keep their rows, only later points are `trades_cap` (never decided by later activity);
+ * 3. for pools with an in-scope point: `tokenInfo` (developer address only) and `liquidity_events` paged to the
+ *    end (`max_liq_pages`; beyond it `liq_complete = 0` and lp features are NaN).
+ * A pool whose later heads have not matured stays `featured`; a `label_only` run fetches OHLCV again later.
  */
 import { AuthError, BudgetExceeded, CoinGeckoHttpError } from "@rug-actuary/coingecko";
 import {
@@ -45,7 +48,7 @@ import {
 } from "../collector/trades";
 import { redact } from "../committer/redact";
 import type { BackfillDeps } from "./discover";
-import { type BackfillParams, MAX_POOL_ERRORS } from "./params";
+import { type BackfillParams, MAX_POOL_ERRORS, type OffsetRule } from "./params";
 
 export const BACKFILL_TRADES_ROOT = "backfill/trades/";
 const OhlcvBody = z.object({ data: z.object({ attributes: z.object({ ohlcv_list: z.array(z.unknown()) }) }) });
@@ -176,7 +179,7 @@ export async function processBackfillPool(
   d: BackfillDeps,
   runId: string,
   p: BackfillParams,
-  minVol6hUsd: number | null,
+  rules: ReadonlyMap<number, OffsetRule>,
   address: string,
 ): Promise<PoolResult> {
   const pool = await d.db
@@ -193,7 +196,7 @@ export async function processBackfillPool(
     .first<{ status: string }>();
   if (run?.status !== "running") return { kind: "stop", reason: "stop_requested" };
   try {
-    return pool.status === "pending" ? await firstPass(d, p, minVol6hUsd, pool) : await labelPass(d, pool);
+    return pool.status === "pending" ? await firstPass(d, p, rules, pool) : await labelPass(d, pool);
   } catch (e) {
     if (e instanceof BudgetExceeded) {
       if (e.scope === "rate_wait") return { kind: "error", message: "rate_wait" };
@@ -225,7 +228,7 @@ async function skipPool(d: BackfillDeps, address: string, reason: string) {
 async function firstPass(
   d: BackfillDeps,
   p: BackfillParams,
-  minVol6hUsd: number | null,
+  rules: ReadonlyMap<number, OffsetRule>,
   pool: PoolRow,
 ): Promise<PoolResult> {
   const addr = pool.pool_address;
@@ -235,61 +238,67 @@ async function firstPass(
   // Points whose 24 h head matured before the OHLCV fetch; younger ones are recorded as not_matured.
   const offsets = DECISION_OFFSETS_H.map((o) => ({ o, t0: backfillT0(pool.created_at, o) }));
   const matured = (t0: number) => windowEnd(t0, 24) + HOUR_S <= ohlcv.fetchedAt;
-  const prescreenMin = minVol6hUsd === null ? 0 : p.prescreen_frac * minVol6hUsd;
   const pre = offsets.map(({ o, t0 }) => {
+    const rule = rules.get(o) ?? { available: false, minVol6hUsd: null, json: "null" };
     const cv = candleVolume6h(ohlcv.candles, t0);
+    const prescreenMin = rule.minVol6hUsd === null ? 0 : p.prescreen_frac * rule.minVol6hUsd;
     const reason = !matured(t0)
       ? "not_matured"
-      : minVol6hUsd === null
-        ? cv > 0
-          ? null
-          : "prescreen"
-        : cv >= prescreenMin && cv > 0
-          ? null
-          : "prescreen";
-    return { o, t0, cv, reason };
+      : ohlcv.candles.length === 0
+        ? "ohlcv_empty"
+        : !rule.available
+          ? "proxy_unavailable"
+          : cv > 0 && cv >= prescreenMin
+            ? null
+            : "prescreen";
+    return { o, t0, cv, rule, reason: reason as string | null };
   });
   const candidates = pre.filter((x) => x.reason === null);
 
-  // Trades: one ascending pass [created − 60 s, max candidate t0], page-capped per pool.
+  // Trades: ascending chunks from created − 60 s that end at each candidate t0 (≤ 24 h each), page-capped per
+  // pool. `coveredTo` is the end of the last fully read chunk: every trade ≤ coveredTo is in hand.
   let trades: Trade[] = [];
   let pages = 0;
-  if (candidates.length) {
-    const end = Math.max(...candidates.map((c) => c.t0));
-    for (let from = pool.created_at - CREATION_LEAD_S; from < end; ) {
-      const to = Math.min(from + TRADE_CHUNK_S, end);
-      const r = await fetchTradesRange(d.cg, addr, from, to, p.max_trade_pages - pages, "backfill");
+  let coveredTo = pool.created_at - CREATION_LEAD_S;
+  let capped = false;
+  const ends = [...new Set(candidates.map((c) => c.t0))].sort((a, b) => a - b);
+  chunks: for (const end of ends) {
+    while (coveredTo < end) {
+      const to = Math.min(coveredTo + TRADE_CHUNK_S, end);
+      const r = await fetchTradesRange(d.cg, addr, coveredTo, to, p.max_trade_pages - pages, "backfill");
       pages += r.pages;
       rawKeys.push(...r.rawKeys);
-      rawKeys.push(await storeTrades(d.raw, addr, d.now(), from, to, r.trades, BACKFILL_TRADES_ROOT));
-      trades = trades.concat(r.trades);
       if (!r.complete) {
-        await d.db
-          .prepare(
-            "UPDATE backfill_pools SET status = 'skipped', reason = 'trades_cap', trades_pages = ?, raw_keys_json = ?, updated_at = ? WHERE pool_address = ?",
-          )
-          .bind(pages, appendKeys(pool.raw_keys_json, rawKeys), d.now(), addr)
-          .run();
-        return { kind: "skipped", reason: "trades_cap" };
+        // Newest-first paging stopped inside this chunk: its oldest trades are unread, so nothing after
+        // coveredTo is used (the partial pages stay in R2 RAW through their raw keys only).
+        capped = true;
+        break chunks;
       }
-      from = to;
+      rawKeys.push(await storeTrades(d.raw, addr, d.now(), coveredTo, to, r.trades, BACKFILL_TRADES_ROOT));
+      trades = trades.concat(r.trades);
+      coveredTo = to;
     }
-    // Most recently fetched copy first (computeFeatures keeps the first copy of an id).
-    trades.reverse();
   }
+  // Chunks share their boundary second: keep one copy per trade id (the most recently fetched one).
+  const ids = new Set<string>();
+  trades = trades.reverse().filter((t) => !ids.has(t.id) && ids.add(t.id) !== undefined);
+  for (const c of candidates) if (c.t0 > coveredTo) c.reason = "trades_cap";
+  if (capped) d.log("warn", "backfill.trades_cap", { pool: addr, pages, covered_to: coveredTo });
 
-  const scoped = candidates.map((c) => {
-    const state = pointInTimeState(trades, pool.base_mint, c.t0);
-    const scope = backfillScope({
-      dex: pool.dex_id,
-      quote: pool.quote_kind,
-      baseMint: pool.base_mint,
-      createdAt: pool.created_at,
-      state,
-      minVol6hUsd,
+  const scoped = candidates
+    .filter((c) => c.reason === null)
+    .map((c) => {
+      const state = pointInTimeState(trades, pool.base_mint, c.t0);
+      const scope = backfillScope({
+        dex: pool.dex_id,
+        quote: pool.quote_kind,
+        baseMint: pool.base_mint,
+        createdAt: pool.created_at,
+        state,
+        minVol6hUsd: c.rule.minVol6hUsd,
+      });
+      return { ...c, state, scope };
     });
-    return { ...c, state, scope };
-  });
   const inScope = scoped.filter((s) => s.scope.inScope);
 
   let developer: string | null = pool.developer_address;
@@ -303,8 +312,9 @@ async function firstPass(
     } catch (e) {
       if (!(e instanceof CoinGeckoHttpError && e.status === 404)) throw e;
     }
-    liq = await fetchLiquidityEvents(d.cg, addr, "backfill");
+    liq = await fetchLiquidityEvents(d.cg, addr, "backfill", p.max_liq_pages);
     rawKeys.push(...liq.rawKeys);
+    if (!liq.complete) d.log("warn", "backfill.liq_capped", { pool: addr, pages: p.max_liq_pages });
   }
 
   const now = d.now();
@@ -337,8 +347,8 @@ async function firstPass(
       d.db
         .prepare(
           `INSERT OR REPLACE INTO backfill_points (pool_address, offset_h, t0, in_scope, scope_reason, trades_6h,
-             vol_6h_usd, candle_vol_6h_usd, price_t0, feature_version, features_json, features_sha256, computed_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             vol_6h_usd, candle_vol_6h_usd, price_t0, feature_version, features_json, features_sha256, proxy_json,
+             computed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           addr,
@@ -353,6 +363,7 @@ async function firstPass(
           fJson ? FEATURE_VERSION : null,
           fJson,
           fSha,
+          x.rule.json,
           now,
         ),
     );
@@ -363,10 +374,19 @@ async function firstPass(
   stmts.push(
     d.db
       .prepare(
-        `UPDATE backfill_pools SET status = ?, reason = NULL, developer_address = ?, trades_pages = ?, raw_keys_json = ?,
-           updated_at = ? WHERE pool_address = ? AND status = 'pending'`,
+        `UPDATE backfill_pools SET status = ?, reason = ?, developer_address = ?, trades_pages = ?, liq_complete = ?,
+           raw_keys_json = ?, updated_at = ? WHERE pool_address = ? AND status = 'pending'`,
       )
-      .bind(status, developer, pages, appendKeys(pool.raw_keys_json, rawKeys), now, addr),
+      .bind(
+        status,
+        capped ? "trades_cap_partial" : null,
+        developer,
+        pages,
+        inScope.length ? (liq.complete ? 1 : 0) : null,
+        appendKeys(pool.raw_keys_json, rawKeys),
+        now,
+        addr,
+      ),
   );
   await d.db.batch(stmts);
   return { kind: status, inScope: points.length, labels: labels.written };

@@ -7,11 +7,13 @@ import { finishRun, runSummary } from "./backfill/backfill-workflow";
 import {
   BackfillParamError,
   BackfillParams,
-  checkWindow,
   estimateCredits,
+  forwardCutoff,
+  planRun,
   type RunRow,
   resolveProxy,
 } from "./backfill/params";
+import { pilotReport } from "./backfill/pilot";
 import {
   commitConfirmatory,
   commitProtocol,
@@ -218,6 +220,23 @@ const StartBody = BackfillParams.extend({
 });
 const RunId = z.string().regex(/^bf-[A-Za-z0-9-]{1,60}$/);
 const nowS = () => Math.floor(Date.now() / 1000);
+const TERMINAL = new Set(["complete", "errored", "terminated", "unknown"]);
+
+/**
+ * Reconcile a run row left `running` / `stopping` with its workflow instance: an instance that ended (or no longer
+ * exists) without finishing the row marks it `failed` (errored) or `stopped`, so a dead run never blocks new ones.
+ */
+async function reconcileRun(env: Env, runId: string): Promise<string | null> {
+  let status: string;
+  try {
+    status = (await (await env.BACKFILL.get(runId)).status()).status;
+  } catch {
+    status = "unknown"; // not found or retention expired
+  }
+  if (!TERMINAL.has(status)) return status;
+  await finishRun(env.DB, runId, status === "errored" ? "failed" : "stopped", `instance_${status}`);
+  return status;
+}
 
 /** Start a BackfillWorkflow run. One run at a time; the run id is also the workflow instance id. */
 admin.post("/backfill", async (c) => {
@@ -225,49 +244,89 @@ admin.post("/backfill", async (c) => {
   if (!body.success) return c.json({ error: { code: "bad_request", message: z.prettifyError(body.error) } }, 400);
   const { dry_run, ...params } = body.data;
   const now = nowS();
+  let plan: ReturnType<typeof planRun>;
   try {
-    checkWindow(params, now);
+    plan = planRun(params, now, await forwardCutoff(c.env.DB));
   } catch (e) {
     if (e instanceof BackfillParamError) return c.json({ error: { code: "bad_request", message: e.message } }, 400);
     throw e;
   }
-  const proxy = await resolveProxy(c.env.DB, params);
-  const estimate = estimateCredits(params);
+  const proxy = params.mode === "label_only" ? { proxy: { mode: "label_only" } } : await resolveProxy(c.env.DB, params);
+  const featured =
+    params.mode === "label_only"
+      ? ((
+          await c.env.DB.prepare("SELECT COUNT(*) AS n FROM backfill_pools WHERE status = 'featured'").first<{
+            n: number;
+          }>()
+        )?.n ?? 0)
+      : 0;
+  const estimate = estimateCredits(params, {
+    slices: plan.slices.length,
+    probes: plan.probes.length,
+    featuredPools: featured,
+  });
+  const planOut = {
+    slices: plan.slices.length,
+    first_slice: plan.slices[0] ?? null,
+    last_slice: plan.slices.at(-1) ?? null,
+    trimmed_slices: plan.trimmed,
+    forward_cutoff: plan.forwardCutoff,
+    probe_hours: plan.probes,
+  };
   if ("error" in proxy) return c.json({ error: { code: "proxy_unavailable", message: proxy.error }, proxy }, 409);
-  if (dry_run) return c.json({ dry_run: true, params, proxy, estimate });
-  const active = await c.env.DB.prepare(
+  if (dry_run) return c.json({ dry_run: true, params, plan: planOut, proxy, estimate });
+  if (!c.env.COINGECKO_API_KEY) return c.json({ error: { code: "not_configured", message: "no CoinGecko key" } }, 503);
+  const stale = await c.env.DB.prepare(
     "SELECT run_id FROM backfill_runs WHERE status IN ('running', 'stopping') LIMIT 1",
   ).first<{ run_id: string }>();
-  if (active) return c.json({ error: { code: "conflict", message: `run ${active.run_id} is still active` } }, 409);
-  if (!c.env.COINGECKO_API_KEY) return c.json({ error: { code: "not_configured", message: "no CoinGecko key" } }, 503);
-  const runId = `bf-${new Date(now * 1000).toISOString().slice(0, 19).replace(/[:T]/g, "-")}`;
-  await c.env.DB.prepare(
-    `INSERT INTO backfill_runs (run_id, created_at, updated_at, status, params_json, credit_cap, credits_used,
-       min_vol_6h_usd, proxy_json) VALUES (?, ?, ?, 'running', ?, ?, 0, ?, ?)`,
+  if (stale) await reconcileRun(c.env, stale.run_id);
+  // Random suffix: two starts in the same second never share an id. The insert itself refuses a second active
+  // run in one statement (security review m1), so a race between two starts cannot create two.
+  const suffix = Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, "0")).join("");
+  const runId = `bf-${new Date(now * 1000).toISOString().slice(0, 19).replace(/[:T]/g, "-")}-${suffix}`;
+  const ins = await c.env.DB.prepare(
+    `INSERT INTO backfill_runs (run_id, created_at, updated_at, status, mode, params_json, credit_cap, credits_used,
+       proxy_json, forward_cutoff)
+     SELECT ?, ?, ?, 'running', ?, ?, ?, 0, ?, ?
+     WHERE NOT EXISTS (SELECT 1 FROM backfill_runs WHERE status IN ('running', 'stopping'))`,
   )
-    .bind(runId, now, now, JSON.stringify(params), params.credit_cap, proxy.minVol6hUsd, JSON.stringify(proxy.proxy))
+    .bind(
+      runId,
+      now,
+      now,
+      params.mode,
+      JSON.stringify(params),
+      params.credit_cap,
+      JSON.stringify(proxy.proxy),
+      plan.forwardCutoff,
+    )
     .run();
+  if (!ins.meta.changes) {
+    const active = await c.env.DB.prepare(
+      "SELECT run_id FROM backfill_runs WHERE status IN ('running', 'stopping') LIMIT 1",
+    ).first<{ run_id: string }>();
+    return c.json({ error: { code: "conflict", message: `run ${active?.run_id ?? "?"} is still active` } }, 409);
+  }
   try {
-    await c.env.BACKFILL.create({ id: runId, params: { run_id: runId } });
+    await c.env.BACKFILL.create({ id: runId, params: { run_id: runId, slices: plan.slices, probes: plan.probes } });
   } catch (e) {
     await finishRun(c.env.DB, runId, "failed", "workflow_create_failed");
     jsonLog("error", "admin.backfill_create_failed", { message: e instanceof Error ? redact(e.message) : "unknown" });
     return c.json({ error: { code: "workflow_failed", message: "could not create the workflow instance" } }, 500);
   }
-  jsonLog("info", "admin.backfill_started", { run_id: runId, credit_cap: params.credit_cap });
-  return c.json({ run_id: runId, proxy, estimate }, 201);
+  jsonLog("info", "admin.backfill_started", { run_id: runId, mode: params.mode, credit_cap: params.credit_cap });
+  return c.json({ run_id: runId, plan: planOut, proxy, estimate }, 201);
 });
 
 admin.get("/backfill/:id", async (c) => {
   const id = RunId.safeParse(c.req.param("id"));
   if (!id.success) return c.json({ error: { code: "bad_request", message: "bad run id" } }, 400);
-  const run = await c.env.DB.prepare("SELECT * FROM backfill_runs WHERE run_id = ?").bind(id.data).first<RunRow>();
+  let run = await c.env.DB.prepare("SELECT * FROM backfill_runs WHERE run_id = ?").bind(id.data).first<RunRow>();
   if (!run) return c.json({ error: { code: "not_found", message: "unknown run" } }, 404);
-  let instance: unknown = null;
-  try {
-    instance = await (await c.env.BACKFILL.get(id.data)).status();
-  } catch {
-    instance = null; // instance retention expired or not found: the D1 row is the record
+  let instance: string | null = null;
+  if (run.status === "running" || run.status === "stopping") {
+    instance = await reconcileRun(c.env, id.data);
+    run = (await c.env.DB.prepare("SELECT * FROM backfill_runs WHERE run_id = ?").bind(id.data).first<RunRow>()) ?? run;
   }
   return c.json({
     run: { ...run, params: JSON.parse(run.params_json), proxy: run.proxy_json ? JSON.parse(run.proxy_json) : null },
@@ -276,30 +335,52 @@ admin.get("/backfill/:id", async (c) => {
   });
 });
 
-/** Stop: the run refuses its next CoinGecko call (run-capped gate) and the instance is terminated if possible. */
+/** Pilot gates (ADR 007): scope share, trades cap, proxy precision, unresolvable: ohlcv, megafilter loss. */
+admin.get("/backfill/:id/pilot", async (c) => {
+  const id = RunId.safeParse(c.req.param("id"));
+  if (!id.success) return c.json({ error: { code: "bad_request", message: "bad run id" } }, 400);
+  const report = await pilotReport(c.env.DB, id.data);
+  if (!report) return c.json({ error: { code: "not_found", message: "unknown run" } }, 404);
+  return c.json(report);
+});
+
+/**
+ * Stop: the run refuses its next CoinGecko call (run-capped gate) and the instance is terminated. The row is
+ * finished `stopped` when the instance is gone or ended (terminate succeeded, or it is already terminal); a
+ * running instance that cannot be terminated sees `stopping` at its next step and finishes the row itself.
+ */
 admin.post("/backfill/:id/stop", async (c) => {
   const id = RunId.safeParse(c.req.param("id"));
   if (!id.success) return c.json({ error: { code: "bad_request", message: "bad run id" } }, 400);
   const res = await c.env.DB.prepare(
-    "UPDATE backfill_runs SET status = 'stopping', reason = 'stop_requested', updated_at = ? WHERE run_id = ? AND status = 'running'",
+    "UPDATE backfill_runs SET status = 'stopping', reason = 'stop_requested', updated_at = ? WHERE run_id = ? AND status IN ('running', 'stopping')",
   )
     .bind(nowS(), id.data)
     .run();
-  if (!res.meta.changes) return c.json({ error: { code: "conflict", message: "run is not running" } }, 409);
+  if (!res.meta.changes) return c.json({ error: { code: "conflict", message: "run is not active" } }, 409);
   let terminated = false;
+  let instance = "unknown";
   try {
-    await (await c.env.BACKFILL.get(id.data)).terminate();
-    terminated = true;
-  } catch {
-    terminated = false; // the workflow sees 'stopping' at its next step and stops itself
+    const inst = await c.env.BACKFILL.get(id.data);
+    instance = (await inst.status()).status;
+    if (!TERMINAL.has(instance)) {
+      await inst.terminate();
+      terminated = true;
+    }
+  } catch (e) {
+    jsonLog("warn", "admin.backfill_terminate_failed", {
+      run_id: id.data,
+      message: e instanceof Error ? redact(e.message).slice(0, 200) : "unknown",
+    });
   }
-  if (terminated) await finishRun(c.env.DB, id.data, "stopped", "stop_requested");
-  return c.json({ run_id: id.data, stopping: true, terminated });
+  const finished = terminated || TERMINAL.has(instance);
+  if (finished) await finishRun(c.env.DB, id.data, "stopped", "stop_requested");
+  return c.json({ run_id: id.data, stopping: !finished, stopped: finished, terminated, instance });
 });
 
-/** Write the ml dataset (forward resolved + backfill rows, flagged) to R2 RAW datasets/F1/L1/<date>.jsonl.gz. */
+/** Write the ml datasets to R2 RAW: forward rows datasets/F1/L1/, descriptive backfill rows datasets/F1/L1-PI/. */
 admin.post("/dataset/export", async (c) => {
   const out = await exportDataset(c.env.DB, c.env.RAW, nowS());
-  jsonLog("info", "admin.dataset_exported", { key: out.key, forward: out.forward, backfill: out.backfill });
+  jsonLog("info", "admin.dataset_exported", { forward: out.forward.rows, backfill: out.backfill.rows });
   return c.json(out);
 });

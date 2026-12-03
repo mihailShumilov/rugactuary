@@ -164,11 +164,12 @@ export async function fetchLiquidityEvents(
   cg: CoinGeckoClient,
   pool: string,
   category: CgCategory = "collector",
+  maxPages = MAX_LIQUIDITY_PAGES,
 ): Promise<{ events: LiquidityEvent[]; complete: boolean; rawKeys: string[] }> {
   const events: LiquidityEvent[] = [];
   const rawKeys: string[] = [];
   let cursor: string | undefined;
-  for (let page = 0; page < MAX_LIQUIDITY_PAGES; page++) {
+  for (let page = 0; page < maxPages; page++) {
     const res = await cg.request(
       "liquidityEvents",
       { address: pool, per_page: 50, ...(cursor ? { cursor } : {}) },

@@ -81,7 +81,11 @@ export async function handleScheduled(controller: ScheduledController, env: Env)
     try {
       // Dataset export for ml/ (BUILD_SPEC §6.6 D, ADR 007): D1 only, no CoinGecko call.
       const out = await exportDataset(env.DB, env.RAW, Math.floor(Date.now() / 1000));
-      jsonLog("info", "dataset.exported", { key: out.key, forward: out.forward, backfill: out.backfill });
+      jsonLog("info", "dataset.exported", {
+        forward: out.forward.key,
+        backfill: out.backfill.key,
+        skipped: JSON.stringify(out.skipped),
+      });
     } catch (err) {
       jsonLog("error", "dataset.export_failed", {
         error: err instanceof Error ? err.name : "unknown",
