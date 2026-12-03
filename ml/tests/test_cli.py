@@ -13,6 +13,7 @@ def test_cli_commands() -> None:
     assert build_parser().parse_args(["train", "--data", "x", "--out", "y"]).command == "train"
 
 
-def test_pull_is_a_stub(capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["pull"]) == 2
-    assert "not implemented" in capsys.readouterr().out
+def test_pull_needs_a_source(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        main(["pull"])
+    assert "--src" in capsys.readouterr().err

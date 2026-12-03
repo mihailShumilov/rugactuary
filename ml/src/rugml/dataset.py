@@ -15,8 +15,18 @@ feature vector (§4, `features_sha256`). Fields:
 - features: {F1 name: number | null}, exactly the 39 F1 names; null = NaN (§4)
 
 Unresolvable rows are loaded (they count in §8 reports) but never enter training or point metrics.
+
+Optional fields (engine dataset export, ADR 006):
+
+- source: "forward" (default when absent) | "backfill"
+- provenance: object. Backfill rows must carry `label_variant = "L1-PI"` (price / inactivity only, reserve
+  unobserved) and `reserve_observed = false`; they have s = t0, no model and no probabilities.
+
+Protocol P1 §6 trains on resolved forward records only, so `load_rows` refuses backfill rows unless
+`allow_backfill=True` (an explicit, recorded deviation; see `rugml train --allow-backfill`).
 """
 
+import gzip
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -74,6 +84,8 @@ HEADS_H: tuple[int, ...] = (24, 72, 168)
 OFFSETS_H: tuple[int, ...] = (1, 6, 24, 72)
 DEXES: tuple[str, ...] = ("pumpswap", "meteora-damm-v2")
 STATUSES: tuple[str, ...] = ("dead", "alive", "unresolvable")
+SOURCES: tuple[str, ...] = ("forward", "backfill")
+OPTIONAL_KEYS: frozenset[str] = frozenset({"source", "provenance"})
 HOUR = 3600
 
 META_COLUMNS: dict[str, Any] = {
@@ -111,7 +123,7 @@ def _check_row(r: Any, line: int) -> dict[str, Any]:
     if not isinstance(r, dict):
         raise SchemaMismatch(f"{where}: not an object")
     missing = (set(META_COLUMNS) | {"features"}) - set(r)
-    extra = set(r) - set(META_COLUMNS) - {"features"}
+    extra = set(r) - set(META_COLUMNS) - {"features"} - OPTIONAL_KEYS
     if missing or extra:
         raise SchemaMismatch(f"{where}: missing {sorted(missing)} extra {sorted(extra)}")
     for k in ("prediction_id", "pool", "dex", "quote", "status"):
@@ -135,6 +147,21 @@ def _check_row(r: Any, line: int) -> dict[str, Any]:
         raise SchemaMismatch(f"{where}: e != floor_to_hour(s + h)")
     if not r["pool_created_at"] <= r["t0"] <= r["s"]:
         raise SchemaMismatch(f"{where}: need pool_created_at <= t0 <= s")
+    source = r.get("source", "forward")
+    if source not in SOURCES:
+        raise SchemaMismatch(f"{where}: source must be one of {SOURCES}")
+    prov = r.get("provenance")
+    if prov is not None and not isinstance(prov, dict):
+        raise SchemaMismatch(f"{where}: provenance must be an object")
+    if source == "backfill":
+        if (
+            not isinstance(prov, dict)
+            or prov.get("label_variant") != "L1-PI"
+            or prov.get("reserve_observed") is not False
+        ):
+            raise SchemaMismatch(f"{where}: backfill rows need provenance label_variant L1-PI, reserve_observed false")
+        if r["s"] != r["t0"] or any(r[k] is not None for k in ("model", "p_death", "p_a", "p_b")):
+            raise SchemaMismatch(f"{where}: backfill rows have s = t0 and no model or probabilities")
     f = r["features"]
     if not isinstance(f, dict) or set(f) != set(F1_FEATURES):
         raise SchemaMismatch(f"{where}: features must have exactly the F1 names")
@@ -144,17 +171,24 @@ def _check_row(r: Any, line: int) -> dict[str, Any]:
     return r
 
 
-def rows_to_frame(rows: list[dict[str, Any]]) -> pl.DataFrame:
-    """Validated rows → DataFrame: meta columns + one Float64 column per F1 feature (NaN for null)."""
+def rows_to_frame(rows: list[dict[str, Any]], *, allow_backfill: bool = False) -> pl.DataFrame:
+    """Validated rows → DataFrame: meta columns, `source`, and one Float64 column per F1 feature (NaN for null).
+
+    Raises SchemaMismatch on backfill rows unless `allow_backfill` (protocol P1 §6: forward rows only)."""
     for i, r in enumerate(rows, 1):
         _check_row(r, i)
+        if not allow_backfill and r.get("source", "forward") == "backfill":
+            raise SchemaMismatch(
+                f"line {i}: backfill row (ADR 006); P1 §6 trains on forward rows only — pass allow_backfill explicitly"
+            )
     ids = [r["prediction_id"] for r in rows]
     if len(set(ids)) != len(ids):
         raise SchemaMismatch("prediction_id is not unique")
     data: dict[str, Any] = {k: [r[k] for r in rows] for k in META_COLUMNS}
+    data["source"] = [r.get("source", "forward") for r in rows]
     for name in F1_FEATURES:
         data[name] = [np.nan if r["features"][name] is None else float(r["features"][name]) for r in rows]
-    schema = {**META_COLUMNS, **dict.fromkeys(F1_FEATURES, pl.Float64)}
+    schema = {**META_COLUMNS, "source": pl.String, **dict.fromkeys(F1_FEATURES, pl.Float64)}
     df = pl.DataFrame(data, schema=schema)
     # Features are NaN for missing (never polars null); y is null for unresolvable rows.
     return df.with_columns(
@@ -168,16 +202,22 @@ def rows_to_frame(rows: list[dict[str, Any]]) -> pl.DataFrame:
     )
 
 
-def load_rows(path: Path) -> pl.DataFrame:
+def read_jsonl(path: Path) -> list[dict[str, Any]]:
+    """Rows of a JSONL file (`.gz` is decompressed)."""
     rows: list[dict[str, Any]] = []
-    with path.open() as fh:
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "rt") as fh:
         for i, line in enumerate(fh, 1):
             if line.strip():
                 try:
                     rows.append(json.loads(line))
                 except json.JSONDecodeError as exc:
                     raise SchemaMismatch(f"line {i}: invalid JSON ({exc})") from exc
-    return rows_to_frame(rows)
+    return rows
+
+
+def load_rows(path: Path, *, allow_backfill: bool = False) -> pl.DataFrame:
+    return rows_to_frame(read_jsonl(path), allow_backfill=allow_backfill)
 
 
 def write_rows(rows: list[dict[str, Any]], path: Path) -> None:
