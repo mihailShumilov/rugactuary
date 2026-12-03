@@ -13,9 +13,11 @@ import { usePointerTilt } from "./use-tilt";
 const SAMPLE = {
   ticker: "$EXAMPLE",
   budget: 50,
-  maxSize: 73,
-  el: 14.6,
-  tail: 38.2,
+  // From core sizePosition with p 0.44, LGD 0.85, LGD_p90 0.97, Ls 0.15, reserve_t0 $40k, fee 0.25%, B $50,
+  // so the sample obeys the real sizing rule (EL at max size = budget).
+  maxSize: 107.28,
+  el: 50,
+  tail: 104.1,
   heads: [
     { h: 24, label: "24 h", p: 0.21 },
     { h: 72, label: "72 h", p: 0.44 },
