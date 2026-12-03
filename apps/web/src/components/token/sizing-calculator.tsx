@@ -2,6 +2,7 @@ import { ESTIMATE_LABEL, formatPct1, formatUsd, MAX_BUDGET_USD } from "@rug-actu
 import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { CappedBuy } from "@/components/wallet/capped-buy";
 import { type OkReport, sizeQuery } from "@/lib/token-api";
 import { ShareCardPreview } from "./share-card";
 import { Card, CardTitle, InfoPop } from "./ui";
@@ -119,11 +120,15 @@ export function SizingCalculator({ report, xray }: { report: OkReport; xray: boo
                 <li>Loss estimates were adjusted so the loss given death is never below a survivor's loss.</li>
               ) : null}
             </ul>
-            {/* Stable slot: the capped-buy component replaces the placeholder button inside it. */}
-            <div data-slot="buy" className="mt-5">
-              <Button type="button" disabled title="In-app buying arrives with the wallet milestone">
-                ape {usd2(s.s_star)} (capped), soon
-              </Button>
+            {/* Stable slot for the capped buy (ADR 008): the lazy wallet panel, or a disabled button when S* is $0. */}
+            <div data-slot="buy" className="mt-5 border-t-2 border-dashed border-border pt-4">
+              {s.s_star > 0 ? (
+                <CappedBuy mint={report.mint} budgetUsd={budget} expectedSStar={s.s_star} variant="inline" />
+              ) : (
+                <Button type="button" disabled title="No size fits this budget, so no capped buy">
+                  ape (capped), no size fits
+                </Button>
+              )}
             </div>
             <div className="mt-5 flex flex-col items-stretch gap-5 sm:flex-row sm:flex-wrap sm:items-center">
               <Button asChild variant="outline">
@@ -135,7 +140,12 @@ export function SizingCalculator({ report, xray }: { report: OkReport; xray: boo
             </div>
           </div>
         ) : (
-          <p className="rounded-md border-2 border-dashed border-border p-4 text-sm">{s.reason}</p>
+          <div className="space-y-3">
+            <p className="rounded-md border-2 border-dashed border-border p-4 text-sm">{s.reason}</p>
+            <Button type="button" disabled title="No max size, so no capped buy">
+              ape (capped), unavailable
+            </Button>
+          </div>
         )}
       </div>
       {xray ? (

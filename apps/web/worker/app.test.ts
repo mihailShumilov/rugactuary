@@ -51,15 +51,15 @@ describe("web worker basics", () => {
     expect(res.headers.get("cache-control")).toBe("no-store");
   });
 
-  it.each([
-    ["GET", "/api/wallet/So11111111111111111111111111111111111111112"],
-    ["POST", "/api/rpc"],
-    ["POST", "/api/buy/build"],
-  ])("stubs %s %s with 501", async (method, path) => {
-    const res = await app.request(path, { method }, env);
-    expect(res.status).toBe(501);
-    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("not_implemented");
-  });
+  // /api/rpc, /api/buy/build and /api/actions/* are implemented (worker/m5.test.ts).
+  it.each([["GET", "/api/wallet/So11111111111111111111111111111111111111112"]])(
+    "stubs %s %s with 501",
+    async (method, path) => {
+      const res = await app.request(path, { method }, env);
+      expect(res.status).toBe(501);
+      expect(((await res.json()) as { error: { code: string } }).error.code).toBe("not_implemented");
+    },
+  );
 });
 
 describe("GET /api/batches", () => {

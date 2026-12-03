@@ -4,6 +4,7 @@
  * core (sizing only through `sizeFromPrediction`).
  */
 import {
+  BuyQuote,
   type CohortCurve,
   CohortsResponse,
   cohortCurveView,
@@ -218,16 +219,34 @@ function slippageOf(ctx: Ok): SlippageView {
   };
 }
 
-function sizingOf(ctx: Ok, budgetUsd: number): SizingView {
-  const none = (reason: string): SizingView => ({ available: false, reason, budget_usd: budgetUsd });
+type SizingInputs =
+  | {
+      ok: true;
+      head: 24 | 72 | 168;
+      p: number;
+      losses: { lgd: number; lgdP90: number | null; survivorLoss: number };
+      mk: NonNullable<ReturnType<typeof marketOf>>;
+      batchId: string;
+      t0: number;
+    }
+  | { ok: false; reason: string };
+
+/**
+ * The inputs of `sizeFromPrediction`, shared by the page (`sizingOf`) and the capped buy (`buyQuoteFor`, ADR 008):
+ * p is the committed p_death of the model's loss head (rule S1), the losses come from the model's cohort tables.
+ */
+function sizingInputsOf(ctx: Ok): SizingInputs {
   const mk = marketOf(ctx);
-  if (!mk) return none("Sizing is only defined for PumpSwap and Meteora DAMM v2 pools.");
+  if (!mk) return { ok: false, reason: "Sizing is only defined for PumpSwap and Meteora DAMM v2 pools." };
   const head = lossHeadOf(ctx.model);
   const rec = ctx.records.get(head);
   const point = ctx.rows[0];
-  if (!rec || !point) return none("The committed forecast for the loss head is missing.");
+  if (!rec || !point) return { ok: false, reason: "The committed forecast for the loss head is missing." };
   if (ctx.model.kind !== "rates" && ctx.features === null)
-    return none("The committed feature vector is not available, so the losses cannot be recomputed.");
+    return {
+      ok: false,
+      reason: "The committed feature vector is not available, so the losses cannot be recomputed.",
+    };
   const pred = predictHead(ctx.model, {
     h: head,
     dex: ctx.pool.dex_id,
@@ -235,10 +254,26 @@ function sizingOf(ctx: Ok, budgetUsd: number): SizingView {
     offsetH: point.offset_h,
     features: featureValues(ctx.features),
   });
+  return {
+    ok: true,
+    head,
+    p: rec.p_death,
+    losses: { lgd: pred.lgd, lgdP90: pred.lgdP90, survivorLoss: pred.survivorLoss },
+    mk,
+    batchId: point.batch_id,
+    t0: point.t0,
+  };
+}
+
+function sizingOf(ctx: Ok, budgetUsd: number): SizingView {
+  const none = (reason: string): SizingView => ({ available: false, reason, budget_usd: budgetUsd });
+  const inputs = sizingInputsOf(ctx);
+  if (!inputs.ok) return none(inputs.reason);
+  const { head, mk } = inputs;
   try {
     // p is the committed p_death of the loss head (rule S1): the number that was published before the outcome.
     const res = sizeFromPrediction(
-      { p: rec.p_death, lgd: pred.lgd, lgdP90: pred.lgdP90, survivorLoss: pred.survivorLoss },
+      { p: inputs.p, ...inputs.losses },
       { ...constantProductSlippage(mk.reserve, mk.fee), reserveT0Usd: mk.reserve, budgetUsd },
     );
     if (res === null) return none(SIZING_UNAVAILABLE);
@@ -272,6 +307,92 @@ function sizingOf(ctx: Ok, budgetUsd: number): SizingView {
     throw e;
   }
 }
+
+// ---------- capped buy (Blink, /api/buy/build) ----------
+
+/**
+ * Capped-buy inputs from the same context and the same `sizeFromPrediction` inputs as the page's sizing (ADR 008),
+ * so the page's S*, the Blink's S* and the buy cap are one number for a given budget.
+ */
+export async function buyQuoteFor(env: TokenBindings, mint: string, nowS: number): Promise<BuyQuote> {
+  return BuyQuote.parse(await rawBuyQuote(env, mint, nowS));
+}
+
+/** Evaluation time for staleness: the frozen pack's `now` in fixtures (a synthetic snapshot), else the clock. */
+async function asOfFor(env: TokenBindings, nowS: number): Promise<number> {
+  if (env.MODE !== "fixtures") return nowS;
+  const m = await import("../../../fixtures/web/token-pack.json");
+  return TokenPack.parse(m.default).now;
+}
+
+async function rawBuyQuote(env: TokenBindings, mint: string, nowS: number): Promise<BuyQuote> {
+  const ctx = await resolveContext(await sourceOf(env), mint);
+  const base = {
+    mint,
+    symbol: null,
+    synthetic: env.MODE === "fixtures",
+    sizingBlock: null,
+    asOf: await asOfFor(env, nowS),
+  };
+  if (ctx.kind === "unknown")
+    return {
+      ...base,
+      pool: null,
+      scope: { in: false, reason: "not a token Rug Actuary tracks" },
+      prediction: null,
+      market: null,
+    };
+  if (ctx.kind !== "ok")
+    return {
+      ...base,
+      pool: ctx.pool.pool_address,
+      scope:
+        ctx.kind === "out_of_scope" ? { in: false, reason: scopeReasonText(ctx.reason) } : { in: true, reason: null },
+      prediction: null,
+      market: null,
+    };
+  const inputs = sizingInputsOf(ctx);
+  if (!inputs.ok) {
+    // A forecast exists but sizing is undefined: keep p for the description, block the buy with the page's reason.
+    const head = lossHeadOf(ctx.model);
+    const rec = ctx.records.get(head);
+    return {
+      ...base,
+      pool: ctx.pool.pool_address,
+      scope: { in: true, reason: null },
+      prediction: rec
+        ? {
+            h: head,
+            p: rec.p_death,
+            lgd: 0,
+            lgdP90: null,
+            survivorLoss: 0,
+            t0: rec.t0,
+            batchId: rec.batch,
+            modelHash: ctx.model.model_hash,
+          }
+        : null,
+      market: null,
+      sizingBlock: inputs.reason,
+    };
+  }
+  return {
+    ...base,
+    pool: ctx.pool.pool_address,
+    scope: { in: true, reason: null },
+    prediction: {
+      h: inputs.head,
+      p: inputs.p,
+      ...inputs.losses,
+      t0: inputs.t0,
+      batchId: inputs.batchId,
+      modelHash: ctx.model.model_hash,
+    },
+    market: { reserveT0Usd: inputs.mk.reserve, fee: inputs.mk.fee, feeAssumed: inputs.mk.feeAssumed },
+  };
+}
+
+export { ApiFailure as TokenApiFailure };
 
 // ---------- cohorts ----------
 

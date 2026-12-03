@@ -27,7 +27,13 @@
     { "pattern": "www.rugactuary.com", "custom_domain": true }
   ],
   // Per-IP limit on /api/* (BUILD_SPEC §12): 120 requests per 60 s per Cloudflare location.
-  "ratelimits": [{ "name": "API_LIMITER", "namespace_id": "4201", "simple": { "limit": 120, "period": 60 } }],
+  // Per-IP limits for tx building (Blink POST, /api/buy/build) and the /api/rpc proxy (BUILD_SPEC §13): must match
+  // BUY_RATE_LIMIT (worker/actions.ts) and RPC_RATE_LIMIT (worker/rpc-proxy.ts).
+  "ratelimits": [
+    { "name": "API_LIMITER", "namespace_id": "4201", "simple": { "limit": 120, "period": 60 } },
+    { "name": "BUY_LIMITER", "namespace_id": "4202", "simple": { "limit": 10, "period": 60 } },
+    { "name": "RPC_LIMITER", "namespace_id": "4203", "simple": { "limit": 60, "period": 60 } }
+  ],
   // `pnpm demo`: CLOUDFLARE_ENV=fixtures. Offline, no D1/R2/rate limiter, no keys. No COMMITTER_ADDRESS:
   // fixture transactions are synthetic and not signed by the real committer.
   "env": {

@@ -31,13 +31,16 @@ import {
   sha256Hex,
   TrackRecord,
 } from "@rug-actuary/core";
-import { parseMemo } from "@rug-actuary/solana";
+import { ACTIONS_CORS_HEADERS, parseMemo } from "@rug-actuary/solana";
 import { type Context, Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
+import { actionsRoutes } from "./actions";
+import { buyRoutes } from "./buy";
 import { d1Source } from "./data/d1-source";
 import { fixtureSource, loadFixtureTables } from "./data/fixture-source";
 import { type BatchRow, batchFileKey, type DataSource, manifestKey, validationReportKey } from "./data/source";
+import { rpcProxyRoutes } from "./rpc-proxy";
 import { tokenApp } from "./token";
 import { assembleTrackRecord } from "./track-record";
 import { loadValidationEntries } from "./validation";
@@ -233,6 +236,12 @@ app.use(
       }
       if (!allowed) {
         c.header("retry-after", String(API_RATE_LIMIT.periodS));
+        // Blink clients are cross-origin: answer with the Actions CORS headers and an ActionError body (m4).
+        if (c.req.path.startsWith("/api/actions/")) {
+          for (const [k, v] of Object.entries(ACTIONS_CORS_HEADERS)) c.header(k, v);
+          c.header("cache-control", "no-store");
+          return c.json({ message: "too many requests. try again in a minute." }, 429);
+        }
         throw new ApiFailure(
           429,
           "rate_limited",
@@ -513,10 +522,10 @@ const notImplemented = (what: string) => () => {
 app.route("/", tokenApp);
 // TODO(M5): wallet view.
 app.get("/api/wallet/:address", notImplemented("Wallet view"));
-// TODO(M5): Blink / in-app buy / RPC proxy (solana-actions skill).
-app.post("/api/buy/build", notImplemented("Buy transaction building"));
-app.post("/api/rpc", notImplemented("RPC proxy"));
-app.on(["GET", "POST"], "/api/actions/size/:mint", notImplemented("Solana Actions"));
+// M5: Blink (Solana Actions), in-app capped buy, Helius RPC proxy (BUILD_SPEC §10, ADR 008).
+app.route("/", actionsRoutes());
+app.route("/", buyRoutes());
+app.route("/", rpcProxyRoutes());
 
 app.all("/api/*", (c) => c.json({ error: { code: "not_found", message: "Unknown API route" } }, 404));
 

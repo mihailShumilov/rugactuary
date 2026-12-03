@@ -10,8 +10,9 @@
     "preview": "vite preview",
     "deploy": "vite build && wrangler deploy",
     "cf-typegen": "wrangler types --strict-vars=false",
-    "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.worker.json && tsc --noEmit -p tsconfig.node.json",
+    "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.worker.json && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.test-workers.json",
     "test": "vitest run",
+    "test:workers": "vitest run -c vitest.workers.config.ts",
     "e2e": "playwright test"
   },
   "dependencies": {
@@ -20,6 +21,10 @@
     "@rug-actuary/config": "workspace:*",
     "@rug-actuary/core": "workspace:*",
     "@rug-actuary/solana": "workspace:*",
+    "@solana/kit": "^8.6.0",
+    "@solana/kit-plugin-rpc": "^0.23.0",
+    "@solana/kit-plugin-wallet": "^0.23.0",
+    "@solana/react": "^8.6.0",
     "@tanstack/react-query": "^5.108.4",
     "@tanstack/react-router": "^1.170.46",
     "class-variance-authority": "^0.7.1",
@@ -35,6 +40,7 @@
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.70.2",
+    "@cloudflare/vitest-plugin": "^1.10.2",
     "@playwright/test": "^1.65.2",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/router-plugin": "^1.170.0",

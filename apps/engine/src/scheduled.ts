@@ -2,7 +2,9 @@ export const CRON_COLLECT = "*/15 * * * *";
 export const CRON_RESOLVE = "7 * * * *";
 export const CRON_NIGHTLY = "40 3 * * *";
 
+import { createCoinGeckoClient } from "@rug-actuary/coingecko";
 import { collectDeps, collectTick } from "./collector/collect";
+import { recordSolPrice } from "./collector/sol-price";
 import { runCommitter } from "./committer/committer";
 import { committerConfigured, committerDeps, jsonLog, redact } from "./committer/runtime";
 import { exportDataset } from "./dataset/export";
@@ -49,6 +51,17 @@ export async function handleScheduled(controller: ScheduledController, env: Env)
         error: err instanceof Error ? err.name : "unknown",
         message: err instanceof Error ? redact(err.message).slice(0, 200) : null,
       });
+    }
+  }
+  if (job === "collect" && env.MODE === "live" && env.COINGECKO_API_KEY) {
+    try {
+      // SOL/USD for the web Worker's capped-buy price cross-check (ADR 008, security review M3).
+      const gate = env.CG_GATE.get(env.CG_GATE.idFromName("global"));
+      const cg = createCoinGeckoClient({ apiKey: env.COINGECKO_API_KEY, gate });
+      const usd = await recordSolPrice(env.DB, cg, Math.floor(Date.now() / 1000));
+      jsonLog("info", "sol_price.recorded", { usd });
+    } catch (err) {
+      jsonLog("error", "sol_price.failed", { error: err instanceof Error ? err.name : "unknown" });
     }
   }
   if (job === "collect" && env.MODE === "live" && committerConfigured(env)) {
