@@ -154,6 +154,14 @@ shows wallet icons as `data:` URIs, so it runs under `connect-src 'self'` and th
 (e2e `wallet-csp.spec.ts` with a mocked Wallet Standard wallet). The Actions endpoints are JSON and carry their own
 CORS headers; the CSP applies only to HTML.
 
+### Accepted residual risks (security re-review 3 Dec)
+
+- **Daily caps are check-then-count, not atomic.** Concurrent requests can overshoot a daily cap by roughly the number
+  in flight. The per-IP per-minute limiter (fails closed) bounds this; the caps are a kill switch, not an exact quota.
+- **Only the token-account owner field is checked on swap accounts.** A writable token account where the taker is
+  only delegate or close authority (tokens someone else delegated to the user's wallet) is not refused. This affects
+  only third-party funds delegated to the user, and the wallet's own preview still shows the transaction.
+
 ## Consequences
 
 - Live buys appear only once a trained model with LGD_p90 is active and the quote source provides it.
