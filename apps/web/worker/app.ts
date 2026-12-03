@@ -38,6 +38,7 @@ import { z } from "zod";
 import { d1Source } from "./data/d1-source";
 import { fixtureSource, loadFixtureTables } from "./data/fixture-source";
 import { type BatchRow, batchFileKey, type DataSource, manifestKey, validationReportKey } from "./data/source";
+import { tokenApp } from "./token";
 import { assembleTrackRecord } from "./track-record";
 import { loadValidationEntries } from "./validation";
 
@@ -508,11 +509,10 @@ app.get("/api/status", async (c) => {
 const notImplemented = (what: string) => () => {
   throw new ApiFailure(501, "not_implemented", `${what} is not implemented yet`);
 };
-// TODO(M4): risk report, sizing, wallet view and cohorts.
-app.get("/api/token/:mint/size", notImplemented("Token sizing"));
-app.get("/api/token/:mint", notImplemented("Token risk report"));
+// Token screen: /api/token/:mint, /api/token/:mint/size, /api/cohorts, /t/* (worker/token.ts).
+app.route("/", tokenApp);
+// TODO(M5): wallet view.
 app.get("/api/wallet/:address", notImplemented("Wallet view"));
-app.get("/api/cohorts", notImplemented("Cohorts"));
 // TODO(M5): Blink / in-app buy / RPC proxy (solana-actions skill).
 app.post("/api/buy/build", notImplemented("Buy transaction building"));
 app.post("/api/rpc", notImplemented("RPC proxy"));

@@ -13,11 +13,14 @@ function RootLayout() {
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:p-4">
         Skip to content
       </a>
-      <header className="border-b">
-        <div className="mx-auto flex h-14 max-w-content items-center justify-between px-4 md:px-6">
-          <Link to="/" className="flex items-center gap-2 font-mono text-sm tracking-tight">
-            <span aria-hidden className="inline-block size-2 rounded-full bg-accent" />
-            RUG ACTUARY
+      <header>
+        <div className="mx-auto flex h-16 max-w-content items-center justify-between px-4 md:px-6">
+          <Link
+            to="/"
+            className="flex items-center gap-2 rounded-full border-2 border-border bg-surface px-3 py-1 text-sm font-extrabold tracking-tight shadow-sticker-ink"
+          >
+            <span aria-hidden className="holo-fill inline-block size-3 rounded-full border-2 border-border" />
+            rug actuary
           </Link>
           <nav aria-label="Main" className="flex items-center gap-4">
             <Link to="/track-record" className="text-sm text-muted hover:text-text [&.active]:text-text">
@@ -30,7 +33,7 @@ function RootLayout() {
       <main id="main" className="flex-1">
         <Outlet />
       </main>
-      <footer className="border-t">
+      <footer className="border-t-2 border-border bg-surface">
         <div className="mx-auto max-w-content px-4 py-6 md:px-6">
           <Attribution />
         </div>

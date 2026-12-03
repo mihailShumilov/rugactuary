@@ -1,0 +1,87 @@
+import { expect, test } from "@playwright/test";
+import pack from "../../../fixtures/web/token-pack.json" with { type: "json" };
+
+const demo = pack.demo as Record<string, string>;
+
+test("search on the landing page goes to the token page and rejects junk", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("paste a solana token address").fill("nope");
+  await page.getByRole("button", { name: "check the odds" }).click();
+  await expect(page.getByRole("alert")).toContainText("doesn't look like a solana address");
+  await page.getByLabel("paste a solana token address").fill(demo.trained as string);
+  await page.getByRole("button", { name: "check the odds" }).click();
+  await expect(page).toHaveURL(new RegExp(`/t/${demo.trained}$`));
+  await expect(page.getByText("chance it's dead at hour 72")).toBeVisible();
+});
+
+test("in-scope token with a trained-like model: hero, sizing with EL and tail, receipts", async ({ page }) => {
+  await page.goto(`/t/${demo.trained}`);
+  await expect(page.getByText("synthetic demo data")).toBeVisible();
+  await expect(page.getByRole("tab", { name: "72 h" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByText("Rug Actuary estimate").first()).toBeVisible();
+
+  const sizing = page.getByRole("region", { name: "how much should I ape?" });
+  await expect(
+    sizing.getByText(/Expected loss \$[\d,.]+ · If it dies you lose ≈ \$[\d,.]+ \(Rug Actuary estimate\)/),
+  ).toBeVisible();
+  await expect(sizing.getByText(/constant-product estimate/)).toBeVisible();
+  await sizing.getByRole("button", { name: "$10", exact: true }).click();
+  await expect(sizing.getByText(/Expected loss \$/)).toBeVisible();
+
+  // The 7-day head carries the not-validated note.
+  await page.getByRole("tab", { name: "7 d" }).click();
+  await expect(page.getByText(/Not yet validated out of sample/)).toBeVisible();
+
+  await expect(page.getByRole("heading", { name: "lookalike graveyard" })).toBeVisible();
+  await expect(page.getByText(/n = \d+, events = \d+/)).toBeVisible();
+  await expect(page.getByText(/independent/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "red flags" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "receipts on Solana" })).toBeVisible();
+  await expect(page.getByText(/pnpm verify proof/).first()).toBeVisible();
+
+  await page.getByRole("checkbox", { name: "data x-ray" }).check();
+  await expect(page.getByRole("table", { name: /F1 feature values/ })).toBeVisible();
+
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  expect(overflow).toBe(false);
+});
+
+test("rates model: sizing unavailable, base-rate cell instead of drivers, placeholder head", async ({ page }) => {
+  await page.goto(`/t/${demo.baserate}`);
+  await expect(page.getByText("Sizing available with the first trained model")).toBeVisible();
+  await expect(page.getByText(/Base-rate cell used/)).toBeVisible();
+  await expect(page.getByText(/placeholder head/)).toBeVisible();
+  await expect(page.getByText(/Not enough lookalikes yet/)).toBeVisible();
+});
+
+test("out of scope, no forecast and unknown tokens get honest states", async ({ page }) => {
+  await page.goto(`/t/${demo.out_of_scope}`);
+  await expect(page.getByText("Outside model scope: pool reserve below $25,000")).toBeVisible();
+  await expect(page.getByText(/chance it's dead/)).toHaveCount(0);
+
+  await page.goto(`/t/${demo.late}`);
+  await expect(page.getByText(/never published/)).toBeVisible();
+
+  await page.goto("/t/11111111111111111111111111111111");
+  await expect(page.getByText("never seen this one")).toBeVisible();
+  await expect(page.getByRole("link", { name: "check another token" })).toBeVisible();
+});
+
+test("error state offers a retry", async ({ page }) => {
+  await page.route("**/api/token/**", (r) =>
+    r.fulfill({ status: 500, json: { error: { code: "internal", message: "boom" } } }),
+  );
+  await page.goto(`/t/${demo.trained}`);
+  await expect(page.getByRole("alert")).toContainText("couldn't load");
+  await expect(page.getByRole("button", { name: "try again" })).toBeVisible();
+});
+
+test("loading shows a skeleton", async ({ page }) => {
+  await page.route("**/api/token/**", async (r) => {
+    await new Promise((res) => setTimeout(res, 600));
+    await r.continue();
+  });
+  await page.goto(`/t/${demo.trained}`);
+  await expect(page.getByRole("status", { name: "Loading the risk report" })).toBeVisible();
+  await expect(page.getByText("chance it's dead at hour 72")).toBeVisible();
+});

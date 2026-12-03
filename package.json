@@ -24,6 +24,7 @@
     "deploy:web": "pnpm --filter @rug-actuary/web run deploy",
     "verify": "pnpm --filter @rug-actuary/verifier start",
     "fixtures:record": "tsx fixtures/scripts/record.ts",
+    "fixtures:token": "tsx fixtures/scripts/gen-token.ts",
     "fixtures:web": "tsx fixtures/scripts/gen-web.ts && biome format --write fixtures/web/pack.json",
     "check:cg-direct": "node scripts/check-cg-direct.mjs",
     "prepare": "lefthook install || true",

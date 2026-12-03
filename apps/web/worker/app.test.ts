@@ -52,9 +52,7 @@ describe("web worker basics", () => {
   });
 
   it.each([
-    ["GET", "/api/token/So11111111111111111111111111111111111111112"],
     ["GET", "/api/wallet/So11111111111111111111111111111111111111112"],
-    ["GET", "/api/cohorts"],
     ["POST", "/api/rpc"],
     ["POST", "/api/buy/build"],
   ])("stubs %s %s with 501", async (method, path) => {

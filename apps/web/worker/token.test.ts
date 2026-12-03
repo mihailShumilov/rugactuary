@@ -1,0 +1,117 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import pack from "../../../fixtures/web/token-pack.json";
+import { app } from "./app";
+import { HTML_HEADERS } from "./token";
+
+const demo = pack.demo as Record<string, string>;
+const env = { MODE: "fixtures" };
+const get = (path: string) => app.request(path, {}, env);
+// biome-ignore lint/suspicious/noExplicitAny: test helper over untyped JSON bodies
+const json = async (path: string): Promise<any> => (await get(path)).json();
+
+describe("/api/token/:mint (fixtures)", () => {
+  it("returns a full report for the trained-model token, with sizing and a receipt", async () => {
+    const res = await get(`/api/token/${demo.trained}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toContain("max-age=60");
+    const r = await json(`/api/token/${demo.trained}`);
+    expect(r.status).toBe("ok");
+    expect(r.mode).toBe("fixtures");
+    expect(r.heads.map((h: { h: number }) => h.h)).toEqual([24, 72, 168]);
+    expect(r.heads[2].caveat).toContain("Not yet validated out of sample");
+    expect(r.model.kind).toBe("logistic");
+    expect(r.model.loss_head).toBe(72);
+    expect(r.sizing.available).toBe(true);
+    expect(r.sizing.label).toBe("Rug Actuary estimate");
+    expect(r.sizing.fee_assumed).toBe(true);
+    // EL and Tail always travel together, and Tail is at least EL.
+    expect(r.sizing.tail_at_s_star).toBeGreaterThanOrEqual(r.sizing.el_at_s_star);
+    expect(r.sizing.el_at_s_star).toBeLessThanOrEqual(50);
+    expect(r.slippage.points.length).toBeGreaterThan(5);
+    expect(r.features).toHaveLength(39);
+    expect(r.features.every((f: { as_of: number }) => f.as_of === r.t0)).toBe(true);
+    expect(r.cohort.curve.shown).toBe(true);
+    expect(r.cohort.curve.n).toBeGreaterThanOrEqual(30);
+    expect(r.drivers.kind).toBe("features");
+    expect(r.drivers.items.length).toBeLessThanOrEqual(4);
+    expect(r.receipt.batch_id).toMatch(/^c-/);
+    expect(r.receipt.verify_command).toContain("pnpm verify proof");
+    expect(r.sources.map((s: { provider: string }) => s.provider)).toContain("CoinGecko");
+  });
+
+  it("shows no sizing for an M0-style rates model, and the cell instead of drivers", async () => {
+    const r = await json(`/api/token/${demo.baserate}`);
+    expect(r.status).toBe("ok");
+    expect(r.model.kind).toBe("rates");
+    expect(r.sizing).toMatchObject({ available: false, reason: "Sizing available with the first trained model" });
+    expect(r.drivers.kind).toBe("cell");
+    expect(r.heads[1].placeholder).toContain("copy of the 24 h");
+    expect(r.cohort.curve.shown).toBe(false); // 14 rows: insufficient
+    expect(r.slippage.points.length).toBeGreaterThan(5);
+  });
+
+  it("states the scope reason for an out-of-scope token and no numbers", async () => {
+    const r = await json(`/api/token/${demo.out_of_scope}`);
+    expect(r.status).toBe("out_of_scope");
+    expect(r.text).toBe("Outside model scope: pool reserve below $25,000");
+    expect(r).not.toHaveProperty("heads");
+  });
+
+  it("says why a forecast is missing", async () => {
+    const r = await json(`/api/token/${demo.late}`);
+    expect(r.status).toBe("no_forecast");
+    expect(r.text).toContain("never published");
+  });
+
+  it("404s an unknown mint and 400s a malformed one", async () => {
+    const unknown = await get("/api/token/11111111111111111111111111111111");
+    expect(unknown.status).toBe(404);
+    expect(((await unknown.json()) as { error: { code: string } }).error.code).toBe("unknown_token");
+    expect((await get("/api/token/not-a-mint")).status).toBe(400);
+  });
+});
+
+describe("/api/token/:mint/size", () => {
+  it("sizes a budget and keeps S* monotone in the budget", async () => {
+    const a = await json(`/api/token/${demo.trained}/size?budget=10`);
+    const b = await json(`/api/token/${demo.trained}/size?budget=100`);
+    expect(a.available && b.available).toBe(true);
+    expect(b.s_star).toBeGreaterThan(a.s_star);
+    expect(a.el_at_s_star).toBeLessThanOrEqual(10);
+  });
+  it("is unavailable for rates models and validates the budget", async () => {
+    const r = await json(`/api/token/${demo.baserate}/size?budget=50`);
+    expect(r.available).toBe(false);
+    expect((await get(`/api/token/${demo.trained}/size?budget=-1`)).status).toBe(400);
+    expect((await get(`/api/token/${demo.trained}/size?budget=5000`)).status).toBe(400);
+  });
+});
+
+describe("/api/cohorts", () => {
+  it("lists cohorts with n and events; curves only from 30 rows", async () => {
+    const r = await json("/api/cohorts");
+    expect(r.min_n).toBe(30);
+    const big = r.cohorts.find((c: { n: number }) => c.n >= 30);
+    const small = r.cohorts.find((c: { n: number }) => c.n < 30);
+    expect(big.shown).toBe(true);
+    expect(big.steps.length).toBeGreaterThan(0);
+    expect(small.shown).toBe(false);
+    expect(small.steps).toEqual([]);
+    expect(r.caption).toContain("independent");
+  });
+});
+
+describe("/t/* SPA shell", () => {
+  it("serves the asset shell with the same CSP as public/_headers", async () => {
+    const assets = { fetch: async () => new Response("<html></html>", { headers: { "content-type": "text/html" } }) };
+    const res = await app.request(`/t/${demo.trained}`, {}, { MODE: "fixtures", ASSETS: assets as unknown as Fetcher });
+    expect(res.status).toBe(200);
+    const headers = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../public/_headers"), "utf8");
+    const csp = /Content-Security-Policy: (.+)/.exec(headers)?.[1];
+    expect(res.headers.get("content-security-policy")).toBe(csp);
+    expect(HTML_HEADERS["content-security-policy"]).toBe(csp);
+  });
+});

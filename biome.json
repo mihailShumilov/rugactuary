@@ -19,7 +19,8 @@
       "!!**/migrations/meta",
       "!!docs",
       "!!tools/probe/scripts",
-      "!!packages/core/fixtures"
+      "!!packages/core/fixtures",
+      "!fixtures/web"
     ]
   },
   "formatter": {
