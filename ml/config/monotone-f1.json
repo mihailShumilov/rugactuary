@@ -1,27 +1,25 @@
 {
   "format": "rugml-monotone/v1",
   "feature_version": "F1",
-  "status": "draft: review with the model-critic agent and freeze before the first fit on real rows (protocol P1 §5)",
+  "status": "frozen",
   "constraints": {
     "dev_sold_frac": 1,
     "dev_sell_usd_log": 1,
     "dev_sells_n": 1,
     "lp_removed_usd_frac": 1,
-    "max_drawdown": 1,
-    "minutes_since_last_trade": 1,
-    "reserve_t0_log": -1,
-    "vol_last_6h_log": -1,
-    "trades_last_6h": -1
+    "minutes_since_last_trade": 1
   },
   "rationale": {
     "dev_sold_frac": "the developer selling more of what they bought raises death risk",
     "dev_sell_usd_log": "larger developer sell volume raises death risk",
     "dev_sells_n": "more developer sells raise death risk",
     "lp_removed_usd_frac": "liquidity already withdrawn raises the chance of a liquidity collapse",
-    "max_drawdown": "a deeper drawdown before t0 moves the price closer to the 10% collapse threshold",
-    "minutes_since_last_trade": "a longer pause in trading raises the chance of inactivity",
-    "reserve_t0_log": "a larger reserve is further from the $2,000 liquidity floor",
-    "vol_last_6h_log": "more recent volume lowers the chance of inactivity",
-    "trades_last_6h": "more recent trades lower the chance of inactivity"
+    "minutes_since_last_trade": "a longer pause in trading raises the chance of inactivity"
+  },
+  "unconstrained": {
+    "reserve_t0_log": "the liquidity threshold is max($2,000; 15% of reserve_t0), mostly relative, so a larger reserve is not clearly safer",
+    "max_drawdown": "a deep drawdown can be a completed dump followed by stabilisation; the direction is not established",
+    "vol_last_6h_log": "high recent volume can be exit volume before a collapse; the direction is not established",
+    "trades_last_6h": "many recent trades can be a sell-off; the direction is not established"
   }
 }

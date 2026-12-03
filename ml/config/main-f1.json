@@ -1,9 +1,11 @@
 {
   "format": "rugml-main/v1",
-  "status": "draft: fixed on the train fold only (inner pool-grouped time split); freeze before the first fit on real rows",
+  "status": "frozen",
   "max_trees": 400,
   "early_stopping_rounds": 30,
   "inner_holdout_frac": 0.2,
+  "min_inner_train_rows": 50,
+  "fallback_trees": 100,
   "refit_on_full_train": true,
   "params": {
     "learning_rate": 0.05,

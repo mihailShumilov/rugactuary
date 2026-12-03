@@ -123,6 +123,9 @@ describe("trained model.json validation", () => {
     await expect(loadModel(await rehash({ ...m, splits: { T_a: 10, T_cut: 10, T_end: 20 } }))).rejects.toThrow(
       /T_a < T_cut/,
     );
+    const noP90: Record<string, unknown> = { ...m };
+    delete noP90.lgd_p90;
+    await expect(loadModel(await rehash(noP90))).rejects.toThrow(/lgd_p90/);
     const bad = structuredClone(m);
     const h = bad.heads["24"];
     if (h.kind !== "lightgbm") throw new Error("fixture head 24 untrained");

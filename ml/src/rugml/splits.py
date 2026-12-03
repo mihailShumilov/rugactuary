@@ -68,12 +68,17 @@ def propose_cuts(df: pl.DataFrame, validation_frac: float = 0.3, calibration_fra
 
 
 def inner_holdout(train: pl.DataFrame, frac: float = 0.2) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """Pool-grouped, time-ordered inner split of the TRAIN fold: the latest-created `frac` of its pools are the
-    early-stopping hold-out (protocol §5). Returns (inner_train, inner_holdout)."""
-    pools = train.unique("pool").sort(["pool_created_at", "pool"])["pool"].to_list()
+    """Pool-grouped, time-ordered inner split of the TRAIN fold (protocol §5), on resolved rows only: the
+    latest-created `frac` of its pools are the early-stopping hold-out. Inner-train rows are purged to
+    e ≤ min(pool_created_at of the hold-out pools), so no inner-train label window overlaps a hold-out pool's life
+    (the §6 rule applied inside the train fold). Returns (inner_train, inner_holdout)."""
+    r = train.filter(pl.col("y").is_not_null())
+    pools = r.unique("pool").sort(["pool_created_at", "pool"])["pool"].to_list()
     if len(pools) < 5:
         raise SplitError("too few train pools for an inner hold-out")
     k = max(1, round(len(pools) * frac))
-    held = set(pools[-k:])
-    mask = pl.col("pool").is_in(list(held))
-    return train.filter(~mask), train.filter(mask)
+    held = pools[-k:]
+    mask = pl.col("pool").is_in(held)
+    ho = r.filter(mask)
+    t_inner = int(ho["pool_created_at"].min())  # type: ignore[arg-type]
+    return r.filter(~mask & (pl.col("e") <= t_inner)), ho

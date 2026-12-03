@@ -663,6 +663,7 @@ P1 §9). Trained kinds (`lightgbm`, `logistic`):
                                      "calibration": { "kind": "isotonic", "x": [], "y": [] } } } },
   "splits": { "T_a": 0, "T_cut": 0, "T_end": 0 },
   "lgd": { "by_cohort": { "pumpswap|SOL": 0.94 }, "default": 0.93 },
+  "lgd_p90": { "by_cohort": { "pumpswap|SOL": 1.0 }, "default": 1.0 },
   "survivor_loss": { "by_cohort": {}, "default": 0.12 },
   "trained_at": "...",
   "card": { "...": "data hash, fold counts per head, monotone constraints + rationale, hyper-parameters, seeds, library versions" }
@@ -672,6 +673,10 @@ P1 §9). Trained kinds (`lightgbm`, `logistic`):
   `num_tree_per_iteration` (1), `max_feature_idx`, `feature_names`, `monotone_constraints` and per tree
   `tree_index`, `num_leaves`, `shrinkage`, `tree_structure` (splits: `split_feature`, `threshold`, `decision_type`
   `<=`, `default_left`, `missing_type`, `left_child`, `right_child`; leaves: `leaf_value`).
+- `lgd_p90` (trained kinds only) feeds Tail(S) (§7.8); `rugml losses` estimates `lgd`, `lgd_p90` and
+  `survivor_loss` on the train fold, with `delisted` deaths as total loss (ADR 004).
+- A head with no resolved train rows copies the next shorter head's baseline A table (`card.placeholder_heads`,
+  ADR 004).
 - A head that cannot be trained yet (e.g. 7 d before 15 Dec) is `{ "kind": "baseline_a" }`: its p is baseline A
   and it has no baseline B. A `logistic` model's heads are `{ "kind": "logistic", "logistic", "calibration" }`;
   its p_b is its own p, so it has no `baseline_b`.

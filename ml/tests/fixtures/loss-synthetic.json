@@ -1,5 +1,0 @@
-{
-  "lgd": { "by_cohort": { "pumpswap|SOL": 0.92 }, "default": 0.9 },
-  "survivor_loss": { "by_cohort": {}, "default": 0.1 },
-  "note": "synthetic placeholder losses for the parity fixture; not estimates"
-}

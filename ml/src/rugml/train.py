@@ -8,6 +8,7 @@ it has no baseline B. The reason is written in the card.
 
 import argparse
 import hashlib
+import itertools
 import json
 from importlib.metadata import version
 from pathlib import Path
@@ -17,14 +18,14 @@ import numpy as np
 import polars as pl
 
 from rugml import FEATURE_VERSION, LABEL_VERSION, SEED
-from rugml.baseline_a import fit_rates, small_head_cells
+from rugml.baseline_a import copy_head, fit_rates, small_head_cells
 from rugml.calibrate import fit_isotonic, sigmoid
 from rugml.dataset import F1_FEATURES, HEADS_H, load_rows, xy
 from rugml.lgbm import MainConfig, booster_raw, fit_main, lgbm_raw, load_config, trim_dump
 from rugml.logistic import fit_logistic, logistic_raw, logistic_raw_sklearn
 from rugml.splits import Cuts, fold, propose_cuts
 
-MIN_TRAIN_ROWS, MIN_TRAIN_CLASS, MIN_CAL_ROWS = 100, 10, 50
+MIN_TRAIN_ROWS, MIN_TRAIN_CLASS, MIN_CAL_ROWS, MIN_CAL_CLASS = 100, 10, 50, 5
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
 
 
@@ -45,8 +46,9 @@ def _trainable(tr: pl.DataFrame, cal: pl.DataFrame) -> str | None:
     t = _counts(tr)
     if t["rows"] < MIN_TRAIN_ROWS or min(t["deaths"], t["rows"] - t["deaths"]) < MIN_TRAIN_CLASS:
         return f"train fold too small ({t})"
-    if _resolved(cal).height < MIN_CAL_ROWS:
-        return f"calibration fold too small ({_counts(cal)})"
+    c = _counts(cal)
+    if c["rows"] < MIN_CAL_ROWS or min(c["deaths"], c["rows"] - c["deaths"]) < MIN_CAL_CLASS:
+        return f"calibration fold too small ({c})"
     return None
 
 
@@ -85,7 +87,16 @@ def fit_head(
         "best_iteration": m.best_iteration,
         "inner_train_rows": m.inner_train_rows,
         "inner_holdout_rows": m.inner_holdout_rows,
-        "inner_holdout_logloss": round(m.inner_holdout_logloss, 6),
+        "early_stopping": m.early_stopping,
+        "inner_holdout_logloss": None if m.inner_holdout_logloss is None else round(m.inner_holdout_logloss, 6),
+        **(
+            {}
+            if m.early_stopping
+            else {
+                "note": f"no early stopping: {m.inner_train_rows} inner-train rows after the purge "
+                f"< {cfg.min_inner_train_rows}; pre-declared {cfg.fallback_trees} trees on the whole train fold"
+            }
+        ),
         "reference_vs_lightgbm_max_abs_diff": diff,
         "calibration_knots": len(main_cal["x"]),
     }
@@ -110,10 +121,21 @@ def train(
         if b is not None:
             b_heads[str(h)] = b
         head_cards[str(h)] = card
+    # A head without resolved train-fold rows (e.g. 72 h / 168 h in the first days) gets a placeholder: the next
+    # shorter head's baseline A table, relabelled (24 -> 72 -> 168), and p = baseline A (ADR 004).
+    if str(HEADS_H[0]) not in rates:
+        raise ValueError(f"no train-fold rows for head {HEADS_H[0]}: baseline A cannot be built")
+    placeholders: dict[str, str] = {}
+    origin = {h: h for h in HEADS_H}
+    for prev, h in itertools.pairwise(HEADS_H):
+        if str(h) not in rates:
+            rates = {**rates, **copy_head(rates, prev, h)}
+            origin[h] = origin[prev]  # 168 copies 72, which may itself be a copy of 24
+            heads[str(h)] = {"kind": "baseline_a"}
+            b_heads.pop(str(h), None)
+            placeholders[str(h)] = f"copy of {origin[h]} h baseline A (no resolved train rows)"
+            head_cards[str(h)]["status"] = f"baseline_a ({placeholders[str(h)]})"
     small = small_head_cells(rates, HEADS_H)
-    missing_heads = [h for h in HEADS_H if str(h) not in rates]
-    if missing_heads:
-        raise ValueError(f"no train-fold rows for heads {missing_heads}: baseline A cannot be built")
     return {
         "feature_version": FEATURE_VERSION,
         "label_version": LABEL_VERSION,
@@ -128,17 +150,27 @@ def train(
             "splits": {**cuts.as_json(), "rule": "protocol P1 §6"},
             "heads": head_cards,
             "baseline_a_small_head_cells": small,
+            **({"placeholder_heads": placeholders} if placeholders else {}),
             "main_config": {
                 "max_trees": cfg.max_trees,
                 "early_stopping_rounds": cfg.early_stopping_rounds,
                 "inner_holdout_frac": cfg.inner_holdout_frac,
                 "refit_on_full_train": cfg.refit_on_full_train,
+                "min_inner_train_rows": cfg.min_inner_train_rows,
+                "fallback_trees": cfg.fallback_trees,
                 "params": cfg.params,
             },
+            "config_status": cfg.status,
+            "config_sha256": cfg.sha256,
             "monotone_constraints": cfg.monotone,
             "monotone_rationale": monotone_rationale,
             "baseline_b_C": cfg.baseline_b_c,
-            "head_min_rows": {"train": MIN_TRAIN_ROWS, "train_per_class": MIN_TRAIN_CLASS, "calibration": MIN_CAL_ROWS},
+            "head_min_rows": {
+                "train": MIN_TRAIN_ROWS,
+                "train_per_class": MIN_TRAIN_CLASS,
+                "calibration": MIN_CAL_ROWS,
+                "calibration_per_class": MIN_CAL_CLASS,
+            },
             "seed": SEED,
             "libraries": {k: version(k) for k in ("lightgbm", "scikit-learn", "numpy", "polars")},
         },
