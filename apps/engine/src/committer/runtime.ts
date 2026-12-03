@@ -75,6 +75,8 @@ export function committerConfigured(env: CommitterEnv): boolean {
 /** Throws CommitterConfigError (never echoing values) when a secret is missing or malformed. */
 export async function committerDeps(env: CommitterEnv, log: Log = jsonLog): Promise<CommitterDeps> {
   if (!env.HELIUS_RPC_URL) throw new CommitterConfigError("HELIUS_RPC_URL is not set");
+  if (!/^https:\/\/\S+$/.test(env.HELIUS_RPC_URL) || !URL.canParse(env.HELIUS_RPC_URL))
+    throw new CommitterConfigError("HELIUS_RPC_URL must be a full https:// URL (value not shown)");
   if (!env.COMMITTER_SECRET_KEY) throw new CommitterConfigError("COMMITTER_SECRET_KEY is not set");
   if (env.PROTOCOL_HASH !== undefined && !HEX64.test(env.PROTOCOL_HASH))
     throw new CommitterConfigError("PROTOCOL_HASH must be 64 lowercase hex chars");
