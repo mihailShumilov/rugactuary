@@ -94,7 +94,8 @@ export function SizingCalculator({ report, xray }: { report: OkReport; xray: boo
             className="mt-1 h-12 w-full rounded-md border-2 border-border bg-surface px-4 font-mono text-base"
           />
           <p id={`${tId}-hint`} className="mt-1 text-xs text-muted">
-            between $1 and {formatUsd(MAX_BUDGET_USD)}. this sets the size.
+            between $1 and {formatUsd(MAX_BUDGET_USD)}. this sets the size. network fees and ~0.002 SOL token-account
+            rent come on top.
           </p>
         </div>
         <div>
