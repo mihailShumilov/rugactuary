@@ -1,0 +1,477 @@
+/**
+ * Token screen contract (BUILD_SPEC §11–§12, ADR 005): response schemas of `/api/token/:mint`,
+ * `/api/token/:mint/size` and `/api/cohorts`, plus the pure helpers behind them (scope / skip copy, the Data X-ray
+ * feature table, "what drives this number" drivers per BUILD_SPEC §8, the survival-curve view). Pure: no I/O.
+ *
+ * Every number here is a Rug Actuary estimate except the raw feature values and the committed records. Nothing is
+ * shown for an out-of-scope token.
+ */
+import { z } from "zod";
+import { type KmCurve, MIN_COHORT_N } from "./cohorts";
+import { F1_FEATURES, type F1Feature } from "./features";
+import { BatchId, type HEADS_H } from "./records";
+import type { ScopeReason } from "./scope";
+
+const Hex64 = z.string().regex(/^[0-9a-f]{64}$/);
+const UnixSeconds = z.number().int().nonnegative();
+const Count = z.number().int().nonnegative();
+const Prob = z.number().min(0).max(1);
+const Head = z.union([z.literal(24), z.literal(72), z.literal(168)]);
+const Address = z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/, "base58 address");
+
+/** Label on every number that is ours. */
+export const ESTIMATE_LABEL = "Rug Actuary estimate";
+/** BUILD_SPEC §11.2 / protocol P1 §1. */
+export const HEAD_END_STATE: Record<(typeof HEADS_H)[number], string> = {
+  24: "dead at hour 24",
+  72: "dead at hour 72",
+  168: "dead at day 7",
+};
+export const NOT_VALIDATED_NOTE = "Not yet validated out of sample";
+/** BUILD_SPEC §11.2: carried by every 7-day number. */
+export const SEVEN_DAY_NOTE =
+  "Not yet validated out of sample; the 7-day head is checked only by the committed track record (protocol P1 §1).";
+export const DRIVERS_CAVEAT = "Comparison with past tokens, not a causal explanation.";
+export const SIZING_UNAVAILABLE = "Sizing available with the first trained model";
+/** Primary head of the hero (ADR 004: 72 h). */
+export const PRIMARY_HEAD = 72 as const;
+export const DEFAULT_BUDGET_USD = 50;
+export const MAX_BUDGET_USD = 1_000;
+
+// ---------- scope / skip copy ----------
+
+export const SCOPE_REASON_TEXT: Record<ScopeReason, string> = {
+  dex: "the pool is not on PumpSwap or Meteora DAMM v2",
+  quote: "the quote token is not SOL, USDC or a tokenized stock",
+  age: "the pool is younger than 1 hour or older than 7 days",
+  activity: "fewer than 20 trades in the last 6 hours",
+  reserve: "pool reserve below $25,000",
+  major: "major token, not a long-tail token",
+  no_price: "no usable trade price yet",
+};
+
+/** "Outside model scope: reserve below $25,000". Unknown reasons are shown verbatim, never invented. */
+export function scopeReasonText(reason: string | null): string {
+  if (reason === null) return "Outside model scope";
+  const t = (SCOPE_REASON_TEXT as Record<string, string | undefined>)[reason];
+  return `Outside model scope: ${t ?? reason}`;
+}
+
+const SKIP_TEXT: Record<string, string> = {
+  commit_late: "The forecast could not be committed on Solana in time, so it was never published.",
+  late: "The decision point was reached too late to forecast.",
+  budget: "Skipped to stay within the data budget.",
+  "budget:trades_cap": "Skipped: this pool trades too often to read within the data budget.",
+  no_model: "No model was active when this point was processed.",
+  model_invalid: "The active model failed verification, so no forecast was made.",
+  job_error: "The forecast job failed repeatedly.",
+  missing_state: "Pool data was incomplete.",
+};
+
+/** Plain-language reason a decision point has no committed forecast. */
+export function skipReasonText(reason: string | null): string {
+  if (reason === null) return "No committed forecast yet. The first decision point is 1 hour after pool creation.";
+  if (reason.startsWith("scope:")) return scopeReasonText(reason.slice(6));
+  return SKIP_TEXT[reason] ?? `No forecast: ${reason}`;
+}
+
+// ---------- Data X-ray: F1 feature table ----------
+
+export type SourceId = "pools_multi" | "trades" | "liquidity" | "token_info" | "derived";
+export type ValueKind = "frac" | "usd_log" | "count" | "hours" | "minutes" | "ratio" | "flag" | "num";
+export type FeatureMeta = { label: string; kind: ValueKind; source: SourceId; driver: boolean };
+
+const m = (label: string, kind: ValueKind, source: SourceId, driver = true): FeatureMeta => ({
+  label,
+  kind,
+  source,
+  driver,
+});
+
+export const FEATURE_META: Record<F1Feature, FeatureMeta> = {
+  age_h: m("Pool age", "hours", "derived", false),
+  offset_bucket_1: m("Decision point 1 h", "flag", "derived", false),
+  offset_bucket_6: m("Decision point 6 h", "flag", "derived", false),
+  offset_bucket_24: m("Decision point 24 h", "flag", "derived", false),
+  offset_bucket_72: m("Decision point 72 h", "flag", "derived", false),
+  dex_pumpswap: m("DEX is PumpSwap", "flag", "pools_multi", false),
+  dex_damm_v2: m("DEX is Meteora DAMM v2", "flag", "pools_multi", false),
+  quote_sol: m("Quote is SOL", "flag", "pools_multi", false),
+  quote_usdc: m("Quote is USDC", "flag", "pools_multi", false),
+  quote_stock: m("Quote is a tokenized stock", "flag", "pools_multi", false),
+  gt_category_pumpfun: m("Listed in the pump.fun category", "flag", "token_info", false),
+  launchpad_details_present: m("Launchpad details present", "flag", "token_info", false),
+  hour_utc_sin: m("Hour of day (sin)", "num", "derived", false),
+  hour_utc_cos: m("Hour of day (cos)", "num", "derived", false),
+  is_weekend: m("Weekend", "flag", "derived", false),
+  reserve_t0_log: m("Pool reserve", "usd_log", "pools_multi", false),
+  reserve_growth: m("Reserve vs the 1 h snapshot", "ratio", "pools_multi"),
+  lp_removed_usd_frac: m("Liquidity removed vs peak reserve", "frac", "liquidity"),
+  lp_events_n: m("Liquidity events", "count", "liquidity", false),
+  vol_first_1h_log: m("Volume in the first hour", "usd_log", "trades", false),
+  vol_last_1h_log: m("Volume, last hour", "usd_log", "trades"),
+  vol_last_6h_log: m("Volume, last 6 hours", "usd_log", "trades"),
+  trades_last_1h: m("Trades, last hour", "count", "trades"),
+  trades_last_6h: m("Trades, last 6 hours", "count", "trades"),
+  buy_sell_ratio_6h: m("Buy to sell volume, last 6 hours", "ratio", "trades"),
+  net_flow_6h_frac: m("Net buy flow vs reserve, last 6 hours", "frac", "trades"),
+  anomalous_frac: m("Trades flagged anomalous", "frac", "trades"),
+  uniq_traders_first_1h: m("Distinct traders, first hour", "count", "trades", false),
+  uniq_traders_6h: m("Distinct traders, last 6 hours", "count", "trades"),
+  top5_buyer_share: m("Top 5 buyers' share of buy volume", "frac", "trades"),
+  new_buyer_rate_6h: m("New buyers per hour, last 6 hours", "num", "trades"),
+  dev_sold_frac: m("Developer sold vs bought", "frac", "trades"),
+  dev_sell_usd_log: m("Developer sell volume", "usd_log", "trades"),
+  dev_sells_n: m("Developer sells", "count", "trades"),
+  dev_first_sell_h: m("Hours to the developer's first sell", "hours", "trades", false),
+  ret_since_open: m("Price change since the first trade", "frac", "trades"),
+  max_drawdown: m("Max drawdown", "frac", "trades"),
+  vol_realized_1h: m("Realized volatility, last hour", "num", "trades"),
+  minutes_since_last_trade: m("Minutes since the last trade", "minutes", "trades"),
+};
+
+/** Human formatting of one F1 value. Missing is "missing". */
+export function formatFeatureValue(kind: ValueKind, v: number | null): string {
+  if (v === null || !Number.isFinite(v)) return "missing";
+  switch (kind) {
+    case "frac":
+      return `${(v * 100).toFixed(1)}%`;
+    case "usd_log": {
+      const usd = 10 ** v - 1;
+      return usd >= 10_000 ? `$${(usd / 1000).toFixed(1)}k` : `$${Math.round(usd).toLocaleString("en-US")}`;
+    }
+    case "count":
+      return Math.round(v).toLocaleString("en-US");
+    case "hours":
+      return v < 0 ? "none" : `${v.toFixed(1)} h`;
+    case "minutes":
+      return `${v.toFixed(1)} min`;
+    case "flag":
+      return v === 1 ? "yes" : v === 0 ? "no" : String(v);
+    case "ratio":
+      return v.toFixed(2);
+    default:
+      return Number(v.toPrecision(4)).toString();
+  }
+}
+
+// ---------- drivers (BUILD_SPEC §8) ----------
+
+export const MIN_DRIVER_ROWS = MIN_COHORT_N;
+export const MIN_DRIVER_CLASS_ROWS = 5;
+export const MAX_DRIVERS = 4;
+
+export type FeatureRow = Readonly<Record<string, number | null>>;
+
+export const Driver = z.strictObject({
+  feature: z.string(),
+  label: z.string(),
+  value: z.number().nullable(),
+  /** Median of dead rows / survivors of the cohort. */
+  dead_median: z.number(),
+  survivor_median: z.number(),
+  /** Share of rows with a value ≤ the token's: among dead rows, among survivors. */
+  pct_in_dead: Prob,
+  pct_in_survivors: Prob,
+  text: z.string(),
+});
+export type Driver = z.infer<typeof Driver>;
+
+export type DriversResult =
+  | { status: "ok"; items: Driver[]; n_dead: number; n_alive: number }
+  | { status: "insufficient"; items: []; n_dead: number; n_alive: number };
+
+function finiteColumn(rows: readonly FeatureRow[], name: string): number[] {
+  const out: number[] = [];
+  for (const r of rows) {
+    const v = r[name];
+    if (v !== null && v !== undefined && Number.isFinite(v)) out.push(v);
+  }
+  return out.sort((a, b) => a - b);
+}
+
+function median(sorted: readonly number[]): number {
+  const n = sorted.length;
+  const mid = n >> 1;
+  return n % 2 === 1 ? (sorted[mid] as number) : ((sorted[mid - 1] as number) + (sorted[mid] as number)) / 2;
+}
+
+function shareAtOrBelow(sorted: readonly number[], v: number): number {
+  let n = 0;
+  for (const x of sorted) if (x <= v) n++;
+  return n / sorted.length;
+}
+
+/**
+ * BUILD_SPEC §8: for each feature, where the token sits against the dead and the surviving rows of its cohort;
+ * show the top 4 where it is closest to the dead rows. The score is the position between the survivor median (0)
+ * and the dead median (1); only features at or beyond the midpoint qualify. Needs ≥ 30 resolved rows with ≥ 5 of
+ * each class, else the result is "insufficient" (no drivers are invented).
+ */
+export function computeDrivers(
+  token: FeatureRow,
+  dead: readonly FeatureRow[],
+  alive: readonly FeatureRow[],
+): DriversResult {
+  const base = { n_dead: dead.length, n_alive: alive.length };
+  if (
+    dead.length + alive.length < MIN_DRIVER_ROWS ||
+    dead.length < MIN_DRIVER_CLASS_ROWS ||
+    alive.length < MIN_DRIVER_CLASS_ROWS
+  )
+    return { status: "insufficient", items: [], ...base };
+  const scored: { score: number; driver: Driver }[] = [];
+  for (const name of F1_FEATURES) {
+    const meta = FEATURE_META[name];
+    if (!meta.driver) continue;
+    const v = token[name];
+    if (v === null || v === undefined || !Number.isFinite(v)) continue;
+    const d = finiteColumn(dead, name);
+    const s = finiteColumn(alive, name);
+    if (d.length < MIN_DRIVER_CLASS_ROWS || s.length < MIN_DRIVER_CLASS_ROWS) continue;
+    const md = median(d);
+    const ms = median(s);
+    if (md === ms) continue;
+    const score = (v - ms) / (md - ms);
+    if (!(score >= 0.5)) continue;
+    const fmt = (x: number) => formatFeatureValue(meta.kind, x);
+    scored.push({
+      score: Math.min(score, 1.5),
+      driver: {
+        feature: name,
+        label: meta.label,
+        value: v,
+        dead_median: md,
+        survivor_median: ms,
+        pct_in_dead: shareAtOrBelow(d, v),
+        pct_in_survivors: shareAtOrBelow(s, v),
+        text: `${meta.label}: ${fmt(v)} (dead tokens: median ${fmt(md)}, survivors: median ${fmt(ms)})`,
+      },
+    });
+  }
+  scored.sort((a, b) => b.score - a.score || a.driver.feature.localeCompare(b.driver.feature));
+  return { status: "ok", items: scored.slice(0, MAX_DRIVERS).map((x) => x.driver), ...base };
+}
+
+// ---------- survival curve view ----------
+
+export const SurvivalStep = z.strictObject({
+  /** Hours since the commit. */
+  t_h: z.number().nonnegative(),
+  survival: Prob,
+  lower: Prob,
+  upper: Prob,
+  n_at_risk: Count,
+  deaths: Count,
+});
+export type SurvivalStep = z.infer<typeof SurvivalStep>;
+
+export const CohortCurve = z.strictObject({
+  key: z.string(),
+  n: Count,
+  events: Count,
+  /** Curve shown only when n ≥ 30 (protocol P1 §6). */
+  shown: z.boolean(),
+  steps: z.array(SurvivalStep),
+});
+export type CohortCurve = z.infer<typeof CohortCurve>;
+
+/** A KM curve as the API shows it; withheld (no steps) below MIN_COHORT_N rows. */
+export function cohortCurveView(key: string, km: KmCurve): CohortCurve {
+  const shown = km.n >= MIN_COHORT_N;
+  return {
+    key,
+    n: km.n,
+    events: km.events,
+    shown,
+    steps: shown
+      ? km.steps.map((s) => ({
+          t_h: s.t / 3600,
+          survival: s.survival,
+          lower: s.lower,
+          upper: s.upper,
+          n_at_risk: s.nAtRisk,
+          deaths: s.deaths,
+        }))
+      : [],
+  };
+}
+
+// ---------- response schemas ----------
+
+export const TokenDataSource = z.strictObject({
+  id: z.string(),
+  provider: z.enum(["CoinGecko", "GeckoTerminal", "Rug Actuary"]),
+  endpoint: z.string(),
+  params: z.record(z.string(), z.string()),
+  fetched_at: UnixSeconds.nullable(),
+  cache: z.enum(["stored", "computed"]),
+  raw_key: z.string().nullable(),
+});
+export type TokenDataSource = z.infer<typeof TokenDataSource>;
+
+export const XrayFeature = z.strictObject({
+  name: z.string(),
+  label: z.string(),
+  value: z.number().nullable(),
+  display: z.string(),
+  /** Data used is at or before this time (t0). */
+  as_of: UnixSeconds,
+  source: z.string(),
+});
+
+export const HeadView = z.strictObject({
+  h: Head,
+  end_state: z.string(),
+  p_death: Prob,
+  p_a: Prob.nullable(),
+  p_b: Prob.nullable(),
+  /** Set when this head's number is a placeholder copied from another head. */
+  placeholder: z.string().nullable(),
+  /** Set for the 7-day head: not validated out of sample. */
+  caveat: z.string().nullable(),
+  record_id: z.string(),
+});
+export type HeadView = z.infer<typeof HeadView>;
+
+export const SizingPointView = z.strictObject({
+  size_usd: z.number(),
+  el: z.number(),
+  tail: z.number(),
+  slip_in: z.number(),
+  slip_out: z.number(),
+  slip_out_dead: z.number(),
+  above_cap: z.boolean(),
+});
+
+export const SizingView = z.discriminatedUnion("available", [
+  z.strictObject({
+    available: z.literal(true),
+    budget_usd: z.number(),
+    /** Head whose p feeds EL (the model's loss_head, ADR 004 rule S1). */
+    head: Head,
+    s_star: z.number(),
+    el_at_s_star: z.number(),
+    tail_at_s_star: z.number(),
+    s_cap: z.number(),
+    losses_adjusted: z.boolean(),
+    fee: z.number(),
+    fee_assumed: z.boolean(),
+    reserve_t0: z.number(),
+    method: z.literal("constant-product estimate"),
+    exit_at_death: z.literal("at the collapse threshold"),
+    label: z.literal(ESTIMATE_LABEL),
+    curve: z.array(SizingPointView),
+  }),
+  z.strictObject({ available: z.literal(false), reason: z.string(), budget_usd: z.number() }),
+]);
+export type SizingView = z.infer<typeof SizingView>;
+
+export const SlippageView = z.strictObject({
+  fee: z.number(),
+  fee_assumed: z.boolean(),
+  reserve_t0: z.number(),
+  method: z.literal("constant-product estimate"),
+  label: z.literal(ESTIMATE_LABEL),
+  points: z.array(
+    z.strictObject({ size_usd: z.number(), buy: z.number(), sell: z.number(), sell_at_death: z.number() }),
+  ),
+});
+export type SlippageView = z.infer<typeof SlippageView>;
+
+export const CohortView = z.strictObject({
+  key: z.string().nullable(),
+  dex: z.string(),
+  quote: z.string(),
+  tier: z.string().nullable(),
+  offset_h: z.number().int(),
+  curve: CohortCurve.nullable(),
+});
+
+export const DriversView = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("features"), caveat: z.string(), items: z.array(Driver) }),
+  z.strictObject({ kind: z.literal("cell"), caveat: z.string(), cell: z.string(), note: z.string() }),
+  z.strictObject({ kind: z.literal("insufficient"), caveat: z.string(), note: z.string() }),
+]);
+export type DriversView = z.infer<typeof DriversView>;
+
+export const Receipt = z.strictObject({
+  batch_id: BatchId,
+  tx_sig: z.string().nullable(),
+  explorer_url: z.string().nullable(),
+  block_time: UnixSeconds.nullable(),
+  merkle_root: Hex64.nullable(),
+  public_url: z.string().nullable(),
+  /** All committed heads of this pool in the batch: `/api/batches/:id/proof/:pool`. */
+  proof_url: z.string(),
+  verify_command: z.string(),
+});
+export type Receipt = z.infer<typeof Receipt>;
+
+const PoolView = z.strictObject({
+  address: Address,
+  dex: z.string(),
+  quote: z.string(),
+  created_at: UnixSeconds,
+});
+
+export const TokenMode = z.enum(["live", "replay", "fixtures"]);
+export type TokenMode = z.infer<typeof TokenMode>;
+const Envelope = { mint: Address, generated_at: UnixSeconds, mode: TokenMode };
+
+export const TokenReport = z.discriminatedUnion("status", [
+  z.strictObject({
+    ...Envelope,
+    status: z.literal("ok"),
+    pool: PoolView,
+    t0: UnixSeconds,
+    reserve_t0: z.number(),
+    price_t0: z.number(),
+    heads: z.array(HeadView).length(3),
+    primary_h: Head,
+    model: z.strictObject({
+      hash: Hex64,
+      kind: z.enum(["rates", "lightgbm", "logistic"]),
+      loss_head: Head,
+      note: z.string().nullable(),
+    }),
+    losses: z.strictObject({ lgd: Prob, lgd_p90: Prob.nullable(), survivor_loss: Prob, el_frac: Prob }),
+    sizing: SizingView,
+    slippage: SlippageView,
+    cohort: CohortView,
+    drivers: DriversView,
+    features: z.array(XrayFeature),
+    sources: z.array(TokenDataSource),
+    receipt: Receipt,
+  }),
+  z.strictObject({
+    ...Envelope,
+    status: z.literal("out_of_scope"),
+    pool: PoolView,
+    reason: z.string().nullable(),
+    text: z.string(),
+  }),
+  z.strictObject({
+    ...Envelope,
+    status: z.literal("no_forecast"),
+    pool: PoolView,
+    reason: z.string().nullable(),
+    text: z.string(),
+  }),
+]);
+export type TokenReport = z.infer<typeof TokenReport>;
+
+export const SizeResponse = SizingView;
+export type SizeResponse = SizingView;
+
+export const CohortsResponse = z.strictObject({
+  generated_at: UnixSeconds,
+  min_n: z.literal(MIN_COHORT_N),
+  cohorts: z.array(CohortCurve),
+  caption: z.string(),
+});
+export type CohortsResponse = z.infer<typeof CohortsResponse>;
+
+export const SURVIVAL_CAPTION =
+  "Steps fall at the head lengths (24, 72 h, 7 d): the label is the state at the window end, so this is a coarse " +
+  "time-to-death. Confidence bands assume independent rows.";

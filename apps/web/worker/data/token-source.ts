@@ -1,0 +1,267 @@
+/**
+ * Read-only data access for the token screen. Two implementations over the same rows: D1 + R2 (`live` / `replay`)
+ * and the synthetic token pack (`fixtures`, `pnpm demo`). Route code (`../token.ts`) is shared.
+ */
+import { z } from "zod";
+
+const Int = z.number().int();
+const Hex64 = z.string().regex(/^[0-9a-f]{64}$/);
+
+export const PoolRow = z.object({
+  pool_address: z.string(),
+  dex_id: z.string(),
+  base_mint: z.string(),
+  quote_kind: z.enum(["SOL", "USDC", "RWA_STOCK", "OTHER"]),
+  created_at: Int,
+  in_scope: Int.nullable(),
+  scope_reason: z.string().nullable(),
+});
+export type PoolRow = z.infer<typeof PoolRow>;
+
+/** A committed prediction row of one head, with its confirmed commit batch. */
+export const CommittedRow = z.object({
+  id: z.string(),
+  batch_id: z.string(),
+  h: z.union([z.literal(24), z.literal(72), z.literal(168)]),
+  t0: Int,
+  offset_h: Int,
+  model_hash: Hex64,
+  p_death: z.number(),
+  record_jcs: z.string(),
+});
+export type CommittedRow = z.infer<typeof CommittedRow>;
+
+export const BatchRow = z.object({
+  batch_id: z.string(),
+  merkle_root: Hex64.nullable(),
+  tx_sig: z.string().nullable(),
+  block_time: Int.nullable(),
+  public_url: z.string().nullable(),
+});
+export type BatchRow = z.infer<typeof BatchRow>;
+
+export const PointRow = z.object({ status: z.string(), reason: z.string().nullable(), offset_h: Int });
+export type PointRow = z.infer<typeof PointRow>;
+
+export const SnapshotRow = z.object({ ts: Int, raw_keys: z.array(z.string()) });
+export type SnapshotRow = z.infer<typeof SnapshotRow>;
+
+/** One resolved (dead or alive) committed head, for cohort curves. */
+export const ResolvedRow = z.object({
+  pool: z.string(),
+  offset_h: z.union([z.literal(1), z.literal(6), z.literal(24), z.literal(72)]),
+  h: Int,
+  dex: z.string(),
+  quote: z.enum(["SOL", "USDC", "RWA_STOCK", "OTHER"]),
+  reserve_t0: z.number(),
+  /** Block time of the commit batch (window start s). */
+  s: Int,
+  died: z.boolean(),
+  death_time: Int.nullable(),
+});
+export type ResolvedRow = z.infer<typeof ResolvedRow>;
+
+/** A resolved head with its committed feature vector (JSON `{name: value | null}`), for drivers. */
+export const DriverRow = z.object({
+  dex: z.string(),
+  quote: z.enum(["SOL", "USDC", "RWA_STOCK", "OTHER"]),
+  offset_h: Int,
+  reserve_t0: z.number(),
+  died: z.boolean(),
+  features_json: z.string(),
+});
+export type DriverRow = z.infer<typeof DriverRow>;
+
+export interface TokenSource {
+  /** Pools whose base token is `mint`, newest first. */
+  poolsForMint(mint: string): Promise<PoolRow[]>;
+  /** Committed rows of the pool's latest committed t0 (up to 3 heads), ordered by h. */
+  latestCommitted(pool: string): Promise<CommittedRow[]>;
+  /** Latest decision point of the pool (by due time). */
+  lastPoint(pool: string): Promise<PointRow | null>;
+  featuresJson(pool: string, t0: number): Promise<string | null>;
+  snapshot(pool: string, t0: number): Promise<SnapshotRow | null>;
+  batch(batchId: string): Promise<BatchRow | null>;
+  /** Raw `public/models/<hash>.json`. */
+  modelJson(hash: string): Promise<string | null>;
+  resolved(): Promise<ResolvedRow[]>;
+  driverRows(head: number): Promise<DriverRow[]>;
+}
+
+export class SourceUnavailable extends Error {
+  override name = "SourceUnavailable";
+}
+
+export const modelKey = (hash: string) => `public/models/${hash}.json`;
+export const batchFileKey = (batchId: string) => `public/batches/${batchId}.jsonl`;
+
+/** Hard cap on rows read for cohort statistics (hackathon-scale tables; keeps one request bounded). */
+export const RESOLVED_LIMIT = 20_000;
+
+function parseRows<T>(schema: z.ZodType<T>, rows: unknown[]): T[] {
+  return rows.map((r) => schema.parse(r));
+}
+
+export function d1TokenSource(db: D1Database, bucket: R2Bucket): TokenSource {
+  const all = async <T>(schema: z.ZodType<T>, sql: string, ...args: unknown[]): Promise<T[]> =>
+    parseRows(
+      schema,
+      (
+        await db
+          .prepare(sql)
+          .bind(...args)
+          .all()
+      ).results,
+    );
+  const first = async <T>(schema: z.ZodType<T>, sql: string, ...args: unknown[]): Promise<T | null> => {
+    const r = await db
+      .prepare(sql)
+      .bind(...args)
+      .first();
+    return r === null ? null : schema.parse(r);
+  };
+  const committedJoin = `FROM predictions p JOIN batches b ON b.batch_id = p.batch_id AND b.kind = 'commit' AND b.status = 'confirmed'`;
+  return {
+    poolsForMint: (mint) =>
+      all(
+        PoolRow,
+        `SELECT pool_address, dex_id, base_mint, quote_kind, created_at, in_scope, scope_reason
+         FROM pools WHERE base_mint = ? ORDER BY created_at DESC LIMIT 10`,
+        mint,
+      ),
+    async latestCommitted(pool) {
+      const rows = await all(
+        CommittedRow,
+        `SELECT p.id, p.batch_id, p.h, p.t0, p.offset_h, p.model_hash, p.p_death, p.record_jcs ${committedJoin}
+         WHERE p.pool_address = ? AND p.status = 'committed' ORDER BY p.t0 DESC, p.h ASC LIMIT 12`,
+        pool,
+      );
+      const t0 = rows[0]?.t0;
+      return rows.filter((r) => r.t0 === t0).sort((a, b) => a.h - b.h);
+    },
+    lastPoint: (pool) =>
+      first(
+        PointRow,
+        "SELECT status, reason, offset_h FROM decision_points WHERE pool_address = ? ORDER BY due_at DESC LIMIT 1",
+        pool,
+      ),
+    async featuresJson(pool, t0) {
+      const r = await first(
+        z.object({ json: z.string() }),
+        "SELECT json FROM features WHERE pool_address = ? AND t0 = ? AND feature_version = 'F1'",
+        pool,
+        t0,
+      );
+      return r?.json ?? null;
+    },
+    async snapshot(pool, t0) {
+      const r = await first(
+        z.object({ ts: Int, raw_keys: z.string() }),
+        "SELECT ts, raw_keys FROM snapshots WHERE pool_address = ? AND ts = ? ORDER BY id DESC LIMIT 1",
+        pool,
+        t0,
+      );
+      if (r === null) return null;
+      const keys = z.array(z.string()).safeParse(JSON.parse(r.raw_keys));
+      return { ts: r.ts, raw_keys: keys.success ? keys.data : [] };
+    },
+    batch: (id) =>
+      first(
+        BatchRow,
+        `SELECT batch_id, merkle_root, tx_sig, block_time, public_url FROM batches
+         WHERE batch_id = ? AND kind = 'commit' AND status = 'confirmed'`,
+        id,
+      ),
+    async modelJson(hash) {
+      const obj = await bucket.get(modelKey(hash));
+      return obj ? obj.text() : null;
+    },
+    async resolved() {
+      const rows = await all(
+        z.object({
+          pool: z.string(),
+          offset_h: Int,
+          h: Int,
+          dex: z.string(),
+          quote: z.string(),
+          reserve_t0: z.number(),
+          s: Int,
+          died: Int,
+          death_time: Int.nullable(),
+        }),
+        `SELECT p.pool_address AS pool, p.offset_h, p.h, pl.dex_id AS dex, pl.quote_kind AS quote, p.reserve_t0,
+           b.block_time AS s, o.died AS died, o.death_time
+         FROM predictions p
+         JOIN outcomes o ON o.prediction_id = p.id AND o.status IN ('dead', 'alive')
+         JOIN batches b ON b.batch_id = p.batch_id AND b.kind = 'commit' AND b.status = 'confirmed' AND b.block_time IS NOT NULL
+         JOIN pools pl ON pl.pool_address = p.pool_address
+         WHERE p.status = 'committed' LIMIT ${RESOLVED_LIMIT}`,
+      );
+      return parseRows(
+        ResolvedRow,
+        rows.map((r) => ({ ...r, died: r.died === 1 })),
+      );
+    },
+    async driverRows(head) {
+      const rows = await all(
+        z.object({
+          dex: z.string(),
+          quote: z.string(),
+          offset_h: Int,
+          reserve_t0: z.number(),
+          died: Int,
+          features_json: z.string(),
+        }),
+        `SELECT pl.dex_id AS dex, pl.quote_kind AS quote, p.offset_h, p.reserve_t0, o.died AS died, f.json AS features_json
+         FROM predictions p
+         JOIN outcomes o ON o.prediction_id = p.id AND o.status IN ('dead', 'alive')
+         JOIN features f ON f.pool_address = p.pool_address AND f.t0 = p.t0 AND f.feature_version = 'F1'
+         JOIN pools pl ON pl.pool_address = p.pool_address
+         WHERE p.status = 'committed' AND p.h = ? LIMIT ${RESOLVED_LIMIT}`,
+        head,
+      );
+      return parseRows(
+        DriverRow,
+        rows.map((r) => ({ ...r, died: r.died === 1 })),
+      );
+    },
+  };
+}
+
+// ---------- fixtures ----------
+
+/** `fixtures/web/token-pack.json`: synthetic tokens, never real data (generator: fixtures/scripts/gen-token.ts). */
+export const TokenPack = z.object({
+  v: z.literal(1),
+  note: z.string(),
+  now: Int,
+  pools: z.array(PoolRow),
+  committed: z.array(CommittedRow.extend({ pool: z.string() })),
+  points: z.array(PointRow.extend({ pool: z.string() })),
+  features: z.array(z.object({ pool: z.string(), t0: Int, json: z.string() })),
+  snapshots: z.array(SnapshotRow.extend({ pool: z.string() })),
+  batches: z.array(BatchRow),
+  models: z.record(z.string(), z.record(z.string(), z.unknown())),
+  resolved: z.array(ResolvedRow),
+  driver_rows: z.array(DriverRow),
+});
+export type TokenPack = z.infer<typeof TokenPack>;
+
+export function packTokenSource(pack: TokenPack): TokenSource {
+  return {
+    poolsForMint: async (mint) =>
+      pack.pools.filter((p) => p.base_mint === mint).sort((a, b) => b.created_at - a.created_at),
+    async latestCommitted(pool) {
+      const rows = pack.committed.filter((r) => r.pool === pool).sort((a, b) => b.t0 - a.t0 || a.h - b.h);
+      const t0 = rows[0]?.t0;
+      return rows.filter((r) => r.t0 === t0);
+    },
+    lastPoint: async (pool) => pack.points.find((p) => p.pool === pool) ?? null,
+    featuresJson: async (pool, t0) => pack.features.find((f) => f.pool === pool && f.t0 === t0)?.json ?? null,
+    snapshot: async (pool, t0) => pack.snapshots.find((s) => s.pool === pool && s.ts === t0) ?? null,
+    batch: async (id) => pack.batches.find((b) => b.batch_id === id) ?? null,
+    modelJson: async (hash) => (pack.models[hash] ? JSON.stringify(pack.models[hash]) : null),
+    resolved: async () => pack.resolved,
+    driverRows: async () => pack.driver_rows,
+  };
+}

@@ -118,7 +118,7 @@ export const batches = sqliteTable(
   "batches",
   {
     batchId: text("batch_id").primaryKey(),
-    kind: text("kind", { enum: ["protocol", "commit", "resolve", "model"] }).notNull(),
+    kind: text("kind", { enum: ["protocol", "commit", "resolve", "model", "confirmatory"] }).notNull(),
     createdAt: integer("created_at").notNull(),
     n: integer("n").notNull(),
     merkleRoot: text("merkle_root"),
@@ -214,6 +214,22 @@ export const cohortStats = sqliteTable(
 );
 
 export const metricsSnapshots = sqliteTable("metrics_snapshots", {
+  computedAt: integer("computed_at").primaryKey(),
+  json: text("json").notNull(),
+});
+
+/**
+ * The protocol P1 §7 confirmatory test: one row per analysis time, written once by the nightly cron after that time
+ * (`INSERT OR IGNORE`); triggers in migration 0006 forbid UPDATE and DELETE. `json` = core `ConfirmatoryResult`.
+ */
+export const confirmatoryResults = sqliteTable("confirmatory_results", {
+  analysisAt: integer("analysis_at").primaryKey(),
+  computedAt: integer("computed_at").notNull(),
+  json: text("json").notNull(),
+});
+
+/** CoinGecko gate usage recorded by the collect cron for /api/status (core `GateUsageSnapshot`). */
+export const gateUsageSnapshots = sqliteTable("gate_usage_snapshots", {
   computedAt: integer("computed_at").primaryKey(),
   json: text("json").notNull(),
 });

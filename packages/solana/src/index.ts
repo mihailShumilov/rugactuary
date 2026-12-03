@@ -3,6 +3,7 @@ export type { Address, Signature } from "@solana/kit";
 export { MEMO_PROGRAM_ADDRESS } from "@solana-program/memo";
 export {
   commitMemo,
+  confirmatoryMemo,
   MEMO_MAX_BYTES,
   MemoTooLong,
   modelMemo,
