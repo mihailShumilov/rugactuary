@@ -1,5 +1,5 @@
 import { CONFIRMATORY_ANALYSIS_AT, ConfirmatoryResult, confirmatoryResultSha256, ModelError } from "@rug-actuary/core";
-import { confirmatoryMemo, protocolMemo } from "@rug-actuary/solana";
+import { confirmatoryMemo, modelMemo, protocolMemo } from "@rug-actuary/solana";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
@@ -17,11 +17,14 @@ import {
 import { pilotReport } from "./backfill/pilot";
 import {
   commitConfirmatory,
+  commitModel,
   commitProtocol,
   confirmatoryBatchId,
+  modelBatchId,
   protocolBatchId,
   runCommitter,
 } from "./committer/committer";
+import { modelCommitRefusal } from "./committer/model-guard";
 import { CommitterConfigError, ConcurrencyConflict, InvariantViolation } from "./committer/ports";
 import { committerDeps, jsonLog, redact } from "./committer/runtime";
 import { exportDataset } from "./dataset/export";
@@ -141,6 +144,58 @@ admin.post("/commit/protocol", async (c) => {
       });
     }
     return c.json(await commitProtocol(deps, { protocolSha256: protocol_sha256, modelHash: model_hash }));
+  } catch (e) {
+    return committerError(c, e);
+  }
+});
+
+const ModelBody = z.strictObject({
+  model_hash: Hex64,
+  /** Must be the active hash (MODEL_HASH): a replacement is committed only while its predecessor is active. */
+  prev_model_hash: Hex64,
+  /** Default: run the guards and build the memo (and simulate it when the committer is configured); nothing is sent. */
+  dry_run: z.boolean().default(true),
+});
+
+/**
+ * Commit a model replacement on-chain as `RA1|model|<model_hash>|<prev12>` (BUILD_SPEC §9.2, protocol §5, §7).
+ * Refused (409 `model_refused`) when the model.json does not load, `prev_model_hash` is not the active hash, any
+ * committed model.json does not verify, or the §7 no-revert rule would break (rates after non-rates, or a
+ * `baseline_a` head after that head was trained). Switching `MODEL_HASH` after the memo confirms is a deploy step.
+ */
+admin.post("/commit/model", async (c) => {
+  const body = ModelBody.safeParse(await c.req.json().catch(() => ({})));
+  if (!body.success) return c.json({ error: { code: "bad_request", message: z.prettifyError(body.error) } }, 400);
+  const { model_hash, prev_model_hash, dry_run } = body.data;
+  const refusal =
+    (await protocolModelRefusal(c.env.PUBLIC, model_hash, true)) ??
+    (await modelCommitRefusal(c.env, { modelHash: model_hash, prevModelHash: prev_model_hash, now: nowS() }));
+  if (refusal !== null) {
+    jsonLog("warn", "admin.model_refused", { model_hash, reason: refusal });
+    return c.json({ error: { code: "model_refused", message: refusal } }, 409);
+  }
+  const memo = modelMemo(model_hash, prev_model_hash);
+  try {
+    if (dry_run) {
+      let simulation: { committer: string; compute_unit_limit: number; units_consumed: number | null } | null = null;
+      let existing = null;
+      try {
+        const deps = await committerDeps(c.env);
+        const p = await deps.chain.prepare(memo);
+        existing = await deps.store.getBatch(modelBatchId(model_hash));
+        simulation = {
+          committer: deps.chain.address,
+          compute_unit_limit: p.computeUnitLimit,
+          units_consumed: p.unitsConsumed === null ? null : Number(p.unitsConsumed),
+        };
+      } catch (e) {
+        if (!(e instanceof CommitterConfigError)) throw e;
+      }
+      return c.json({ dry_run: true, model_hash, prev_model_hash, memo, simulation, existing });
+    }
+    return c.json(
+      await commitModel(await committerDeps(c.env), { modelHash: model_hash, prevModelHash: prev_model_hash }),
+    );
   } catch (e) {
     return committerError(c, e);
   }

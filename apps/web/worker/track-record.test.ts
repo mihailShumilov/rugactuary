@@ -172,15 +172,22 @@ describe("assembleTrackRecord", () => {
       computed_at: 1797306000,
       status: "does_not_beat_a",
       analysis_at: 1797292800,
+      window_end_cutoff: 1797184800,
       head: 72,
+      fallback_used: false,
+      primary_sample: null,
       hashes: [H],
       rates_hashes: [],
-      resolve_batches: ["r-2026-12-14T03:07Z-72-aaaaaaaa"],
+      baseline_a_head_hashes: [],
+      unverified_hashes: [],
+      order_violations: [],
+      resolve_batches: ["r-2026-12-13T03:07Z-72-aaaaaaaa"],
       rows_sha256: "1".repeat(64),
       n: 400,
       pools: 150,
       deaths: 120,
       unresolvable: 4,
+      unresolved: 2,
       dropped_no_pa: 0,
       brier_model: 0.2,
       brier_a: 0.19,
@@ -194,8 +201,24 @@ describe("assembleTrackRecord", () => {
     const after = assembleTrackRecord(inputs({ dead: 1, alive: 1, pools: 2, confirmatory: result }));
     expect(after.confirmatory.result).toEqual(result);
     expect(after.confirmatory.verdict).toMatch(
-      /^The committed non-baseline models \(pooled: aaaaaaaaaaaa\) do not beat baseline A.*-0\.006 to 0\.030, day bootstrap/,
+      /^72 h: The committed non-baseline models \(pooled: aaaaaaaaaaaa\) do not beat baseline A.*-0\.006 to 0\.030, day bootstrap/,
     );
+    expect(after.confirmatory).toMatchObject({ head: 72, fallback_head: 24 });
+    // A 24 h fallback result is always labelled as the fallback.
+    const fb = assembleTrackRecord(
+      inputs({
+        dead: 1,
+        alive: 1,
+        pools: 2,
+        confirmatory: {
+          ...result,
+          head: 24,
+          fallback_used: true,
+          primary_sample: { n: 150, pools: 90, deaths: 40, survivals: 110 },
+        },
+      }),
+    );
+    expect(fb.confirmatory.verdict).toMatch(/^24 h \(fallback\): .*The 72 h rows \(150 rows, 90 pools, 40 deaths\)/);
     // Past the analysis time without a stored result: pending, not "runs once".
     const pending = assembleTrackRecord({ ...inputs({ dead: 1, alive: 1, pools: 2 }), now: 1797292800 + 600 });
     expect(pending.confirmatory.verdict).toMatch(

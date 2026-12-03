@@ -26,6 +26,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { makeClient } from "../src/collector/cg";
 import { advanceBatch, batchFileKey, manifestKey } from "../src/committer/committer";
 import { D1CommitterStore } from "../src/committer/d1-store";
+import { modelCommitRefusal } from "../src/committer/model-guard";
 import type { Chain, LogFields } from "../src/committer/ports";
 import { r2PublicFiles } from "../src/committer/runtime";
 import {
@@ -540,8 +541,10 @@ describe("resolver", () => {
 describe("confirmatory test (protocol P1 §7), stored once", () => {
   const AT = 1_797_292_800;
   /** A content-addressed model.json of `kind` in R2 PUBLIC; returns its hash. */
-  async function putModel(kind: "rates" | "lightgbm", tag: string): Promise<string> {
-    const body: Record<string, unknown> = { kind, tag };
+  async function putModel(kind: "rates" | "lightgbm", tag: string, baselineAHeads: number[] = [168]): Promise<string> {
+    const head = (h: number) => ({ kind: baselineAHeads.includes(h) ? "baseline_a" : "lightgbm" });
+    const body: Record<string, unknown> =
+      kind === "rates" ? { kind, tag } : { kind, tag, heads: { "24": head(24), "72": head(72), "168": head(168) } };
     const hash = await computeModelHash(body);
     await env.PUBLIC.put(`public/models/${hash}.json`, JSON.stringify({ ...body, model_hash: hash }));
     return hash;
@@ -557,12 +560,19 @@ describe("confirmatory test (protocol P1 §7), stored once", () => {
       .bind(id, blockTime - 100, "0".repeat(64), status, blockTime)
       .run();
   }
-  async function outcome(batch: string, i: number, status: "dead" | "alive", resolvedAt: number, rb: string) {
+  async function outcome(
+    batch: string,
+    i: number,
+    status: "dead" | "alive",
+    resolvedAt: number,
+    rb: string,
+    h: 24 | 72 = 72,
+  ) {
     await env.DB.prepare(
       `INSERT INTO outcomes (prediction_id, label_version, h, status, died, resolved_at, resolve_batch_id)
-       VALUES (?, 'L1', 72, ?, ?, ?, ?)`,
+       VALUES (?, 'L1', ?, ?, ?, ?, ?)`,
     )
-      .bind(predictionId(batch, pool(i), 72), status, status === "dead" ? 1 : 0, resolvedAt, rb)
+      .bind(predictionId(batch, pool(i), h), h, status, status === "dead" ? 1 : 0, resolvedAt, rb)
       .run();
   }
 
@@ -586,18 +596,24 @@ describe("confirmatory test (protocol P1 §7), stored once", () => {
       resamples: 20,
       bucket: env.PUBLIC,
     });
+    // 72 h: 3 eligible rows (20, 21, 26), below the minimum sample → the 24 h fallback (no outcomes yet).
     expect(r).toMatchObject({
       status: "not_evaluable",
-      n: 3,
-      deaths: 2,
+      head: 24,
+      fallback_used: true,
+      primary_sample: { n: 3, pools: 3, deaths: 2, survivals: 1 },
+      n: 0,
+      unresolved: 5,
       hashes: [main],
       rates_hashes: [],
-      resolve_batches: ["r-conf"],
+      order_violations: [],
+      unverified_hashes: [],
+      resolve_batches: [],
       dropped_no_pa: 0,
       ci_pool: null,
+      window_end_cutoff: AT - 30 * 3600,
     });
-    const ids = [20, 21, 26].map((i) => predictionId(batch, pool(i), 72)).sort();
-    expect(r?.rows_sha256).toBe(await sha256Hex(ids.join("\n")));
+    expect(r?.rows_sha256).toBe(await sha256Hex(""));
     expect(await runConfirmatoryOnce(env.DB, AT + 7200, () => {}, { analysisAt: AT, bucket: env.PUBLIC })).toBeNull();
     const rows = await env.DB.prepare("SELECT computed_at, json FROM confirmatory_results WHERE analysis_at = ?")
       .bind(AT)
@@ -651,26 +667,110 @@ describe("confirmatory test (protocol P1 §7), stored once", () => {
     }
     const stored = await env.DB.prepare("SELECT 1 FROM confirmatory_results WHERE analysis_at = ?").bind(at).first();
     expect(stored).toBeNull();
+    // Still unverified at the §7 deadline (analysis + 12 h): stored as a protocol failure, not "not evaluable".
+    const at2 = AT + 5;
+    expect(
+      await runConfirmatoryOnce(env.DB, at2 + 12 * 3600, () => {}, { analysisAt: at2, bucket: env.PUBLIC }),
+    ).toMatchObject({ status: "protocol_failure", unverified_hashes: [MODEL], n: 0 });
     const main = await putModel("lightgbm", "main-3");
     await useModel(batch, main);
-    expect(await run()).toMatchObject({ status: "not_evaluable", n: 2, hashes: [main] });
+    expect(await run()).toMatchObject({ status: "not_evaluable", primary_sample: { n: 2 }, hashes: [main] });
   });
 
-  it("counts resolved non-rates 72 h rows without a committed p_a as dropped", async () => {
+  it("counts resolved eligible rows without a committed p_a as dropped (24 h fallback rows here)", async () => {
     const main = await putModel("lightgbm", "main-4");
     const batch = "c-2026-12-03T13:45Z-cccccccc";
     await seedCommitted(batch, [29, 30]);
     await useModel(batch, main);
-    const id = predictionId(batch, pool(29), 72);
+    const id = predictionId(batch, pool(29), 24);
     const rec = await env.DB.prepare("SELECT record_jcs FROM predictions WHERE id = ?")
       .bind(id)
       .first<{ record_jcs: string }>();
     const noPa = { ...JSON.parse(rec?.record_jcs ?? "{}"), p_a: null };
     await env.DB.prepare("UPDATE predictions SET record_jcs = ? WHERE id = ?").bind(canonicalize(noPa), id).run();
     await resolveBatch("r-conf4", "confirmed", AT - 50);
-    await outcome(batch, 29, "dead", AT - 10, "r-conf4");
-    await outcome(batch, 30, "alive", AT - 10, "r-conf4");
+    await outcome(batch, 29, "dead", AT - 10, "r-conf4", 24);
+    await outcome(batch, 30, "alive", AT - 10, "r-conf4", 24);
     const r = await runConfirmatoryOnce(env.DB, AT + 3600, () => {}, { analysisAt: AT + 3, bucket: env.PUBLIC });
-    expect(r).toMatchObject({ n: 1, dropped_no_pa: 1 });
+    expect(r).toMatchObject({ head: 24, fallback_used: true, n: 1, dropped_no_pa: 1, resolve_batches: ["r-conf4"] });
+  });
+
+  it("excludes a hash whose head is baseline_a and flags a rates hash committed after a non-rates hash", async () => {
+    const main = await putModel("lightgbm", "main-5", [24, 168]); // 24 h head publishes baseline A itself
+    const rates = await putModel("rates", "m0-late");
+    const early = "c-2026-12-03T14:00Z-cccccccc";
+    const late = "c-2026-12-03T14:15Z-cccccccc";
+    await seedCommitted(early, [31]);
+    await useModel(early, main);
+    await seedCommitted(late, [32], S + 900);
+    await useModel(late, rates);
+    await resolveBatch("r-conf5", "confirmed", AT - 50);
+    await outcome(early, 31, "dead", AT - 10, "r-conf5", 24);
+    const r = await runConfirmatoryOnce(env.DB, AT + 3600, () => {}, { analysisAt: AT + 4, bucket: env.PUBLIC });
+    expect(r).toMatchObject({
+      head: 24,
+      n: 0,
+      hashes: [],
+      baseline_a_head_hashes: [main],
+      rates_hashes: [rates],
+    });
+    expect(r?.order_violations).toContainEqual({
+      model_hash: rates,
+      rule: "rates_after_non_rates",
+      h: null,
+      first_at: S + 900,
+    });
+  });
+});
+
+describe("RA1|model commit guard (protocol §5, §7 no-revert)", () => {
+  async function putModel(kind: "rates" | "lightgbm", tag: string, baselineAHeads: number[] = [168]): Promise<string> {
+    const head = (h: number) => ({ kind: baselineAHeads.includes(h) ? "baseline_a" : "lightgbm" });
+    const body: Record<string, unknown> =
+      kind === "rates" ? { kind, tag } : { kind, tag, heads: { "24": head(24), "72": head(72), "168": head(168) } };
+    const hash = await computeModelHash(body);
+    await env.PUBLIC.put(`public/models/${hash}.json`, JSON.stringify({ ...body, model_hash: hash }));
+    return hash;
+  }
+  const NOW = S + 86400;
+
+  it("requires the predecessor to be the active hash (M0.1 only while M0 is active)", async () => {
+    const m0 = await putModel("rates", "g-m0");
+    const m01 = await putModel("rates", "g-m01");
+    const other = await putModel("rates", "g-other");
+    const e = { DB: env.DB, PUBLIC: env.PUBLIC, MODEL_HASH: m0 };
+    expect(await modelCommitRefusal(e, { modelHash: m01, prevModelHash: m0, now: NOW })).toBeNull();
+    expect(await modelCommitRefusal(e, { modelHash: m01, prevModelHash: other, now: NOW })).toMatch(
+      /is not the active hash/,
+    );
+    expect(
+      await modelCommitRefusal({ DB: env.DB, PUBLIC: env.PUBLIC }, { modelHash: m01, prevModelHash: m0, now: NOW }),
+    ).toMatch(/MODEL_HASH is not set/);
+  });
+
+  it("refuses a rates model or a baseline_a head after a trained commit, and unverified models", async () => {
+    const main = await putModel("lightgbm", "g-main", [168]);
+    const rates = await putModel("rates", "g-m0");
+    const a72 = await putModel("lightgbm", "g-a72", [72, 168]);
+    const main2 = await putModel("lightgbm", "g-main2", []);
+    await seedCommitted("c-2026-12-03T15:00Z-cccccccc", [40]);
+    await env.DB.prepare("UPDATE predictions SET model_hash = ? WHERE batch_id = ?")
+      .bind(main, "c-2026-12-03T15:00Z-cccccccc")
+      .run();
+    const e = { DB: env.DB, PUBLIC: env.PUBLIC, MODEL_HASH: main };
+    expect(await modelCommitRefusal(e, { modelHash: rates, prevModelHash: main, now: NOW })).toMatch(
+      /rates_after_non_rates/,
+    );
+    expect(await modelCommitRefusal(e, { modelHash: a72, prevModelHash: main, now: NOW })).toMatch(
+      /baseline_a_head_after_trained \(72 h\)/,
+    );
+    expect(await modelCommitRefusal(e, { modelHash: main2, prevModelHash: main, now: NOW })).toBeNull();
+    expect(await modelCommitRefusal(e, { modelHash: "a".repeat(64), prevModelHash: main, now: NOW })).toMatch(
+      /does not verify/,
+    );
+    // After the analysis time the no-revert rule no longer binds.
+    expect(
+      await modelCommitRefusal(e, { modelHash: rates, prevModelHash: main, now: NOW, analysisAt: NOW - 1 }),
+    ).toBeNull();
   });
 });

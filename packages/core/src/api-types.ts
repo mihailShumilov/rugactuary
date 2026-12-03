@@ -22,9 +22,17 @@ export type Mode = z.infer<typeof Mode>;
 export const ApiError = z.strictObject({ error: z.strictObject({ code: z.string(), message: z.string() }) });
 export type ApiError = z.infer<typeof ApiError>;
 
-/** Protocol P1 §7: the confirmatory test runs once, at 2026-12-15 00:00 UTC, on the 72 h head. */
+/**
+ * Protocol P1 §7: the confirmatory test runs once, at 2026-12-15 00:00 UTC, on the 72 h head (primary). If the 72 h
+ * rows miss the minimum sample, the same single test runs on the 24 h head instead (fixed fallback).
+ */
 export const CONFIRMATORY_ANALYSIS_AT = 1797292800;
 export const CONFIRMATORY_HEAD = 72;
+export const CONFIRMATORY_FALLBACK_HEAD = 24;
+/** §7 (b): eligible rows have window end e ≤ analysis time − 30 h (2026-12-13 18:00 UTC). */
+export const CONFIRMATORY_WINDOW_END_LAG_S = 30 * 3600;
+/** §7: every committed model.json must verify by 2026-12-15 12:00 UTC, else the result is a protocol failure. */
+export const CONFIRMATORY_VERIFY_DEADLINE = CONFIRMATORY_ANALYSIS_AT + 12 * 3600;
 
 /** BUILD_SPEC §11.2: the label is the state at the window end. */
 export const HEAD_LABEL: Record<z.infer<typeof Head>, string> = {
@@ -258,21 +266,61 @@ export const PublishedMetrics = z.strictObject({
 });
 export type PublishedMetrics = z.infer<typeof PublishedMetrics>;
 
+export const ConfirmatorySampleSchema = z.strictObject({ n: Count, pools: Count, deaths: Count, survivals: Count });
+export type ConfirmatorySample = z.infer<typeof ConfirmatorySampleSchema>;
+
+/**
+ * Protocol P1 §7 no-revert rule: `rates_after_non_rates` = a rates hash committed new records after the first
+ * non-rates commit; `baseline_a_head_after_trained` = a hash committed with head `h` = `baseline_a` (or as a rates
+ * model) after a hash with head `h` trained had committed. `first_at` = the first offending commit's block time.
+ */
+export const ModelOrderViolationSchema = z.strictObject({
+  model_hash: Hex64,
+  rule: z.enum(["rates_after_non_rates", "baseline_a_head_after_trained"]),
+  h: z.union([z.literal(CONFIRMATORY_HEAD), z.literal(CONFIRMATORY_FALLBACK_HEAD)]).nullable(),
+  first_at: UnixSeconds,
+});
+export type ModelOrderViolation = z.infer<typeof ModelOrderViolationSchema>;
+
 /** The one confirmatory test (protocol P1 §7), stored once and never recomputed (D1 `confirmatory_results`). */
 export const ConfirmatoryResult = z.strictObject({
   v: z.literal(1),
   computed_at: UnixSeconds,
-  status: z.enum(["beats_a", "does_not_beat_a", "not_evaluable"]),
+  /**
+   * `protocol_failure`: not every committed model.json verified against its hash by the verification deadline
+   * (§7); distinct from `not_evaluable` (neither head met the minimum sample).
+   */
+  status: z.enum(["beats_a", "does_not_beat_a", "not_evaluable", "protocol_failure"]),
   analysis_at: UnixSeconds,
-  head: z.literal(72),
+  /** Eligibility (b): window end e = floor_hour(s + h) ≤ this (analysis time − 30 h). */
+  window_end_cutoff: UnixSeconds,
+  /** The head the reported test ran on: 72 (primary) or 24 (fallback, §7). */
+  head: z.union([z.literal(CONFIRMATORY_HEAD), z.literal(CONFIRMATORY_FALLBACK_HEAD)]),
+  /** True iff the eligible 72 h rows missed the minimum sample and the test ran on the eligible 24 h rows. */
+  fallback_used: z.boolean(),
+  /** With the fallback: the eligible 72 h sample that missed the minimum; null otherwise. */
+  primary_sample: ConfirmatorySampleSchema.nullable(),
+  /** Hashes whose rows of `head` are eligible under (a). */
   hashes: z.array(Hex64),
+  /** Committed `rates` hashes (baseline A itself: M0, M0.1), excluded under (a). */
   rates_hashes: z.array(Hex64),
+  /** Committed non-rates hashes whose `head` is `baseline_a`, excluded under (a). */
+  baseline_a_head_hashes: z.array(Hex64),
+  /** Committed hashes whose model.json did not verify (non-empty only with `protocol_failure`). */
+  unverified_hashes: z.array(Hex64),
+  /** Breaches of the §7 no-revert rule (kind and heads) before the analysis time; reported, never hidden. */
+  order_violations: z.array(ModelOrderViolationSchema),
   resolve_batches: z.array(z.string()),
   rows_sha256: Hex64,
+  /** Eligible rows (a)–(d). */
   n: Count,
   pools: Count,
   deaths: Count,
+  /** Rows meeting (a)+(b) but failing (c): outcome `unresolvable`. */
   unresolvable: Count,
+  /** Rows meeting (a)+(b) but failing (c): no outcome confirmed on-chain by the analysis time. */
+  unresolved: Count,
+  /** Rows meeting (a)–(c) but failing (d): no committed p_a. */
   dropped_no_pa: Count,
   brier_model: MaybeFinite,
   brier_a: MaybeFinite,
@@ -367,7 +415,10 @@ export const TrackRecord = z.strictObject({
   /** Everything on the track record is descriptive; only `confirmatory.result` is the protocol §7 test. */
   confirmatory: z.strictObject({
     analysis_at: UnixSeconds,
+    /** Primary head (72); `fallback_head` (24) is used only if the 72 h rows miss the minimum sample. */
     head: z.literal(CONFIRMATORY_HEAD),
+    fallback_head: z.literal(CONFIRMATORY_FALLBACK_HEAD),
+    /** The stored result; `result.head` is the head the reported test ran on. */
     result: ConfirmatoryResult.nullable(),
     /** The protocol §9 sentence for the result (or that the test has not run yet). */
     verdict: z.string(),

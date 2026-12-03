@@ -3,6 +3,7 @@ export * from "./backfill";
 export * from "./batch";
 export * from "./buy";
 export * from "./cohorts";
+export * from "./confirmatory";
 export * from "./dataset";
 export * from "./evaluation";
 export * from "./features";

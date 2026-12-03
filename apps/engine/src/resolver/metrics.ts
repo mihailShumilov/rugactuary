@@ -12,9 +12,13 @@
 import {
   buildMetricsSnapshot,
   CONFIRMATORY_ANALYSIS_AT,
+  CONFIRMATORY_VERIFY_DEADLINE,
+  type ConfirmatoryModel,
+  type ConfirmatoryOutcome,
   ConfirmatoryResult,
   type ConfirmatoryRow,
   computeModelHash,
+  confirmatoryProtocolFailure,
   confirmatoryTest,
   type EvalRow,
   HEADS_H,
@@ -52,7 +56,12 @@ const Skips = z.object({
   reason: z.string().nullable(),
   n: z.number().int(),
 });
-const ModelKindJson = z.looseObject({ kind: z.enum(["rates", "lightgbm", "logistic"]), model_hash: z.string() });
+const ModelKindJson = z.looseObject({
+  kind: z.enum(["rates", "lightgbm", "logistic"]),
+  model_hash: z.string(),
+  /** Trained kinds: per-head entries; `{kind: "baseline_a"}` marks a head that publishes baseline A itself. */
+  heads: z.record(z.string(), z.looseObject({ kind: z.string().optional() })).optional(),
+});
 
 /** A model hash whose kind cannot be established from its content-addressed model.json. */
 export class ModelKindUnknown extends Error {
@@ -106,6 +115,14 @@ function evalRow(r: Row): EvalRow | null {
  * the file is missing, unreadable, or does not hash to `hash`.
  */
 export async function verifiedModelKind(bucket: R2Bucket, hash: string): Promise<"rates" | "lightgbm" | "logistic"> {
+  return (await verifiedModelInfo(bucket, hash)).kind;
+}
+
+/**
+ * `verifiedModelKind` plus the heads that publish baseline A itself (`{kind: "baseline_a"}`), as protocol P1 §7 (a)
+ * and the no-revert rule need them. A `rates` model is baseline A on every head.
+ */
+export async function verifiedModelInfo(bucket: R2Bucket, hash: string): Promise<ConfirmatoryModel> {
   const obj = await bucket.get(`public/models/${hash}.json`);
   if (!obj) throw new ModelKindUnknown(`model ${hash.slice(0, 12)}: model.json not found`);
   let json: unknown;
@@ -116,9 +133,42 @@ export async function verifiedModelKind(bucket: R2Bucket, hash: string): Promise
   }
   const m = ModelKindJson.safeParse(json);
   if (!m.success) throw new ModelKindUnknown(`model ${hash.slice(0, 12)}: no known kind`);
-  if (m.data.model_hash !== hash || (await computeModelHash(m.data)) !== hash)
+  if (m.data.model_hash !== hash || (await computeModelHash(json as Record<string, unknown>)) !== hash)
     throw new ModelKindUnknown(`model ${hash.slice(0, 12)}: content does not hash to ${hash.slice(0, 12)}`);
-  return m.data.kind;
+  const heads = m.data.heads ?? {};
+  if (m.data.kind !== "rates" && !HEADS_H.every((h) => heads[String(h)] !== undefined))
+    throw new ModelKindUnknown(`model ${hash.slice(0, 12)}: ${m.data.kind} model without every head`);
+  const baselineAHeads =
+    m.data.kind === "rates" ? [...HEADS_H] : HEADS_H.filter((h) => heads[String(h)]?.kind === "baseline_a");
+  return { kind: m.data.kind, baselineAHeads };
+}
+
+/**
+ * Every committed hash's verified model info, fail-closed: the hashes whose model.json is missing or does not verify
+ * are returned in `unverified` (the confirmatory run then retries, or reports a protocol failure past the deadline).
+ */
+export async function verifiedModels(
+  bucket: R2Bucket | undefined,
+  hashes: Iterable<string>,
+): Promise<{ models: Map<string, ConfirmatoryModel>; unverified: string[]; errors: string[] }> {
+  const models = new Map<string, ConfirmatoryModel>();
+  const unverified: string[] = [];
+  const errors: string[] = [];
+  for (const hash of [...new Set(hashes)].sort()) {
+    if (!bucket) {
+      unverified.push(hash);
+      errors.push("no PUBLIC bucket: model kinds cannot be verified");
+      continue;
+    }
+    try {
+      models.set(hash, await verifiedModelInfo(bucket, hash));
+    } catch (e) {
+      if (!(e instanceof ModelKindUnknown)) throw e;
+      unverified.push(hash);
+      errors.push(e.message);
+    }
+  }
+  return { models, unverified, errors };
 }
 
 /**
@@ -139,14 +189,6 @@ export async function loadRatesHashes(
       log("warn", "metrics.model_kind_unknown", { hash, error: e instanceof Error ? e.message : "unknown" });
     }
   }
-  return out;
-}
-
-/** Rates hashes for the confirmatory test: every hash's kind must be verified, otherwise this throws. */
-export async function strictRatesHashes(bucket: R2Bucket | undefined, hashes: Iterable<string>): Promise<Set<string>> {
-  if (!bucket) throw new ModelKindUnknown("no PUBLIC bucket: model kinds cannot be verified");
-  const out = new Set<string>();
-  for (const hash of new Set(hashes)) if ((await verifiedModelKind(bucket, hash)) === "rates") out.add(hash);
   return out;
 }
 
@@ -210,10 +252,12 @@ export async function writeMetricsSnapshot(
 
 /**
  * The protocol P1 §7 confirmatory test, run once: a no-op before `analysisAt` or when a result for it is stored.
- * Rows: committed 72 h records whose outcome is in a resolve batch confirmed on-chain (block time) at or before
- * analysisAt. Every committed hash's kind must be verified (`strictRatesHashes`); otherwise this throws and stores
- * nothing, so the next nightly run retries. The row is inserted with `INSERT OR IGNORE`; triggers (migration 0006)
- * forbid any later UPDATE / DELETE.
+ * Rows: every committed record (commit batch confirmed, s = its block time) with its outcome only if that outcome's
+ * resolve batch is confirmed on-chain; core `confirmatoryTest` applies the §7 eligibility (a)–(d), the 72 h → 24 h
+ * hierarchy and the no-revert check. Every hash committed before analysisAt must verify (`verifiedModels`): until
+ * the §7 deadline (analysis + 12 h) a failure throws `ModelKindUnknown` and stores nothing, so the next run retries;
+ * after it the stored result is `protocol_failure`. The row is inserted with `INSERT OR IGNORE`; triggers (migration
+ * 0006) forbid any later UPDATE / DELETE.
  */
 export async function runConfirmatoryOnce(
   db: D1Database,
@@ -228,28 +272,35 @@ export async function runConfirmatoryOnce(
     .bind(analysisAt)
     .first();
   if (existing) return null;
-  const rows: ConfirmatoryRow[] = (await loadRows(db)).flatMap((r) => {
+  // One row per committed record. Outcomes are keyed by prediction_id (one per record today); core already picks
+  // the latest outcome confirmed ≤ analysisAt when a record has several (§7 (c) corrections, ADR 003 TODO).
+  const rows: ConfirmatoryRow[] = (await loadRows(db)).map((r) => {
     const ev = evalRow(r);
-    return ev && r.resolve_batch_id !== null && r.resolve_confirmed_at !== null
-      ? [
-          {
-            h: r.h,
-            model_hash: r.model_hash,
-            resolveBatchId: r.resolve_batch_id,
-            resolveConfirmedAt: r.resolve_confirmed_at,
-            ev,
-          },
-        ]
-      : [];
+    return {
+      id: r.id,
+      h: r.h,
+      model_hash: r.model_hash,
+      committedAt: r.block_time,
+      outcome:
+        ev && r.resolve_batch_id !== null && r.resolve_confirmed_at !== null
+          ? { ev, resolveBatchId: r.resolve_batch_id, resolveConfirmedAt: r.resolve_confirmed_at }
+          : null,
+    };
   });
-  const rates = await strictRatesHashes(
+  const testOpts = { analysisAt, ...(opts.resamples === undefined ? {} : { resamples: opts.resamples }) };
+  const { models, unverified, errors } = await verifiedModels(
     opts.bucket,
-    rows.filter((r) => r.h === 72).map((r) => r.model_hash),
+    rows.filter((r) => r.committedAt < analysisAt).map((r) => r.model_hash),
   );
-  const outcome = await confirmatoryTest(rows, rates, {
-    analysisAt,
-    ...(opts.resamples === undefined ? {} : { resamples: opts.resamples }),
-  });
+  let outcome: ConfirmatoryOutcome;
+  if (unverified.length > 0) {
+    const deadline = analysisAt + (CONFIRMATORY_VERIFY_DEADLINE - CONFIRMATORY_ANALYSIS_AT);
+    if (now < deadline) throw new ModelKindUnknown(`unverified model.json (retry): ${errors.join("; ")}`);
+    log("error", "confirmatory.protocol_failure", { unverified: unverified.join(","), errors: errors.join("; ") });
+    outcome = await confirmatoryProtocolFailure(unverified, testOpts);
+  } else {
+    outcome = await confirmatoryTest(rows, models, testOpts);
+  }
   const result = ConfirmatoryResult.parse({ v: 1, computed_at: now, ...outcome });
   await db
     .prepare("INSERT OR IGNORE INTO confirmatory_results (analysis_at, computed_at, json) VALUES (?, ?, ?)")
@@ -257,6 +308,9 @@ export async function runConfirmatoryOnce(
     .run();
   log("info", "confirmatory.stored", {
     status: result.status,
+    head: result.head,
+    fallback_used: result.fallback_used,
+    order_violations: result.order_violations.length,
     n: result.n,
     pools: result.pools,
     dropped_no_pa: result.dropped_no_pa,

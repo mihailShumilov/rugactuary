@@ -10,6 +10,7 @@
 import {
   type BatchSummary,
   CONFIRMATORY_ANALYSIS_AT,
+  CONFIRMATORY_FALLBACK_HEAD,
   CONFIRMATORY_HEAD,
   type ConfirmatoryResult,
   compareUtf8,
@@ -238,6 +239,7 @@ export function assembleTrackRecord(inputs: TrackRecordInputs): TrackRecord {
     confirmatory: {
       analysis_at: CONFIRMATORY_ANALYSIS_AT,
       head: CONFIRMATORY_HEAD,
+      fallback_head: CONFIRMATORY_FALLBACK_HEAD,
       result: inputs.confirmatory,
       verdict: confirmatoryVerdict(inputs.confirmatory, { now: inputs.now }),
     },

@@ -63,8 +63,9 @@ pool absent at `end` waits for the re-check (or for the re-check window to close
   needed. The two readers treat a hash whose kind cannot be verified differently:
   - The descriptive snapshots fail open: such a hash is treated as non-rates and logged
     (`metrics.model_kind_unknown`).
-  - The confirmatory test fails closed: `runConfirmatoryOnce` throws `ModelKindUnknown` and stores nothing, and the
-    next nightly run retries.
+  - The confirmatory test fails closed: until the §7 verification deadline (2026-12-15 12:00 UTC)
+    `runConfirmatoryOnce` throws `ModelKindUnknown` and stores nothing, and the next nightly run retries; at or after
+    the deadline it stores `status: "protocol_failure"` with the `unverified_hashes` (ADR 009).
 - Published estimates come from the latest **nightly** snapshot, which carries the intervals. The hourly snapshot
   supplies only the counts it owns (overdue, invalid). The API exposes both timestamps
   (`snapshots.nightly_at / hourly_at / metrics_from`) and falls back to the hourly snapshot (point estimates, no
@@ -81,26 +82,35 @@ pool absent at `end` waits for the re-check (or for the re-check window to close
   (unresolved, not yet due or overdue) rows are excluded, so an early cell is not flagged only because its windows are
   still open. The published `n` is resolved rows. Unresolvable rows are reported separately and enter only the
   Brier bounds.
-- **Confirmatory test** (protocol P1 §7): `confirmatoryTest` in core runs on the following rows:
-  - rows of the 72 h head;
-  - from non-rates hashes (interpretation 11);
-  - whose outcome is in a resolve batch confirmed on-chain with `block_time ≤ analysis_at`, where
-    `analysis_at` = 1797292800, 2026-12-15 00:00 UTC. The outcome's own `resolved_at` is not used: an outcome counts
-    as known at the analysis time only if its resolve memo was on-chain by then. An outcome resolved before
-    `analysis_at` whose batch confirmed later is excluded;
-  - paired, that is, carrying a committed `p_a`. Resolved rows without one are counted in `dropped_no_pa` and left
-    out.
+- **Confirmatory test** (protocol P1 §7; core `confirmatory.ts`, ADR 009). `analysis_at` = 1797292800,
+  2026-12-15 00:00 UTC. The eligible rows of a head H are committed records with `h` = H that meet all of:
+  - (a) the hash's verified model.json has `kind` ≠ `rates` and head H is not `{kind: "baseline_a"}`
+    (interpretation 11);
+  - (b) window end `e = floor_hour(s + H)` ≤ `analysis_at − 30 h` (2026-12-13 18:00 UTC), with `s` = the commit
+    batch's block time, as the resolver computes it;
+  - (c) outcome dead / alive in a resolve batch confirmed on-chain with `block_time ≤ analysis_at`. The outcome's own
+    `resolved_at` is not used: an outcome resolved before `analysis_at` whose batch confirmed later is excluded. With
+    corrections, the latest outcome confirmed by then is used;
+  - (d) a committed `p_a`.
 
-  The stored result also records its provenance, so anyone can rebuild the row set:
+  Rows meeting (a)+(b) but not (c) or (d) are counted: `unresolved` (no outcome on-chain by `analysis_at`),
+  `unresolvable`, `dropped_no_pa`. The stored result also records its provenance, so anyone can rebuild the row set:
   - `resolve_batches`: the resolve batch ids;
-  - `rows_sha256`: sha256 of the paired prediction ids, sorted in UTF-8 order and joined with `\n`;
-  - `rates_hashes`: the rates hashes that were left out.
+  - `rows_sha256`: sha256 of the eligible prediction ids, sorted in UTF-8 order and joined with `\n`;
+  - `rates_hashes`, `baseline_a_head_hashes`: the hashes left out under (a); `window_end_cutoff`.
 
   The test works as follows:
-  - Below the §7 minimum sample (checked on the paired rows) the status is `not_evaluable`.
+  - The eligible 72 h rows are selected first. Only if they miss the §7 minimum sample are the eligible 24 h rows
+    selected (`head: 24`, `fallback_used: true`, the 72 h counts in `primary_sample`); otherwise the 24 h rows are
+    never selected. Exactly one result is stored, labelled "72 h" or "24 h (fallback)".
+  - If the selected rows miss the minimum sample (only possible on the fallback) the status is `not_evaluable`.
   - Otherwise ΔBrier gets a pool bootstrap CI and a day bootstrap CI (1,000 resamples, seed 20261203), and the wider
     of the two decides.
   - The status is `beats_a` iff its upper bound is below 0, and `does_not_beat_a` otherwise.
+  - `protocol_failure`: not every committed model.json verified by the deadline (see above); no rows are scored.
+  - `order_violations` lists every breach of the §7 no-revert rule before `analysis_at` (a rates hash after the first
+    non-rates commit; a hash with head H ∈ {24, 72} `baseline_a` after a hash with H trained committed). The same rule
+    refuses an `RA1|model` commit up front (ADR 009); the field records any breach regardless.
 
   The nightly cron calls `runConfirmatoryOnce` after `analysis_at`, and the call is idempotent. It writes one row to
   `confirmatory_results` (migration 0006). Triggers make that table append-only, rejecting UPDATE and DELETE.
@@ -169,13 +179,16 @@ pool absent at `end` waits for the re-check (or for the re-check window to close
    excluded. Those are M0 and the pre-specified M0.1 (§5), both of which publish baseline A itself, plus any later
    rates model. Pooling such a hash with baseline A would only add ΔBrier = 0 rows. Rows of a head that is
    `baseline_a` inside a non-rates model are excluded too (protocol §7 (a)). The 24 h fallback, the
-   e ≤ analysis − 30 h eligibility rule and the no-revert-to-rates rule were added to §7 on 3 Dec, before the
-   protocol memo.
+   e ≤ analysis − 30 h eligibility rule, the corrections rule, the no-revert rule (kinds and heads) and the
+   protocol-failure outcome were added to §7 on 3 Dec, before the protocol memo; implemented in ADR 009.
 
 ## Known gaps
 
 - The confirmatory memo is sent by hand (admin route) after the result is stored. It is not automatic, so the
   result is tamper-evident on-chain only after that call.
+- TODO (§7 (c) corrections): `outcomes` is keyed by `prediction_id`, so a record has one outcome and there is no
+  correction flow yet. Core already selects the latest outcome confirmed ≤ `analysis_at` per record id when given
+  several; a correction flow must keep every version (new table or key) and feed them all to `confirmatoryTest`.
 - §8 counts of due/skipped decision points before the scope check are not in the snapshot (only skipped
   prediction records). `/api/track-record` derives them live from `decision_points`.
 - Credit estimate: about one OHLCV call per resolved record (up to three on failures). At ~650 in-scope jobs/day

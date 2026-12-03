@@ -450,15 +450,22 @@ describe("admin: confirmatory commit route", () => {
     computed_at: at + 3600,
     status: "not_evaluable",
     analysis_at: at,
-    head: 72,
+    window_end_cutoff: at - 30 * 3600,
+    head: 24,
+    fallback_used: true,
+    primary_sample: { n: 8, pools: 7, deaths: 2, survivals: 6 },
     hashes: [MODEL],
     rates_hashes: [],
-    resolve_batches: ["r-2026-12-14T03:07Z-72-cccccccc"],
+    baseline_a_head_hashes: [],
+    unverified_hashes: [],
+    order_violations: [],
+    resolve_batches: ["r-2026-12-13T03:07Z-24-cccccccc"],
     rows_sha256: "7".repeat(64),
     n: 12,
     pools: 9,
     deaths: 3,
     unresolvable: 0,
+    unresolved: 0,
     dropped_no_pa: 0,
     brier_model: 0.2,
     brier_a: 0.21,
@@ -529,6 +536,20 @@ describe("admin committer routes", () => {
     const json = await res.json<{ error: { code: string; message: string } }>();
     expect(json.error.code).toBe("not_configured");
     expect(json.error.message).toMatch(/PROTOCOL_HASH and MODEL_HASH/);
+  });
+
+  it("RA1|model: requires the token, validates, and refuses a model.json that does not load (dry run)", async () => {
+    const url = "http://engine/admin/commit/model";
+    const b = JSON.stringify({ model_hash: "b".repeat(64), prev_model_hash: "a".repeat(64) });
+    expect((await exports.default.fetch(url, { method: "POST", body: b })).status).toBe(401);
+    expect(
+      (await exports.default.fetch(url, { method: "POST", headers: auth, body: JSON.stringify({ model_hash: "x" }) }))
+        .status,
+    ).toBe(400);
+    const res = await exports.default.fetch(url, { method: "POST", headers: auth, body: b });
+    expect(res.status).toBe(409);
+    expect((await res.json<{ error: { code: string } }>()).error.code).toBe("model_refused");
+    expect(await new D1CommitterStore(env.DB).getBatch(`model-${"b".repeat(12)}`)).toBeNull();
   });
 
   it("rejects bodies over 4 KB", async () => {

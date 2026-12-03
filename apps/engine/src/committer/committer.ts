@@ -16,7 +16,7 @@ import {
   predictionId,
   withinCommitWindow,
 } from "@rug-actuary/core";
-import { commitMemo, confirmatoryMemo, protocolMemo, type Signature } from "@rug-actuary/solana";
+import { commitMemo, confirmatoryMemo, modelMemo, protocolMemo, type Signature } from "@rug-actuary/solana";
 import {
   type BatchRow,
   CommitterConfigError,
@@ -232,6 +232,51 @@ export async function commitConfirmatory(
   await deps.store.insertBuiltBatch(row, []);
   deps.log("info", "committer.built", { batchId, kind: "confirmatory" });
   return advanceBatch(deps, row);
+}
+
+/**
+ * One-off `RA1|model|<model_hash>|<prev_model_hash_12>` memo (BUILD_SPEC §9.2), admin-triggered after the §7
+ * no-revert and active-hash guards (`modelCommitRefusal`). Idempotent per model hash; a different memo (other
+ * predecessor) for the same hash is refused.
+ */
+export async function commitModel(
+  deps: CommitterDeps,
+  a: { modelHash: string; prevModelHash: string },
+): Promise<CommitResult> {
+  const batchId = modelBatchId(a.modelHash);
+  const memo = modelMemo(a.modelHash, a.prevModelHash);
+  const existing = await deps.store.getBatch(batchId);
+  if (existing) {
+    if (existing.memo !== memo) throw new InvariantViolation(`${batchId} exists with a different memo`);
+    return advanceBatch(deps, existing);
+  }
+  if (!deps.protocolHash) throw new CommitterConfigError("PROTOCOL_HASH is not set");
+  const row: BatchRow = {
+    batchId,
+    kind: "model",
+    createdAt: deps.now(),
+    n: 0,
+    merkleRoot: null,
+    protocolHash: deps.protocolHash,
+    modelHash: a.modelHash,
+    memo,
+    txSig: null,
+    slot: null,
+    blockTime: null,
+    publicUrl: null,
+    status: "built",
+    lastValidBlockHeight: null,
+    sentAt: null,
+    error: null,
+    failures: 0,
+  };
+  await deps.store.insertBuiltBatch(row, []);
+  deps.log("info", "committer.built", { batchId, kind: "model" });
+  return advanceBatch(deps, row);
+}
+
+export function modelBatchId(modelHash: string): string {
+  return `model-${modelHash.slice(0, 12)}`;
 }
 
 export function confirmatoryBatchId(analysisAt: number): string {

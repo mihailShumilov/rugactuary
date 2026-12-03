@@ -1,5 +1,6 @@
 import {
   type BatchSummary,
+  confirmatoryHeadLabel,
   MIN_SAMPLE,
   type TrackRecord,
   type TrackRecordCell,
@@ -551,16 +552,49 @@ function ConfirmatorySection({ data }: { data: TrackRecord }) {
         Pre-registered confirmatory test (protocol P1 §7)
       </h2>
       <p className="mt-2 text-sm">{data.confirmatory.verdict}</p>
+      {!r && (
+        <p className="mt-2 text-xs text-muted">
+          Primary head {data.confirmatory.head} h; the {data.confirmatory.fallback_head} h head is used only if the{" "}
+          {data.confirmatory.head} h rows miss the minimum sample.
+        </p>
+      )}
       {r && (
         <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+          <dt className="text-muted">Head</dt>
+          <dd className="font-mono text-xs">
+            {confirmatoryHeadLabel(r)}
+            {r.primary_sample &&
+              ` (72 h rows: ${fmtInt(r.primary_sample.n)} rows, ${fmtInt(r.primary_sample.pools)} pools, ${fmtInt(r.primary_sample.deaths)} deaths: below the minimum sample)`}
+          </dd>
+          {r.unverified_hashes.length > 0 && (
+            <>
+              <dt className="text-muted">Unverified models</dt>
+              <dd className="font-mono text-xs">{r.unverified_hashes.map(shortHash).join(", ")}</dd>
+            </>
+          )}
+          {r.order_violations.length > 0 && (
+            <>
+              <dt className="text-muted">Protocol breaches</dt>
+              <dd className="font-mono text-xs">
+                {r.order_violations
+                  .map((v) => `${shortHash(v.model_hash)} ${v.rule.replaceAll("_", " ")}${v.h ? ` (${v.h} h)` : ""}`)
+                  .join("; ")}
+              </dd>
+            </>
+          )}
           <dt className="text-muted">Rows, pools</dt>
           <dd className="font-mono text-xs">
-            {fmtInt(r.n)} rows, {fmtInt(r.pools)} pools, {fmtInt(r.deaths)} deaths
+            {fmtInt(r.n)} rows, {fmtInt(r.pools)} pools, {fmtInt(r.deaths)} deaths (window end by{" "}
+            {fmtUtc(r.window_end_cutoff)})
           </dd>
           <dt className="text-muted">Left out</dt>
           <dd className="font-mono text-xs">
-            {fmtInt(r.unresolvable)} unresolvable, {fmtInt(r.dropped_no_pa)} without a committed p_a
+            {fmtInt(r.unresolved)} without an on-chain outcome, {fmtInt(r.unresolvable)} unresolvable,{" "}
+            {fmtInt(r.dropped_no_pa)} without a committed p_a
             {r.rates_hashes.length ? `; baseline A models ${r.rates_hashes.map(shortHash).join(", ")}` : ""}
+            {r.baseline_a_head_hashes.length
+              ? `; ${r.head} h head is baseline A in ${r.baseline_a_head_hashes.map(shortHash).join(", ")}`
+              : ""}
           </dd>
           <dt className="text-muted">ΔBrier vs baseline A</dt>
           <dd className="font-mono text-xs">{fmtDelta(r.delta_brier)}</dd>
