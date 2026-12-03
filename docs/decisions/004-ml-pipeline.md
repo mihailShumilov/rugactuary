@@ -23,6 +23,10 @@ without resolved 24 h train rows is not built.
 - The validation ledger is committed at `docs/decisions/data/validation-ledger.json`. `--model-memo-sig` (the
   signature of the `RA1|model` memo that committed the hash) is required and stored with the entry, so a
   validation fold is only scored for a hash already on-chain (§6). A second run for the same hash refuses.
+  The tool does not read the chain, so before scoring the operator checks by hand (e.g. in an explorer or with
+  `pnpm verify`) that the transaction's memo is exactly `RA1|model|<model_hash>` for this model.json and that its
+  `block_time` precedes the scoring time. `--model-memo-block-time <unix s>` stores that block_time in the ledger
+  entry (`model_memo_block_time`); a value not before the scoring time is refused.
 
 **A3 — monotone constraints, frozen configs.** Kept (+1, risk rises with the feature): `dev_sold_frac`,
 `dev_sell_usd_log`, `dev_sells_n`, `lp_removed_usd_frac`, `minutes_since_last_trade`. Dropped, because the
@@ -41,10 +45,20 @@ train-fold rows of one head (default 72 h, the primary head) from the rows' outc
 LGD_p90 = 90th percentile (numpy "linear") of the same dead rows; survivor loss = mean over alive rows; per cohort
 `${dex}|${quote}` when it has ≥ 30 rows, else the pooled value; 6 dp. `rugml export --loss` requires all three.
 
+**S1 — losses come from the head whose p feeds EL.** `rugml losses --head` defaults to 72 h. If the 72 h head
+is a placeholder in fitted.json (`card.placeholder_heads`) or has no dead and alive train-fold rows with a loss, the
+24 h head is used, and the card records `requested_head` and `fallback_reason`. `rugml export` writes the head
+actually used as top-level `loss_head` (covered by model_hash). Core: `loss_head` (24 | 72 | 168) is required for
+trained kinds; for `rates` models it is optional, because M0 / M0.1 were hashed without it, and absent means 24 h
+(their losses come from 24 h pilot rows); `lossHeadOf(model)` returns it. The consumer computes EL with the p of
+`loss_head`. The losses card also records, per cohort with both dead and alive rows and pooled, the raw
+(unrounded, any n) mean LGD and survivor loss and whether LGD < survivor loss (`lgd_below_survivor_loss`): a flag
+that the loss data or cohort needs a look before freezing.
+
 **B3 — delisted deaths are total losses.** For LGD and LGD_p90 a `delisted` death counts as `loss_frac = 1`
 (a pool that vanished from the index cannot be exited at a price). The count is in the card
 (`losses.dead_delisted_as_total_loss`). Other rows with a null `loss_frac` are left out.
 
 ## Open
 
-- Which head's rows estimate the losses (72 h now) is a choice; the sizing view shows the 7-day product number.
+- The 7-day product number is not used for EL until a 7-day head can supply its own losses (S1).

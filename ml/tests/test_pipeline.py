@@ -63,7 +63,7 @@ def test_losses_count_delisted_as_total_loss(run: dict[str, Path]) -> None:
     assert lo["card"]["dead_delisted_as_total_loss"] > 0  # synthetic delisted rows have loss_frac null
     assert lo["lgd_p90"]["default"] >= lo["lgd"]["default"]
     assert all(c in lo["lgd_p90"]["by_cohort"] for c in lo["lgd"]["by_cohort"])
-    assert m["card"]["losses"]["head"] == 72
+    assert m["card"]["losses"]["head"] == m["loss_head"] == 72
     df = load_rows(run["rows"])
     s = m["splits"]
     tr = fold(df.filter(pl.col("h") == 72), Cuts(s["T_a"], s["T_cut"], s["T_end"]), "train")
@@ -123,9 +123,13 @@ def test_evaluate_once_per_hash(run: dict[str, Path]) -> None:
         main([*args, "--model-memo-sig", "not-a-signature"])
     sig = "5" * 87
     args = [*args, "--model-memo-sig", sig]
+    with pytest.raises(ValueError, match="precede"):
+        main([*args, "--model-memo-block-time", "4102444800"])  # 2100: after scoring
+    args = [*args, "--model-memo-block-time", "1796000000"]
     assert main(args) == 0
     ledger = json.loads(run["ledger"].read_text())
-    assert ledger[load_model(run["model"])["model_hash"]]["model_memo_sig"] == sig
+    entry = ledger[load_model(run["model"])["model_hash"]]
+    assert entry["model_memo_sig"] == sig and entry["model_memo_block_time"] == 1796000000
     rep = json.loads(run["report"].read_text())
     h72 = rep["heads"]["72"]
     assert h72["status"] == "evaluated"

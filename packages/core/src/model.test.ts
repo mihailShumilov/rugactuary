@@ -8,6 +8,7 @@ import {
   type LgbDump,
   lightgbmRaw,
   loadModel,
+  lossHeadOf,
   ModelError,
   predictHead,
   rateFor,
@@ -84,12 +85,16 @@ describe("model.json", () => {
       heads: { "24": head, "72": head, "168": { kind: "baseline_a" } },
       splits: { T_a: 1, T_cut: 2, T_end: 3 },
       lgd_p90: { by_cohort: { "pumpswap|SOL": 0.99 }, default: 0.97 },
+      loss_head: 72,
     });
     delete body.rates;
     await expect(loadModel(await withHash(body))).rejects.toThrow(ModelError);
     const withA = { ...body, baseline_a: { rates: { "24": c(0.3), "72": c(0.3), "168": c(0.3) } } };
     const m = await loadModel(await withHash(withA));
     expect(m.kind).toBe("logistic");
+    expect(lossHeadOf(m)).toBe(72);
+    expect(lossHeadOf(await loadModel(await withHash(m0Body())))).toBe(24);
+    await expect(loadModel(await withHash({ ...withA, loss_head: 48 }))).rejects.toThrow(ModelError);
     const noSplits: Record<string, unknown> = { ...withA };
     delete noSplits.splits;
     await expect(loadModel(await withHash(noSplits))).rejects.toThrow(ModelError);
