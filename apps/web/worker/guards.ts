@@ -56,24 +56,56 @@ export async function allowedByLimiter(env: GuardEnv, limiter: RateLimit | undef
   }
 }
 
-export type DailyKind = "rpc" | "build";
+export type DailyKind = "rpc" | "build" | "build_ip";
 
-/** Global daily caps (all users). Generous for a hackathon demo, small next to the Helius plan. */
-export const DAILY_CAPS: Record<DailyKind, number> = { rpc: 20_000, build: 2_000 };
+/**
+ * Daily caps. `rpc` and `build` are global (all users); `build_ip` is per client per day (review n2), keyed by a
+ * truncated SHA-256 of `day|ip` so no raw IP is stored. Generous for a demo, small next to the Helius plan.
+ */
+export const DAILY_CAPS: Record<DailyKind, number> = { rpc: 20_000, build: 2_000, build_ip: 50 };
+/** Per-client rows are pruned after this many days. */
+export const DAILY_USAGE_RETENTION_DAYS = 7;
 
 const dayOf = (nowS: number) => new Date(nowS * 1000).toISOString().slice(0, 10);
 
-/** Count one request; false when today's global cap is reached or the counter is unavailable. */
-export async function consumeDailyBudget(env: GuardEnv, kind: DailyKind, nowS: number): Promise<boolean> {
+/** `build_ip:<16 hex>` for a client IP on a UTC day. The hash changes daily; the IP itself is never stored. */
+export async function clientDailyKey(ip: string, nowS: number): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${dayOf(nowS)}|${ip}`));
+  const hex = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return `build_ip:${hex.slice(0, 16)}`;
+}
+
+const capOf = (key: string): number => DAILY_CAPS[(key.startsWith("build_ip:") ? "build_ip" : key) as DailyKind];
+
+/** Read-only check: today's count for `key` is below its cap. False when the counter is unavailable. */
+export async function dailyBudgetLeft(env: GuardEnv, key: string, nowS: number): Promise<boolean> {
+  if (!env.DB) return false;
+  try {
+    const row = await env.DB.prepare("SELECT count FROM web_daily_usage WHERE day = ? AND kind = ?")
+      .bind(dayOf(nowS), key)
+      .first<{ count: number }>();
+    return (row?.count ?? 0) < capOf(key);
+  } catch (e) {
+    logError("daily_budget.failed", e);
+    return false;
+  }
+}
+
+/** Count one request for `key`; false when today's cap is reached or the counter is unavailable. */
+export async function consumeDailyBudget(env: GuardEnv, key: string, nowS: number): Promise<boolean> {
   if (!env.DB) return false;
   try {
     const row = await env.DB.prepare(
       "INSERT INTO web_daily_usage (day, kind, count) VALUES (?, ?, 1) " +
         "ON CONFLICT (day, kind) DO UPDATE SET count = count + 1 RETURNING count",
     )
-      .bind(dayOf(nowS), kind)
+      .bind(dayOf(nowS), key)
       .first<{ count: number }>();
-    return row !== null && row.count <= DAILY_CAPS[kind];
+    if (key === "build")
+      await env.DB.prepare("DELETE FROM web_daily_usage WHERE day < ?")
+        .bind(dayOf(nowS - DAILY_USAGE_RETENTION_DAYS * 86_400))
+        .run();
+    return row !== null && row.count <= capOf(key);
   } catch (e) {
     logError("daily_budget.failed", e);
     return false;

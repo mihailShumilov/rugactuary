@@ -23,9 +23,12 @@ import { safeJson } from "./memo-sender";
 import {
   ADDRESS_LOOKUP_TABLE_PROGRAM_ADDRESS,
   assertAllowedSwapInstructions,
+  TOKEN_2022_PROGRAM_ADDRESS,
   TOKEN_ACCOUNT_RENT_LAMPORTS,
+  TOKEN_PROGRAM_ADDRESS,
   takerTokenAccounts,
 } from "./swap-allowlist";
+
 import {
   type AssembledBuy,
   assembleBuyTransaction,
@@ -159,13 +162,61 @@ function outBalance(accs: readonly RawAccount[], mint: Address, owner: Address):
   return sum;
 }
 
+/** Rent-exempt minimum for `dataLen` bytes: (dataLen + 128) × 3480 lamports/byte-year × 2 years. */
+export function rentExemptLamports(dataLen: number): bigint {
+  return (BigInt(dataLen) + 128n) * 3_480n * 2n;
+}
+
 /**
- * Upper bound on SOL the taker may lose (B1.3): the capped lamports, rent for up to two new token accounts
- * (output ATA and the temporary wSOL ATA), the base fee and the priority fee at our cap and the max CU limit.
+ * Upper bound on SOL the taker (system account + wSOL ATA together) may lose (B1.3, review n5): the capped
+ * lamports, the rent of a newly created output ATA (from its simulated size, so Token-2022 extensions are covered),
+ * the base fee and the priority fee at our cap and the max CU limit. The wSOL ATA is inside the accounting, so its
+ * rent is not a loss (refunded on close, or still the taker's if left open).
  */
-export function maxSpendLamports(lamports: bigint): bigint {
+export function maxSpendLamports(lamports: bigint, newOutAtaRent = TOKEN_ACCOUNT_RENT_LAMPORTS): bigint {
   const priority = (BigInt(SWAP_CU_LIMIT_MAX) * BUY_PRIORITY_FEE_CAP_MICRO_LAMPORTS + 999_999n) / 1_000_000n;
-  return lamports + 2n * TOKEN_ACCOUNT_RENT_LAMPORTS + BASE_FEE_LAMPORTS_PER_SIGNATURE + priority;
+  return lamports + newOutAtaRent + BASE_FEE_LAMPORTS_PER_SIGNATURE + priority;
+}
+
+const TOKEN_PROGRAMS: ReadonlySet<string> = new Set([TOKEN_PROGRAM_ADDRESS, TOKEN_2022_PROGRAM_ADDRESS]);
+const MAX_ACCOUNTS_PER_CALL = 100;
+
+function bytesOfAccount(acc: RawAccount): Uint8Array | null {
+  const raw = acc?.data[0];
+  return typeof raw === "string" ? new Uint8Array(b64.encode(raw)) : null;
+}
+
+/**
+ * Review B1-r: the swap instruction's writable accounts are not otherwise checked, and the taker signs it, so it is
+ * the transfer authority of every token account the taker owns. Any existing writable account owned by Token or
+ * Token-2022 whose owner field (bytes 32..64) is the taker must be one of the buy's own ATAs (wSOL, output under
+ * either program); otherwise another holding (e.g. USDC) could be moved. Accounts that do not exist yet are new
+ * (created in setup) and cannot hold the taker's funds.
+ */
+export async function assertSwapTouchesOnlyBuyAccounts(
+  rpc: BuyRpc,
+  b: JupiterBuildResponse,
+  taker: Address,
+  allowed: ReadonlySet<string>,
+): Promise<void> {
+  const writable = [
+    ...new Set(b.swapInstruction.accounts.filter((a) => a.isWritable && !a.isSigner).map((a) => a.pubkey)),
+  ].map((a) => address(a));
+  const takerBytes = addrEnc.encode(taker);
+  for (let i = 0; i < writable.length; i += MAX_ACCOUNTS_PER_CALL) {
+    const chunk = writable.slice(i, i + MAX_ACCOUNTS_PER_CALL);
+    const res = await rpc.getMultipleAccounts(chunk, { encoding: "base64", commitment: "confirmed" }).send();
+    const accs = res.value as unknown as readonly ({ owner: string } & NonNullable<RawAccount>)[];
+    if (accs.length !== chunk.length) throw new InvalidSwapBuild("account lookup failed");
+    for (const [j, acc] of accs.entries()) {
+      if (!acc || !TOKEN_PROGRAMS.has(acc.owner)) continue;
+      const bytes = bytesOfAccount(acc);
+      if (!bytes || bytes.length < 64) continue; // mints and other short token-program accounts have no owner field
+      const ownedByTaker = takerBytes.every((v, k) => bytes[32 + k] === v);
+      if (ownedByTaker && !allowed.has(chunk[j] ?? ""))
+        throw new InvalidSwapBuild("the swap touches another token account of the taker");
+    }
+  }
 }
 
 export async function buildCappedBuy(x: CappedBuyInput): Promise<CappedBuyResult> {
@@ -183,12 +234,16 @@ export async function buildCappedBuy(x: CappedBuyInput): Promise<CappedBuyResult
   const lookupTables = await resolveLookupTables(x.rpc, build);
 
   const mint = address(x.mint);
-  const { outToken, out2022 } = await takerTokenAccounts(x.taker, mint);
-  const watched = [x.taker, outToken, out2022];
+  const { wsol, outToken, out2022 } = await takerTokenAccounts(x.taker, mint);
+  await assertSwapTouchesOnlyBuyAccounts(x.rpc, build, x.taker, new Set([wsol, outToken, out2022]));
+  // Taker system account + wSOL ATA are one SOL pot (B1-r): spending pre-existing wSOL counts as spend.
+  const watched = [x.taker, wsol, outToken, out2022];
   const before = await x.rpc.getMultipleAccounts(watched, { encoding: "base64", commitment: "confirmed" }).send();
   const pre = before.value as unknown as readonly RawAccount[];
-  const preLamports = pre[0] ? BigInt(pre[0].lamports) : 0n;
-  const preOut = outBalance(pre.slice(1), mint, x.taker);
+  if (pre.length !== watched.length) throw new InvalidSwapBuild("account lookup failed");
+  const lamportsOf = (a: RawAccount | undefined) => (a ? BigInt(a.lamports) : 0n);
+  const preLamports = lamportsOf(pre[0]) + lamportsOf(pre[1]);
+  const preOut = outBalance(pre.slice(2), mint, x.taker);
 
   const probe = assembleBuyTransaction({
     build,
@@ -212,8 +267,14 @@ export async function buildCappedBuy(x: CappedBuyInput): Promise<CappedBuyResult
   const post = (sim.value.accounts ?? []) as unknown as readonly RawAccount[];
   if (post.length !== watched.length || !post[0])
     throw new BuySimulationFailed("simulation returned no account state", "could not verify the swap. try again.");
-  const spent = preLamports - BigInt(post[0].lamports);
-  const maxSpend = maxSpendLamports(x.lamports);
+  const spent = preLamports - (lamportsOf(post[0]) + lamportsOf(post[1]));
+  // Rent of an output ATA created by this transaction, from its simulated size (Token-2022 extensions included).
+  let newOutAtaRent = 0n;
+  for (const k of [2, 3]) {
+    const bytes = bytesOfAccount(post[k] ?? null);
+    if (!pre[k] && bytes) newOutAtaRent += rentExemptLamports(bytes.length);
+  }
+  const maxSpend = maxSpendLamports(x.lamports, newOutAtaRent);
   if (spent > maxSpend)
     throw new BuySimulationFailed(
       `simulated spend ${spent} > bound ${maxSpend}`,

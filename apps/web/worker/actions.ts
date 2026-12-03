@@ -206,7 +206,12 @@ export function actionsRoutes(deps: BuyDeps = defaultDeps) {
     const body = ActionPostRequest.safeParse(raw);
     if (!body.success) return actionError(c, 400, "body must be json { account }.");
     const account = parseAccount(body.data.account);
-    const out = await prepareCappedBuy(c.env, deps, { mint, account, budgetUsd: q.data.budget });
+    const out = await prepareCappedBuy(c.env, deps, {
+      mint,
+      account,
+      budgetUsd: q.data.budget,
+      clientIp: clientIp((n) => c.req.header(n)),
+    });
     const res = ActionPostResponse.parse({ type: "transaction", transaction: out.transaction, message: out.message });
     withActionHeaders(c);
     c.header("cache-control", "no-store");

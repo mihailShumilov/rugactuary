@@ -279,11 +279,18 @@ describe("POST /api/actions/size/:mint", () => {
     expect(memoIx?.programAddress).toBe(MEMO_PROGRAM_ADDRESS);
     const memo = parseBuyMemo(new TextDecoder().decode(new Uint8Array(memoIx?.data ?? [])));
     expect(memo).toMatchObject({ mint: MINT, p: 0.4, batchId: "c-20261203-1200" });
-    expect(reqBuild?.amount).toBe(usdToLamports(memo?.capUsd ?? 0, SOL_PX));
-    expect((Number(reqBuild?.amount) / 1e9) * SOL_PX).toBeLessThanOrEqual(memo?.capUsd ?? 0);
+    // n1: lamports use the higher of Jupiter (150) and the CoinGecko reference (151.5), so they are worth ≤ S* at both.
+    expect(reqBuild?.amount).toBe(usdToLamports(memo?.capUsd ?? 0, SOL_PX * 1.01));
+    expect((Number(reqBuild?.amount) / 1e9) * SOL_PX * 1.01).toBeLessThanOrEqual(memo?.capUsd ?? 0);
     expect(reqBuild?.slippageBps).toBe(300);
     expect(calls.map((c) => c.method).sort()).toEqual(
-      ["getEpochInfo", "getMultipleAccounts", "getMultipleAccounts", "simulateTransaction"].sort(),
+      [
+        "getEpochInfo",
+        "getMultipleAccounts",
+        "getMultipleAccounts",
+        "getMultipleAccounts",
+        "simulateTransaction",
+      ].sort(),
     );
   });
 
@@ -418,6 +425,30 @@ describe("POST /api/buy/build", () => {
     const { DB: _omit, ...noDb } = live();
     expect((await mount(deps).request("/api/buy/build", body, noDb)).status).toBe(503);
     expect(build).not.toHaveBeenCalled();
+  });
+
+  it("n2: counts a build only after it passed simulation; per-client daily sub-cap (hashed IP)", async () => {
+    const day = new Date(NOW * 1000).toISOString().slice(0, 10);
+    const body = post({ mint: MINT, account: ACCOUNT, budget_usd: 25 }, { "cf-connecting-ip": "203.0.113.7" });
+    const db = fakeD1();
+    const failing = await liveDeps(trained(), { simErr: { InstructionError: [3, "InsufficientFundsForRent"] } });
+    expect((await mount(failing.deps).request("/api/buy/build", body, live({ DB: db }))).status).toBe(422);
+    expect(db.counts.get(`${day}|build`)).toBeUndefined();
+
+    const ok = await liveDeps(trained());
+    expect((await mount(ok.deps).request("/api/buy/build", body, live({ DB: db }))).status).toBe(200);
+    expect(db.counts.get(`${day}|build`)).toBe(1);
+    const ipKeys = [...db.counts.keys()].filter((k) => k.includes("build_ip:"));
+    expect(ipKeys).toHaveLength(1);
+    expect(ipKeys[0]).not.toContain("203.0.113.7");
+
+    db.counts.set(ipKeys[0] ?? "", 50);
+    const limited = await mount(ok.deps).request("/api/buy/build", body, live({ DB: db }));
+    expect(limited.status).toBe(429);
+    expect(await limited.json()).toMatchObject({ error: { code: "daily_cap_client" } });
+    // Another client is unaffected.
+    const other = post({ mint: MINT, account: ACCOUNT, budget_usd: 25 }, { "cf-connecting-ip": "198.51.100.1" });
+    expect((await mount(ok.deps).request("/api/buy/build", other, live({ DB: db }))).status).toBe(200);
   });
 
   it("rejects unknown fields (strict) and fixtures returns no transaction", async () => {

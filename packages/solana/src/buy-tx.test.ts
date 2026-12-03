@@ -22,6 +22,7 @@ import {
   buildCappedBuy,
   explainSimulation,
   maxSpendLamports,
+  rentExemptLamports,
   resolveLookupTables,
 } from "./buy-tx";
 import { JupiterBuildResponse, type JupiterInstruction } from "./jupiter";
@@ -35,7 +36,15 @@ import {
   swapComputeUnitLimit,
   validateSwapBuild,
 } from "./swap-tx";
-import { MOCK_MIN_OUT, mockBuyChain, mockJupiterBuild, mockSolanaRpc, TEST_PROGRAMS, testAddress } from "./testing";
+import {
+  MOCK_MIN_OUT,
+  mockBuyChain,
+  mockJupiterBuild,
+  mockSolanaRpc,
+  TEST_PROGRAMS,
+  testAddress,
+  tokenAccountData,
+} from "./testing";
 
 const TAKER = address(testAddress(42));
 const MINT = testAddress(77);
@@ -192,6 +201,11 @@ describe("assertAllowedSwapInstructions (B1.1)", () => {
     ]);
     await expect(assertAllowedSwapInstructions(more, x)).rejects.toThrow(/above the capped amount/);
 
+    // n3: a wSOL top-up hidden in the cleanup instruction counts toward the cap too.
+    const cleanupTopUp = fresh();
+    cleanupTopUp.cleanupInstruction = { ...(cleanupTopUp.setupInstructions[2] as JupiterInstruction) };
+    await expect(assertAllowedSwapInstructions(cleanupTopUp, x)).rejects.toThrow(/above the capped amount/);
+
     const twice = fresh();
     twice.otherInstructions.push(twice.setupInstructions[2] as JupiterInstruction);
     await expect(assertAllowedSwapInstructions(twice, x)).rejects.toThrow(/above the capped amount/);
@@ -276,11 +290,19 @@ describe("buildCappedBuy", () => {
     const out = await pending;
     expect(build).toHaveBeenCalledOnce();
     expect(build.mock.calls[0]?.[0]).toMatchObject({ amount: LAMPORTS, taker: TAKER, slippageBps: 300 });
-    expect(calls.map((c) => c.method)).toEqual(["getMultipleAccounts", "getMultipleAccounts", "simulateTransaction"]);
-    const sim = calls[2]?.params[1] as { accounts: { addresses: string[]; encoding: string } };
+    // ALTs (jsonParsed), swap writable accounts (B1-r), balances before, then the simulation.
+    expect(calls.map((c) => c.method)).toEqual([
+      "getMultipleAccounts",
+      "getMultipleAccounts",
+      "getMultipleAccounts",
+      "simulateTransaction",
+    ]);
+    const sim = calls[3]?.params[1] as { accounts: { addresses: string[]; encoding: string } };
     expect(sim).toMatchObject({ sigVerify: false, replaceRecentBlockhash: true, encoding: "base64" });
     expect(sim.accounts.encoding).toBe("base64");
     expect(sim.accounts.addresses[0]).toBe(TAKER);
+    const { wsol } = await takerTokenAccounts(TAKER, address(MINT));
+    expect(sim.accounts.addresses[1]).toBe(wsol);
     expect(out.computeUnitLimit).toBe(216_000);
     expect(out.simulatedUnits).toBe(180_000n);
     expect(out.simulatedOut).toBe(MOCK_MIN_OUT);
@@ -293,6 +315,82 @@ describe("buildCappedBuy", () => {
   it("B1.3: refuses when the simulation spends more SOL than the cap allows", async () => {
     const { out } = await run({ spend: maxSpendLamports(LAMPORTS) + 1n });
     await expect(out).rejects.toThrow(/spend/);
+  });
+
+  it("B1-r attack 1: refuses spending pre-existing wSOL beyond the cap (SOL delta of the taker alone looks fine)", async () => {
+    // The taker already holds 5 SOL as wSOL. The route takes 2 SOL more than the cap from it, then CloseAccount
+    // refunds the rest to the system account, so the system account alone loses only ≈ the cap.
+    const extra = 2_000_000_000n;
+    const wsolBefore = 2_039_280n + 5_000_000_000n;
+    const { out } = await run({
+      wsolBefore,
+      wsolAfter: null,
+      // Net change of the system account: −fee − cap − extra + wsolBefore refunded on close; the pot (system +
+      // wSOL) loses cap + extra + fee, above the bound.
+      spend: 5_000n + LAMPORTS + extra - wsolBefore,
+    });
+    await expect(out).rejects.toThrow(/spend/);
+  });
+
+  it("B1-r: the same route without the extra wSOL draw passes", async () => {
+    const wsolBefore = 2_039_280n + 5_000_000_000n;
+    const { out } = await run({ wsolBefore, wsolAfter: null, spend: 5_000n - wsolBefore + LAMPORTS });
+    await expect(out).resolves.toMatchObject({ simulatedOut: MOCK_MIN_OUT });
+  });
+
+  it("B1-r attack 2: refuses a swap that writes another token account the taker owns (e.g. USDC)", async () => {
+    const usdcAta = testAddress(123);
+    const handlers = await mockBuyChain({
+      taker: TAKER,
+      mint: MINT,
+      lamports: LAMPORTS,
+      tables: TABLES(),
+      accounts: {
+        [usdcAta]: {
+          lamports: 2_039_280n,
+          owner: TOKEN_2022_PROGRAM_ADDRESS,
+          data: tokenAccountData(testAddress(124), TAKER, 1_000_000_000n),
+        },
+      },
+    });
+    const { rpc, calls } = mockSolanaRpc(handlers);
+    await expect(
+      buildCappedBuy({
+        jupiter: {
+          build: async (p) => {
+            const b = await mockJupiterBuild({ taker: p.taker, mint: p.outputMint, lamports: p.amount });
+            b.swapInstruction.accounts.push({ pubkey: usdcAta, isSigner: false, isWritable: true });
+            return b;
+          },
+        },
+        rpc: rpc as unknown as BuyRpc,
+        taker: TAKER,
+        mint: MINT,
+        lamports: LAMPORTS,
+        slippageBps: 300,
+        memo: MEMO,
+      }),
+    ).rejects.toThrow(/another token account of the taker/);
+    expect(calls.map((c) => c.method)).not.toContain("simulateTransaction");
+  });
+
+  it("B1-r: a writable token account owned by someone else (a pool vault) is fine", async () => {
+    const vault = testAddress(12); // in the mock route, writable
+    const { out } = await run({
+      accounts: {
+        [vault]: {
+          lamports: 2_039_280n,
+          owner: TEST_PROGRAMS.token,
+          data: tokenAccountData(MINT, testAddress(125), 9_000_000_000n),
+        },
+      },
+    });
+    await expect(out).resolves.toBeDefined();
+  });
+
+  it("n5: the rent bound follows the simulated size of a new output ATA", () => {
+    expect(rentExemptLamports(165)).toBe(2_039_280n);
+    expect(rentExemptLamports(170)).toBe(2_074_080n); // Token-2022 ATA with ImmutableOwner
   });
 
   it("B1.3: refuses when the simulation delivers fewer tokens than min out", async () => {
@@ -338,8 +436,9 @@ describe("helpers", () => {
     expect(swapComputeUnitLimit(null)).toBe(SWAP_CU_LIMIT_MAX);
     expect(swapComputeUnitLimit(5_000_000n)).toBe(SWAP_CU_LIMIT_MAX);
   });
-  it("bounds the spend: cap + 2 ATA rents + base fee + priority cap at max CU", () => {
-    expect(maxSpendLamports(1_000n)).toBe(1_000n + 2n * 2_039_280n + 5_000n + 1_400_000n);
+  it("bounds the spend: cap + new output ATA rent + base fee + priority cap at max CU", () => {
+    expect(maxSpendLamports(1_000n, 2_039_280n)).toBe(1_000n + 2_039_280n + 5_000n + 1_400_000n);
+    expect(maxSpendLamports(1_000n, 0n)).toBe(1_000n + 5_000n + 1_400_000n);
   });
   it("explains common simulation failures without echoing logs", () => {
     expect(explainSimulation({ InstructionError: [0, "InsufficientFundsForRent"] }, null)).toMatch(/not enough SOL/);

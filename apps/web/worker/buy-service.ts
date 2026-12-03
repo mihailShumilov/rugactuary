@@ -29,7 +29,7 @@ import {
 } from "@rug-actuary/solana";
 import { type Address, address, createSolanaRpc, type GetEpochInfoApi, isAddress, type Rpc } from "@solana/kit";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { consumeDailyBudget } from "./guards";
+import { clientDailyKey, consumeDailyBudget, dailyBudgetLeft } from "./guards";
 import { checkSolPrice, latestReferencePrice, type ReferencePrice } from "./sol-price-check";
 import { buyQuoteFor, TokenApiFailure } from "./token";
 
@@ -174,7 +174,7 @@ export type CappedBuyOutcome = {
 export async function prepareCappedBuy(
   env: BuyBindings,
   deps: BuyDeps,
-  req: { mint: string; account: Address; budgetUsd: number; amountUsd?: number },
+  req: { mint: string; account: Address; budgetUsd: number; amountUsd?: number; clientIp?: string },
 ): Promise<CappedBuyOutcome> {
   const quote = await deps.quotes(env).quote(req.mint, deps.now());
   const decision = decideBuy(quote, req.budgetUsd);
@@ -187,8 +187,12 @@ export async function prepareCappedBuy(
       "fixtures_no_transaction",
       "fixtures: no transaction. this is synthetic offline data; a capped buy is built only in live mode.",
     );
-  if (!(await consumeDailyBudget(env, "build", deps.now())))
+  // Daily caps (review n2): checked here, counted only once a build has passed simulation.
+  const ipKey = await clientDailyKey(req.clientIp ?? "unknown", deps.now());
+  if (!(await dailyBudgetLeft(env, "build", deps.now())))
     throw new BuyFailure(503, "daily_cap", "capped buys are paused for today. try again tomorrow.");
+  if (!(await dailyBudgetLeft(env, ipKey, deps.now())))
+    throw new BuyFailure(429, "daily_cap_client", "you reached today's limit of capped quotes. try again tomorrow.");
 
   const jupiter = deps.jupiter(env);
   const rpc = deps.rpc(env);
@@ -211,7 +215,8 @@ export async function prepareCappedBuy(
         "the SOL price could not be verified right now, so no transaction was built. try again shortly.",
       );
     }
-    const solPriceUsd = price.usd;
+    // Review n1: convert with the higher of the two prices, so the lamports are worth ≤ the cap at either price.
+    const solPriceUsd = Math.max(price.usd, price.refUsd);
     const lamports = usdToLamports(amount.amountUsd, solPriceUsd);
     // Defence in depth: the lamports are worth at most the capped amount, which is at most S*.
     if (lamports <= 0n || lamportsToUsd(lamports, solPriceUsd) > decision.sStar)
@@ -231,6 +236,8 @@ export async function prepareCappedBuy(
       slippageBps: BUY_SLIPPAGE_BPS,
       memo,
     });
+    await Promise.all([consumeDailyBudget(env, "build", deps.now()), consumeDailyBudget(env, ipKey, deps.now())]);
+
     return {
       transaction: built.wire,
       message: buyConfirmMessage(decision, amount.amountUsd),

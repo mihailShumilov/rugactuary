@@ -136,7 +136,11 @@ export async function assertAllowedSwapInstructions(
   for (const ix of b.otherInstructions) await checkHelper(ix, c, "other");
   // At most the capped lamports may be wrapped in total.
   let wrapped = 0n;
-  for (const ix of [...b.setupInstructions, ...b.otherInstructions])
+  for (const ix of [
+    ...b.setupInstructions,
+    ...(b.cleanupInstruction ? [b.cleanupInstruction] : []),
+    ...b.otherInstructions,
+  ])
     if (ix.programId === SYSTEM_PROGRAM_ADDRESS) wrapped += new DataView(bytesOf(ix).buffer).getBigUint64(4, true);
   if (wrapped > x.lamports) reject("SOL transfers above the capped amount");
 }

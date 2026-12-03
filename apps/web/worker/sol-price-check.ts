@@ -19,7 +19,7 @@ export const PRICE_MAX_LAG = 1_500;
 export type ChainTip = { absoluteSlot: bigint; blockHeight: bigint };
 export type ReferencePrice = { usd: number; observedAt: number };
 
-export type PriceVerdict = { ok: true; usd: number } | { ok: false; reason: string };
+export type PriceVerdict = { ok: true; usd: number; refUsd: number } | { ok: false; reason: string };
 
 function fresh(blockId: number, tip: bigint): boolean {
   const lag = tip - BigInt(blockId);
@@ -45,7 +45,7 @@ export function checkSolPrice(a: {
     return { ok: false, reason: "no recent reference SOL price" };
   if (Math.abs(px - ref.usd) / ref.usd > SOL_PRICE_MAX_DIVERGENCE)
     return { ok: false, reason: "SOL prices disagree by more than 3%" };
-  return { ok: true, usd: px };
+  return { ok: true, usd: px, refUsd: ref.usd };
 }
 
 /** Latest CoinGecko SOL/USD stored by the engine, or null. */

@@ -64,6 +64,7 @@ export function buyRoutes(deps: BuyDeps = defaultDeps) {
       mint: parseMint(req.mint),
       account: parseAccount(req.account),
       budgetUsd: req.budget_usd,
+      clientIp: clientIp((n) => c.req.header(n)),
       ...(req.amount_usd === undefined ? {} : { amountUsd: req.amount_usd }),
     });
     const body = BuyBuildResponse.parse({

@@ -1,7 +1,33 @@
 import { describe, expect, it, vi } from "vitest";
-import { allowedByLimiter, BodyTooLarge, consumeDailyBudget, DAILY_CAPS, readBodyCapped } from "./guards";
+import {
+  allowedByLimiter,
+  BodyTooLarge,
+  clientDailyKey,
+  consumeDailyBudget,
+  DAILY_CAPS,
+  dailyBudgetLeft,
+  readBodyCapped,
+} from "./guards";
 import { checkSolPrice } from "./sol-price-check";
 import { fakeD1 } from "./test-helpers";
+
+describe("per-client daily key and read-only check (n2)", () => {
+  it("hashes day|ip (no raw IP), changes daily, and prunes old rows on a counted build", async () => {
+    const day = 1_796_284_800;
+    const k1 = await clientDailyKey("203.0.113.7", day);
+    expect(k1).toMatch(/^build_ip:[0-9a-f]{16}$/);
+    expect(k1).not.toContain("203");
+    expect(await clientDailyKey("203.0.113.7", day + 86_400)).not.toBe(k1);
+    const db = fakeD1();
+    const env = { MODE: "live", DB: db };
+    db.counts.set("2026-11-01|build_ip:old", 3);
+    expect(await dailyBudgetLeft(env, k1, day)).toBe(true);
+    db.counts.set(`2026-12-03|${k1}`, DAILY_CAPS.build_ip);
+    expect(await dailyBudgetLeft(env, k1, day)).toBe(false);
+    expect(await consumeDailyBudget(env, "build", day)).toBe(true);
+    expect(db.counts.has("2026-11-01|build_ip:old")).toBe(false);
+  });
+});
 
 function streamed(chunks: number[]): Request {
   const body = new ReadableStream<Uint8Array>({
@@ -58,7 +84,7 @@ describe("checkSolPrice", () => {
   const tip = { absoluteSlot: 1_000_000n, blockHeight: 900_000n };
   const ok = { jupiter: { usdPrice: 150, blockId: 999_900 }, tip, reference: { usd: 151, observedAt: 0 }, nowS: 60 };
   it("accepts a fresh, in-band price close to CoinGecko", () => {
-    expect(checkSolPrice(ok)).toEqual({ ok: true, usd: 150 });
+    expect(checkSolPrice(ok)).toEqual({ ok: true, usd: 150, refUsd: 151 });
   });
   it("refuses out of band, stale, divergent, unreferenced, or with no chain tip", () => {
     expect(checkSolPrice({ ...ok, jupiter: { usdPrice: 20, blockId: 999_900 } }).ok).toBe(false);

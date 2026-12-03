@@ -184,11 +184,25 @@ export async function mockBuyChain(a: {
   logs?: string[];
   altOwner?: string;
   deactivationSlot?: string;
+  /** Extra existing accounts (e.g. another token account of the taker) returned by base64 lookups. */
+  accounts?: Record<string, { lamports: bigint; owner: string; data: [string, "base64"] }>;
+  /** The taker's wSOL ATA before / after the simulation (null = does not exist). */
+  wsolBefore?: bigint | null;
+  wsolAfter?: bigint | null;
 }) {
   const pre = a.preLamports ?? 10_000_000_000n;
   const spend = a.spend ?? a.lamports + 2_039_280n + 5_000n;
   const out = a.out ?? MOCK_MIN_OUT;
   const outAta: Address = await associatedTokenAddress(address(a.taker), address(a.mint), TOKEN_PROGRAM_ADDRESS);
+  const wsolAta: Address = await associatedTokenAddress(
+    address(a.taker),
+    address(WSOL_MINT_ADDRESS),
+    TOKEN_PROGRAM_ADDRESS,
+  );
+  const wsolAccount = (lamports: bigint | null | undefined) =>
+    lamports === null || lamports === undefined
+      ? null
+      : account(lamports, TOKEN_PROGRAM_ADDRESS, tokenAccountData(WSOL_MINT_ADDRESS, a.taker, lamports - 2_039_280n));
   const handlers: Record<string, Handler> = {
     getMultipleAccounts: (params) => {
       const [keys, cfg] = params as [string[], { encoding: string }];
@@ -222,7 +236,12 @@ export async function mockBuyChain(a: {
         };
       return {
         context: { slot: 1 },
-        value: keys.map((k) => (k === a.taker ? account(pre, SYSTEM_PROGRAM_ADDRESS) : null)),
+        value: keys.map((k) => {
+          if (k === a.taker) return account(pre, SYSTEM_PROGRAM_ADDRESS);
+          if (k === wsolAta) return wsolAccount(a.wsolBefore);
+          const extra = a.accounts?.[k];
+          return extra ? account(extra.lamports, extra.owner, extra.data) : null;
+        }),
       };
     },
     simulateTransaction: (params) => {
@@ -233,8 +252,11 @@ export async function mockBuyChain(a: {
           ? account(pre - spend, SYSTEM_PROGRAM_ADDRESS)
           : k === outAta
             ? account(2_039_280n, TOKEN_PROGRAM_ADDRESS, tokenAccountData(a.mint, a.taker, out))
-            : null,
+            : k === wsolAta
+              ? wsolAccount(a.wsolAfter)
+              : null,
       );
+
       return simulationResult(a.units ?? 150_000, a.simErr ?? null, a.logs ?? [], a.simErr ? null : accounts);
     },
   };

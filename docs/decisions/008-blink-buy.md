@@ -63,15 +63,26 @@ anything is returned:
    lamports in total; Associated Token `CreateIdempotent` with payer = owner = taker, mint ∈ {wSOL, token}, token
    program ∈ {Token, Token-2022} and the derived ATA address; Token / Token-2022 `SyncNative` on the taker's wSOL ATA;
    `CloseAccount` of the taker's wSOL ATA with destination = owner = taker. Approve, SetAuthority, Transfer and any
-   other program are refused.
+   other program are refused. The wrapped-SOL sum covers setup, cleanup and other instructions (review n3).
 3. Lookup tables are read on-chain through Helius (`getMultipleAccounts`, jsonParsed): owned by
    `AddressLookupTab1e1111111111111111111111111`, not deactivated, and Jupiter's list must be a prefix of the
    on-chain list (tables only grow). The transaction is compiled with the on-chain lists, never Jupiter's map.
-4. Balance delta: the taker's lamports and output-token balances (Token and Token-2022 ATAs) are read before
-   (`getMultipleAccounts`, base64), the simulation returns their post state (`accounts: { addresses, encoding:
-   "base64" }`), and the build is refused unless SOL spent ≤ capped lamports + 2 × 2,039,280 (two token-account
-   rents) + 5,000 (base fee) + 1,400,000 (priority fee at our 1,000,000 µlamports/CU cap and the max CU limit), and
-   tokens received ≥ `otherAmountThreshold`.
+4. Swap accounts (review B1-r): the taker signs the swap instruction, so it is the transfer authority of every
+   token account the taker owns. All writable non-signer accounts of `swapInstruction` are read (`getMultipleAccounts`,
+   base64); any account owned by Token or Token-2022 whose owner field (bytes 32..64) is the taker must be the
+   taker's wSOL ATA or the output ATA (Token or Token-2022), else the build is refused before simulation. This stops
+   a route from moving another holding (e.g. USDC). Accounts that do not exist yet are created in setup and hold
+   nothing of the taker's.
+5. Balance delta: the taker's system account, the taker's wSOL ATA and the output-token ATAs (Token and Token-2022)
+   are read before (`getMultipleAccounts`, base64), and the simulation returns their post state (`accounts: {
+   addresses, encoding: "base64" }`). The system account and the wSOL ATA count as one SOL pot, so spending
+   pre-existing wSOL beyond the cap is caught even when `CloseAccount` refunds the rest to the system account. The
+   build is refused unless (system + wSOL lamports before) − (after) ≤ capped lamports + rent of a newly created
+   output ATA + 5,000 (base fee) + 1,400,000 (priority fee at our 1,000,000 µlamports/CU cap and the max CU limit),
+   and tokens received ≥ `otherAmountThreshold`. The rent term (review n5) comes from the simulated size of the new
+   output ATA: `(len + 128) × 3,480 × 2` lamports, the rent-exempt minimum at the current fixed rent rate, so a
+   Token-2022 ATA with extensions (170+ bytes) is covered, not only 165 bytes. The wSOL ATA's rent is inside the pot,
+   so it needs no allowance.
 Jupiter's HTTP error text is never shown; it maps to a fixed set of messages (review m7).
 
 **Blink details.** Headers on every Actions response (errors included, including the global `/api` 429): CORS `*`,
@@ -100,12 +111,20 @@ header forces a CORS preflight that this route never answers), plus the Origin c
 64 KB counted while streaming; upstream failures replaced by a generic JSON-RPC error, so the Helius URL and key
 never reach a response or a log.
 
+**SOL price for the conversion** (review n1). After the Jupiter / CoinGecko check passes, the capped USD amount is
+converted to lamports at the higher of the two prices, so the lamports are worth at most the cap at either price.
+
 **Rate limits and kill switch.** Workers Rate Limiting bindings, per IP and per Cloudflare location: `BUY_LIMITER`
 10/min for the Blink POST and `/api/buy/build` (Jupiter's free key is about 1 RPS; `/build` results are cached 15 s
 per mint/amount/taker), `RPC_LIMITER` 60/min. They fail closed: a limiter error, or a missing binding outside
 fixtures, refuses the request (review m3). On top, a global per-UTC-day counter in D1 (`web_daily_usage`, one UPSERT
 per request; D1 is the only store the web Worker already binds, so no Durable Object or KV was added) stops RPC
 relays at 20,000/day and builds at 2,000/day (503 until the next UTC day). D1 missing or failing also refuses.
+Builds are checked before any upstream call but counted only after a build has passed simulation (review n2), so
+failing requests do not burn the day's budget (the per-minute limiter still bounds them). A per-client sub-cap of
+50 successful builds per UTC day (429 `daily_cap_client`) uses the key `build_ip:<first 16 hex of
+SHA-256("day|ip")>`; no raw IP is stored, the hash changes daily, and rows older than 7 days are deleted.
+
 To stop everything at once, lower `DAILY_CAPS` in `worker/guards.ts` or set today's row high with
 `wrangler d1 execute`.
 
