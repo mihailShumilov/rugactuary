@@ -8,6 +8,7 @@ import { RiskHero } from "@/components/token/risk-hero";
 import { SizingCalculator } from "@/components/token/sizing-calculator";
 import { AddressChip, Banner, Card, formatTime, Sticker } from "@/components/token/ui";
 import { Button } from "@/components/ui/button";
+import { fetchHealth } from "@/lib/api";
 import { ApiError, type OkReport, tokenQuery } from "@/lib/token-api";
 
 const SlippageCurve = lazy(() => import("@/components/token/slippage-curve"));
@@ -15,44 +16,45 @@ const SurvivalCurve = lazy(() => import("@/components/token/survival-curve"));
 
 export const Route = createFileRoute("/t/$mint")({ component: TokenPage });
 
-function ChartSkeleton({ label }: { label: string }) {
-  return (
-    <div
-      role="status"
-      aria-label={label}
-      className="h-[22rem] animate-pulse rounded-lg border-2 border-border bg-surface-2"
-    />
-  );
+/** Same radius as `Card`, so loading and loaded blocks match. */
+const SKELETON = "animate-pulse rounded-lg border-2 border-border bg-surface-2 md:rounded-xl";
+
+/** `size` carries the measured height of the loaded chart card, so the swap does not shift the page. */
+function ChartSkeleton({ label, size }: { label: string; size: string }) {
+  return <div role="status" aria-label={label} className={`${SKELETON} ${size}`} />;
 }
 
-/** Same blocks and heights as the loaded page, so nothing jumps. */
+/** Hero-shaped until the status is known, in a box as tall as the shortest final page (no footer jump). */
 function PageSkeleton() {
   return (
-    <div role="status" aria-label="Loading the risk report" className="grid gap-6 lg:grid-cols-12">
-      <div className="h-[26rem] animate-pulse rounded-xl border-2 border-border bg-surface-2 lg:col-span-7" />
-      <div className="h-[26rem] animate-pulse rounded-xl border-2 border-border bg-surface-2 lg:col-span-5" />
-      <div className="h-[22rem] animate-pulse rounded-xl border-2 border-border bg-surface-2 lg:col-span-6" />
-      <div className="h-[22rem] animate-pulse rounded-xl border-2 border-border bg-surface-2 lg:col-span-6" />
+    <div className="min-h-[80dvh]">
+      <div role="status" aria-label="Loading the risk report" className={`${SKELETON} h-[30rem] max-w-3xl`} />
     </div>
   );
 }
 
 function Notice({ title, children, tone }: { title: string; children: React.ReactNode; tone?: "alert" }) {
   return (
-    <Card shadow="pink" role={tone === "alert" ? "alert" : undefined} className="max-w-2xl">
-      <Sticker>{title}</Sticker>
-      <div className="mt-4 space-y-3 text-base">{children}</div>
-      <Button asChild className="mt-6">
-        <Link to="/">check another token</Link>
-      </Button>
-    </Card>
+    <div className="min-h-[80dvh]">
+      <Card shadow="pink" role={tone === "alert" ? "alert" : undefined} className="min-h-[30rem] max-w-3xl">
+        <Sticker>{title}</Sticker>
+        <div className="mt-4 space-y-3 text-base">{children}</div>
+        <Button asChild className="mt-6">
+          <Link to="/">check another token</Link>
+        </Button>
+      </Card>
+    </div>
   );
 }
 
-function ModeBanner({ mode, at }: { mode: OkReport["mode"]; at: number }) {
-  if (mode === "fixtures")
-    return <Banner>synthetic demo data: every token, number and receipt here is invented</Banner>;
-  if (mode === "replay") return <Banner>replay mode: showing stored data as of {formatTime(at)}</Banner>;
+/** Mode comes from /api/health, not from the report, so the banner (and its reserved height) is known early. */
+function ModeBanner({ generatedAt }: { generatedAt: number | undefined }) {
+  const health = useQuery({ queryKey: ["health"], queryFn: fetchHealth });
+  if (health.isPending) return <div aria-hidden className="h-10" />;
+  const mode = health.data?.mode;
+  if (mode === "fixtures") return <Banner>synthetic demo data · every number here is invented</Banner>;
+  if (mode === "replay")
+    return <Banner>replay mode · stored data{generatedAt ? ` as of ${formatTime(generatedAt)}` : ""}</Banner>;
   return null;
 }
 
@@ -63,7 +65,7 @@ function TokenPage() {
 
   return (
     <>
-      {q.data ? <ModeBanner mode={q.data.mode} at={q.data.generated_at} /> : null}
+      <ModeBanner generatedAt={q.data?.generated_at} />
       <div className="mx-auto max-w-content px-4 py-8 md:px-6 md:py-12">
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -124,32 +126,37 @@ function TokenPage() {
   );
 }
 
+/** Two columns from lg (hero + flags | sizing + slippage), so neither column leaves a dead gap; mobile reads in `order`. */
 function Report({ report, xray }: { report: OkReport; xray: boolean }) {
   return (
     <div className="grid items-start gap-6 md:gap-8 lg:grid-cols-12">
-      <div className="lg:col-span-7">
-        <RiskHero report={report} xray={xray} />
+      <div className="contents lg:col-span-7 lg:flex lg:flex-col lg:gap-8">
+        <div className="order-1">
+          <RiskHero report={report} xray={xray} />
+        </div>
+        <div className="order-4">
+          <DriverList drivers={report.drivers} />
+        </div>
       </div>
-      <div className="lg:col-span-5">
-        <SizingCalculator report={report} xray={xray} />
+      <div className="contents lg:col-span-5 lg:flex lg:flex-col lg:gap-8">
+        <div className="order-2">
+          <SizingCalculator report={report} xray={xray} />
+        </div>
+        <div className="order-3">
+          <Suspense fallback={<ChartSkeleton label="Loading slippage chart" size="h-[31.25rem]" />}>
+            <SlippageCurve report={report} />
+          </Suspense>
+        </div>
       </div>
-      <div className="lg:col-span-6">
-        <Suspense fallback={<ChartSkeleton label="Loading slippage chart" />}>
-          <SlippageCurve report={report} />
-        </Suspense>
-      </div>
-      <div className="lg:col-span-6">
-        <DriverList drivers={report.drivers} />
-      </div>
-      <div className="lg:col-span-12">
-        <Suspense fallback={<ChartSkeleton label="Loading cohort chart" />}>
+      <div className="order-5 lg:col-span-12">
+        <Suspense fallback={<ChartSkeleton label="Loading cohort chart" size="h-[33.5rem] md:h-[29.5rem]" />}>
           <SurvivalCurve cohort={report.cohort} />
         </Suspense>
       </div>
-      <div className="lg:col-span-12">
+      <div className="order-6 lg:col-span-12">
         <DataXray report={report} open={xray} />
       </div>
-      <div className="lg:col-span-12">
+      <div className="order-7 lg:col-span-12">
         <CommitReceipt report={report} />
       </div>
     </div>

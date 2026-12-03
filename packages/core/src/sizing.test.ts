@@ -53,16 +53,28 @@ describe("sizing (hand-computed)", () => {
 
   it("EL and Tail with constant-product slippage (f = 0)", () => {
     // reserve_t0 $100,000: entry/survivor-exit side y = $50,000; collapse threshold $15,000 → side $7,500.
-    // S = 1,000, p = 0.5, LGD = 0.9, Ls = 0.1:
-    //   slip_in(1,000)            = 1,000 / 51,000         = 1/51
-    //   dead:  0.9 + 0.1·slip_out_dead(100) = 0.9 + 0.1·100/7,600 = 0.9 + 1/760
-    //   alive: 0.1 + 0.9·slip_out(900)      = 0.1 + 0.9·900/50,900 = 0.1 + 81/5,090
-    //   EL = 1,000·(1/51 + 0.5·(0.9 + 1/760) + 0.5·(0.1 + 81/5,090)) = 527.8743…
+    // S = 1,000, p = 0.5, LGD = 0.9, Ls = 0.1. Entry slippage compounds (ADR 005): held value H = S·(1 − slip_in).
+    //   slip_in(1,000) = 1,000 / 51,000 = 1/51 → H = 1,000·50/51
+    //   dead:  0.9 + 0.1·slip_out_dead(0.1·H),  slip_out_dead(z) = z / (7,500 + z)
+    //   alive: 0.1 + 0.9·slip_out(0.9·H),       slip_out(z)      = z / (50,000 + z)
+    //   EL = 1,000·(1/51 + (50/51)·(0.5·dead + 0.5·alive))
     const x = input();
-    const el = 1_000 * (1 / 51 + 0.5 * (0.9 + 1 / 760) + 0.5 * (0.1 + 81 / 5_090));
+    const h = (1_000 * 50) / 51;
+    const dead = 0.9 + 0.1 * ((0.1 * h) / (7_500 + 0.1 * h));
+    const alive = 0.1 + 0.9 * ((0.9 * h) / (50_000 + 0.9 * h));
+    const el = 1_000 * (1 / 51 + (50 / 51) * (0.5 * dead + 0.5 * alive));
     expect(expectedLoss(x, 1_000)).toBeCloseTo(el, 9);
-    // Tail(1,000) = 1,000·(1/51 + 0.98 + 0.02·slip_out_dead(20)) = 1,000·(1/51 + 0.98 + 0.02·20/7,520)
-    expect(tailLoss(x, 1_000)).toBeCloseTo(1_000 * (1 / 51 + 0.98 + (0.02 * 20) / 7_520), 9);
+    // Tail(1,000) = 1,000·(1/51 + (50/51)·(0.98 + 0.02·slip_out_dead(0.02·H)))
+    const tail = 1_000 * (1 / 51 + (50 / 51) * (0.98 + 0.02 * ((0.02 * h) / (7_500 + 0.02 * h))));
+    expect(tailLoss(x, 1_000)).toBeCloseTo(tail, 9);
+  });
+
+  it("losses compound: EL(S) ≤ S and Tail(S) ≤ S even at LGD_p90 = 1", () => {
+    const x = input({ lgd: 1, lgdP90: 1, p: 1 });
+    for (const s of [100, 1_000, 2_000]) {
+      expect(tailLoss(x, s)).toBeLessThanOrEqual(s + 1e-9);
+      expect(expectedLoss(x, s)).toBeLessThanOrEqual(s + 1e-9);
+    }
   });
 
   it("S* is the largest cent with EL ≤ B", () => {

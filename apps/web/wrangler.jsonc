@@ -17,7 +17,15 @@
   // m4): /api/status reads gate usage the engine records in D1.
   "r2_buckets": [{ "binding": "PUBLIC", "bucket_name": "rugactuary-public" }],
   // COMMITTER_ADDRESS is public (the committer's fee payer), shown in the verify one-liner.
-  "vars": { "MODE": "live", "COMMITTER_ADDRESS": "Bbjw92wJBskZK3obt5FyELXvGa9uiWwiSoj8Jfi2ytMN" },
+  "vars": {
+    "MODE": "live",
+    "COMMITTER_ADDRESS": "Bbjw92wJBskZK3obt5FyELXvGa9uiWwiSoj8Jfi2ytMN",
+    "PUBLIC_BASE_URL": "https://rugactuary.com"
+  },
+  "routes": [
+    { "pattern": "rugactuary.com", "custom_domain": true },
+    { "pattern": "www.rugactuary.com", "custom_domain": true }
+  ],
   // Per-IP limit on /api/* (BUILD_SPEC §12): 120 requests per 60 s per Cloudflare location.
   // Per-IP limits for tx building (Blink POST, /api/buy/build) and the /api/rpc proxy (BUILD_SPEC §13): must match
   // BUY_RATE_LIMIT (worker/actions.ts) and RPC_RATE_LIMIT (worker/rpc-proxy.ts).
@@ -31,10 +39,11 @@
   "env": {
     "fixtures": {
       "vars": { "MODE": "fixtures" },
+      "routes": [],
+      "workers_dev": true,
       "d1_databases": [],
       "r2_buckets": [],
       "ratelimits": []
     }
   }
-  // routes / custom_domain: add when the domain is bought
 }

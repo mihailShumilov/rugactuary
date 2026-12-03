@@ -41,6 +41,20 @@ const utc = new Intl.DateTimeFormat("en-GB", {
   hourCycle: "h23",
 });
 
+const utcShort = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "UTC",
+  hourCycle: "h23",
+});
+
+/** "6 Dec 22:17" (the unit, UTC, goes in the label). */
+export function fmtUtcShort(unix: number): string {
+  return utcShort.format(new Date(unix * 1000)).replace(",", "");
+}
+
 /** "3 Dec 2026, 10:17 UTC" */
 export function fmtUtc(unix: number | null | undefined): string {
   return unix === null || unix === undefined ? "—" : `${utc.format(new Date(unix * 1000))} UTC`;

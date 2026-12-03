@@ -187,7 +187,7 @@ def add_args(p: argparse.ArgumentParser) -> None:
 
 
 def run(args: argparse.Namespace) -> int:
-    df = load_rows(args.data)
+    df = load_rows(args.data)  # refuses backfill rows: ADR 007 rows are descriptive only, never training data
     if args.cuts:
         cj = json.loads(args.cuts.read_text())
         cuts = Cuts(int(cj["T_a"]), int(cj["T_cut"]), int(cj["T_end"]))
@@ -201,6 +201,7 @@ def run(args: argparse.Namespace) -> int:
         "rows": df.height,
         "synthetic": bool(args.synthetic),
     }
+    meta["backfill_rows"] = df.filter(pl.col("source") == "backfill").height  # always 0; export refuses > 0
     fitted = train(df, cuts, cfg, rationale, meta)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(fitted, allow_nan=False) + "\n")

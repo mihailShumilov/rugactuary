@@ -22,6 +22,7 @@ import {
   fmtInterval,
   fmtScore,
   fmtUtc,
+  fmtUtcShort,
   shortHash,
 } from "@/lib/format";
 
@@ -36,8 +37,10 @@ function TrackRecordPage() {
   const tr = useQuery(trackRecordQuery);
   return (
     <div className="mx-auto max-w-content px-4 py-10 md:px-6 md:py-14">
-      <p className="font-mono text-xs uppercase tracking-widest text-accent">Proof</p>
-      <h1 className="mt-3 text-xl font-medium">Track record</h1>
+      <span className="sticker-settle inline-block -rotate-3 rounded-md border-2 border-sticker-ink bg-sticker-yellow px-3 py-1 font-mono text-xs font-extrabold uppercase tracking-widest text-ink">
+        Proof
+      </span>
+      <h1 className="mt-3 text-2xl font-extrabold tracking-tight">track record</h1>
       <p className="mt-3 max-w-3xl text-base text-muted">
         Every forecast is committed on Solana before its outcome can be known. This page lists the commitments, the
         outcomes and how well the committed probabilities were calibrated, under the pre-registered protocol P1.
@@ -46,7 +49,7 @@ function TrackRecordPage() {
       <div aria-live="polite" aria-busy={tr.isPending}>
         {tr.isPending && <PageSkeleton />}
         {tr.isError && (
-          <div role="alert" className="mt-8 rounded-lg border bg-surface p-6">
+          <div role="alert" className="mt-8 rounded-lg border-2 bg-surface p-6">
             <p className="font-medium">Could not load the track record.</p>
             <p className="mt-1 text-sm text-muted">{tr.error.message}. Check your connection and try again.</p>
             <Button className="mt-4" variant="outline" onClick={() => void tr.refetch()}>
@@ -65,11 +68,11 @@ function PageSkeleton() {
     <div className="mt-8 space-y-4" aria-hidden>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {["a", "b", "c", "d"].map((k) => (
-          <div key={k} className="h-24 animate-pulse rounded-lg border bg-surface" />
+          <div key={k} className="h-24 animate-pulse rounded-lg border-2 bg-surface" />
         ))}
       </div>
-      <div className="h-40 animate-pulse rounded-lg border bg-surface" />
-      <div className="h-96 animate-pulse rounded-lg border bg-surface" />
+      <div className="h-40 animate-pulse rounded-lg border-2 bg-surface" />
+      <div className="h-96 animate-pulse rounded-lg border-2 bg-surface" />
     </div>
   );
 }
@@ -94,7 +97,7 @@ function TrackRecordBody({ data }: { data: TrackRecord }) {
       )}
 
       {data.empty && (
-        <section className="mt-8 rounded-lg border bg-surface p-6">
+        <section className="mt-8 rounded-lg border-2 bg-surface p-6">
           <h2 className="text-lg font-medium">No committed forecasts yet</h2>
           <p className="mt-2 text-sm text-muted">
             The first commit batch appears here once its Memo transaction confirms. Outcomes follow when each forecast
@@ -112,16 +115,16 @@ function TrackRecordBody({ data }: { data: TrackRecord }) {
           <Stat label="Committed forecasts" value={fmtInt(data.totals.committed_records)} />
           <Stat label="Resolved forecasts" value={fmtInt(data.totals.resolved_records)} />
           <Stat
-            label="Latest commit"
-            value={data.latest_commit ? fmtUtc(data.latest_commit.block_time) : "—"}
-            extra={data.latest_commit && <TxLink batch={data.latest_commit} />}
+            label="Latest commit (UTC)"
+            value={data.latest_commit?.block_time ? fmtUtcShort(data.latest_commit.block_time) : "—"}
+            extra={data.latest_commit?.explorer_url ? <TxLink batch={data.latest_commit} /> : null}
           />
         </dl>
       </section>
 
       <section className="mt-6 grid gap-4 lg:grid-cols-2">
         <ProtocolCard protocol={data.protocol} />
-        <div className="rounded-lg border bg-surface p-5">
+        <div className="rounded-lg border-2 bg-surface p-5">
           <h2 className="text-base font-medium">Verify it yourself</h2>
           <p className="mt-1 text-sm text-muted">
             The open-source verifier downloads the public batch file, recomputes the Merkle root and compares it with
@@ -155,9 +158,9 @@ function TrackRecordBody({ data }: { data: TrackRecord }) {
 
 function Stat({ label, value, extra }: { label: string; value: string; extra?: ReactNode }) {
   return (
-    <div className="rounded-lg border bg-surface p-5">
+    <div className="h-auto rounded-lg border-2 bg-surface p-5 shadow-sticker-ink">
       <dt className="text-sm text-muted">{label}</dt>
-      <dd className="mt-2 font-mono text-xl">{value}</dd>
+      <dd className="mt-2 whitespace-nowrap font-mono text-lg leading-tight">{value}</dd>
       {extra && <dd className="mt-2 text-sm">{extra}</dd>}
     </div>
   );
@@ -170,7 +173,7 @@ function TxLink({ batch }: { batch: BatchSummary }) {
       href={batch.explorer_url}
       target="_blank"
       rel="noreferrer"
-      className="inline-flex items-center gap-1 text-accent underline underline-offset-2"
+      className="inline-flex items-center gap-1 text-link underline underline-offset-2"
     >
       Solscan
       <span className="sr-only"> transaction for batch {batch.batch_id} (opens in a new tab)</span>
@@ -181,7 +184,7 @@ function TxLink({ batch }: { batch: BatchSummary }) {
 
 function ProtocolCard({ protocol }: { protocol: BatchSummary | null }) {
   return (
-    <div className="rounded-lg border bg-surface p-5">
+    <div className="rounded-lg border-2 bg-surface p-5">
       <h2 className="text-base font-medium">Protocol P1 commitment</h2>
       {protocol ? (
         <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
@@ -240,7 +243,7 @@ function HeadSection({ head }: { head: TrackRecordHead }) {
       </h2>
       {head.caveat && <p className="mt-1 text-sm text-risk-mid">{head.caveat}</p>}
 
-      <div className="mt-4 rounded-lg border bg-surface p-5">
+      <div className="mt-4 rounded-lg border-2 bg-surface p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-base font-medium">All model hashes, pooled</h3>
           <SampleBadge cell={c} />
@@ -420,7 +423,7 @@ function ModelTable({ head }: { head: TrackRecordHead }) {
                   <a
                     href={`/api/models/${c.model_hash}`}
                     title={c.model_hash ?? undefined}
-                    className="text-accent underline underline-offset-2"
+                    className="text-link underline underline-offset-2"
                   >
                     {shortHash(c.model_hash)}
                   </a>
@@ -499,7 +502,7 @@ function ValidationSection({ entries }: { entries: ValidationEntry[] }) {
       ) : (
         <ul className="mt-4 grid gap-3 md:grid-cols-3">
           {entries.map((v) => (
-            <li key={`${v.h}-${v.model_hash}`} className="rounded-lg border bg-surface p-4">
+            <li key={`${v.h}-${v.model_hash}`} className="rounded-lg border-2 bg-surface p-4">
               <p className="text-sm font-medium">
                 {HEAD_NAME[v.h]} head · <span className="font-mono text-xs">{shortHash(v.model_hash)}</span>
               </p>
@@ -523,7 +526,7 @@ function ValidationSection({ entries }: { entries: ValidationEntry[] }) {
               )}
               {v.note && <p className="mt-1 text-xs text-muted">{v.note}</p>}
               {v.report_url && (
-                <a href={v.report_url} className="mt-1 inline-block text-xs text-accent underline underline-offset-2">
+                <a href={v.report_url} className="mt-1 inline-block text-xs text-link underline underline-offset-2">
                   Report
                   <span className="sr-only">
                     {" "}
@@ -543,7 +546,7 @@ function ConfirmatorySection({ data }: { data: TrackRecord }) {
   const r = data.confirmatory.result;
   const s = data.snapshots;
   return (
-    <section aria-labelledby="confirmatory-title" className="mt-6 rounded-lg border bg-surface p-5">
+    <section aria-labelledby="confirmatory-title" className="mt-6 rounded-lg border-2 bg-surface p-5">
       <h2 id="confirmatory-title" className="text-base font-medium">
         Pre-registered confirmatory test (protocol P1 §7)
       </h2>
@@ -612,7 +615,7 @@ function SkipsSection({ data }: { data: TrackRecord }) {
 
 function ReasonList({ title, rows, empty }: { title: string; rows: { reason: string; n: number }[]; empty: string }) {
   return (
-    <div className="rounded-lg border bg-surface p-4">
+    <div className="rounded-lg border-2 bg-surface p-4">
       <h3 className="text-sm font-medium">{title}</h3>
       {rows.length === 0 ? (
         <p className="mt-2 text-sm text-muted">{empty}</p>
@@ -658,7 +661,7 @@ function BatchesSection() {
           </Button>
         </p>
       )}
-      {q.isPending && <div className="mt-4 h-64 animate-pulse rounded-lg border bg-surface" aria-hidden />}
+      {q.isPending && <div className="mt-4 h-64 animate-pulse rounded-lg border-2 bg-surface" aria-hidden />}
       {batches.length > 0 && (
         <ScrollTable label="On-chain batches, scrollable">
           <table className="w-full min-w-[760px] text-left text-sm">
@@ -703,7 +706,7 @@ function BatchesSection() {
                     <span className="flex gap-3">
                       <TxLink batch={b} />
                       {b.public_url && (
-                        <a href={b.public_url} className="text-accent underline underline-offset-2">
+                        <a href={b.public_url} className="text-link underline underline-offset-2">
                           JSONL<span className="sr-only"> file of batch {b.batch_id}</span>
                         </a>
                       )}

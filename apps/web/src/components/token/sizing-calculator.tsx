@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CappedBuy } from "@/components/wallet/capped-buy";
 import { type OkReport, sizeQuery } from "@/lib/token-api";
+import { ShareCardPreview } from "./share-card";
 import { Card, CardTitle, InfoPop } from "./ui";
 
 const PRESETS = [10, 25, 50] as const;
@@ -119,18 +120,24 @@ export function SizingCalculator({ report, xray }: { report: OkReport; xray: boo
                 <li>Loss estimates were adjusted so the loss given death is never below a survivor's loss.</li>
               ) : null}
             </ul>
-            <div className="mt-5 flex flex-wrap gap-3">
+            {/* Stable slot for the capped buy (ADR 008): the lazy wallet panel, or a disabled button when S* is $0. */}
+            <div data-slot="buy" className="mt-5 border-t-2 border-dashed border-border pt-4">
+              {s.s_star > 0 ? (
+                <CappedBuy mint={report.mint} budgetUsd={budget} expectedSStar={s.s_star} variant="inline" />
+              ) : (
+                <Button type="button" disabled title="No size fits this budget, so no capped buy">
+                  ape (capped), no size fits
+                </Button>
+              )}
+            </div>
+            <div className="mt-5 flex flex-col items-stretch gap-5 sm:flex-row sm:flex-wrap sm:items-center">
               <Button asChild variant="outline">
                 <a href={shareUrl(report)} target="_blank" rel="noreferrer">
                   share my odds card on X
                 </a>
               </Button>
+              <ShareCardPreview report={report} />
             </div>
-            {s.s_star > 0 ? (
-              <div className="mt-5 border-t-2 border-dashed border-border pt-4">
-                <CappedBuy mint={report.mint} budgetUsd={budget} expectedSStar={s.s_star} variant="inline" />
-              </div>
-            ) : null}
           </div>
         ) : (
           <div className="space-y-3">

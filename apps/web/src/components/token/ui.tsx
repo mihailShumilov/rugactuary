@@ -40,7 +40,7 @@ export function Sticker({ children, className }: { children: ReactNode; classNam
   return (
     <span
       className={cn(
-        "sticker-pop inline-block -rotate-3 rounded-md border-2 border-sticker-ink bg-sticker-yellow px-3 py-1 text-sm font-extrabold text-ink",
+        "sticker-settle inline-block -rotate-3 rounded-md border-2 border-sticker-ink bg-sticker-yellow px-3 py-1 text-sm font-extrabold text-ink",
         className,
       )}
     >
@@ -118,7 +118,7 @@ export function InfoPop({ label, children }: { label: string; children: ReactNod
         type="button"
         popoverTarget={id}
         aria-label={`Data X-ray: ${label}`}
-        className="inline-grid size-6 place-items-center rounded-full border-2 border-border bg-surface text-text hover:bg-surface-2"
+        className="inline-grid size-7 place-items-center rounded-full border-2 border-border bg-surface text-text hover:bg-surface-2"
       >
         <Info aria-hidden className="size-3.5" />
       </button>
@@ -138,7 +138,7 @@ export function Banner({ children }: { children: ReactNode }) {
   return (
     <div
       role="status"
-      className="border-b-2 border-border bg-sticker-yellow px-4 py-2 text-center text-sm font-bold text-ink"
+      className="flex h-10 items-center justify-center border-b-2 border-border bg-sticker-yellow px-4 text-center text-sm font-bold text-ink"
     >
       {children}
     </div>

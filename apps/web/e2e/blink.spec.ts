@@ -47,12 +47,20 @@ test("blink: actions.json, metadata and the fixtures POST refusal", async ({ req
 
 test("rpc proxy: allowlist enforced and offline in fixtures", async ({ request }, info) => {
   test.skip(info.project.name !== "desktop", "API-only smoke, one project is enough");
+  const app = { "x-ra-client": "web" };
+  // Not from the app (no Sec-Fetch-Site same-origin, no X-RA-Client): refused.
+  const foreign = await request.post("/api/rpc", {
+    data: { jsonrpc: "2.0", id: 1, method: "getSignatureStatuses", params: [["5".repeat(87)]] },
+  });
+  expect(foreign.status()).toBe(403);
   const bad = await request.post("/api/rpc", {
-    data: { jsonrpc: "2.0", id: 1, method: "getProgramAccounts", params: [] },
+    headers: app,
+    data: { jsonrpc: "2.0", id: 1, method: "getBalance", params: [ACCOUNT] },
   });
   expect(bad.status()).toBe(403);
   const ok = await request.post("/api/rpc", {
-    data: { jsonrpc: "2.0", id: 1, method: "getBalance", params: [ACCOUNT] },
+    headers: app,
+    data: { jsonrpc: "2.0", id: 1, method: "getSignatureStatuses", params: [["5".repeat(87)]] },
   });
   expect(ok.status()).toBe(503);
 });

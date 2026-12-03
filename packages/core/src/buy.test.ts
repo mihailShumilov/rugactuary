@@ -71,9 +71,14 @@ describe("decideBuy", () => {
       code: "stale_estimate",
     });
 
-    expect(
-      decideBuy({ ...base, prediction: { ...pred, p: 0.94, lgd: 1, lgdP90: 1, survivorLoss: 0.99 } }, 1),
-    ).toMatchObject({ ok: false, code: "no_size" });
+    // Since EL(S) ≤ S (compounded slippage, core sizing), a $1 position always fits a ≥ $1 budget: even extreme
+    // losses give S* ≥ $1 with EL within the budget, so `no_size` is a guard rather than a reachable outcome here.
+    const extreme = decideBuy({ ...base, prediction: { ...pred, p: 0.94, lgd: 1, lgdP90: 1, survivorLoss: 0.99 } }, 1);
+    expect(extreme.ok).toBe(true);
+    if (extreme.ok) {
+      expect(extreme.sStar).toBeGreaterThanOrEqual(1);
+      expect(extreme.el).toBeLessThanOrEqual(1 + 1e-9);
+    }
   });
 
   it("rejects budgets outside 1–1000 USD", () => {

@@ -42,7 +42,7 @@ do not say slot or block height, so either is accepted via one `getEpochInfo`) i
 the price is within 3% of the latest CoinGecko SOL/USD in D1 `sol_price_snapshots`, no older than 1 h. The engine
 did not fetch SOL/USD before; its collect cron now calls `simplePriceSol` through the gate once per tick (1 credit
 per 15 min, about 2.9k credits a month, category "collector") and stores it (`apps/engine/src/collector/sol-price.ts`,
-migration `0007_buy_guards`). No stored price, no buy.
+migration `0008_buy_guards`). No stored price, no buy.
 
 **Transaction.** v0 (Jupiter `/build` default, lookup tables read on-chain, see below), not v1: dial.to
 and most wallets sign v0 today. Instructions: our CU limit (simulated units × 1.2, max 1.4M), Jupiter's CU price

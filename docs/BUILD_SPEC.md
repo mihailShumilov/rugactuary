@@ -397,7 +397,7 @@ Not used in v1 (keep out of scope unless time remains): derivatives, treasuries,
 | Use | Budget | Notes |
 |---|---|---|
 | Day-1 probes | 2k | §6.7 |
-| Backfill | 0 | not used in v1 (ADR 001, Plan B): survivor-only after ~7 d and ~25–40 credits/pool |
+| Backfill | 0 | not used in v1 (ADR 001, Plan B): survivor-only after ~7 d. ADR 007 implements a capped, opt-in, descriptive-only backfill (≈ 13k credits for ~5k pools, range 9k–28k, after a pilot that must pass its gates); a run needs an explicit cap |
 | Forward collector (13 days) | 85k | ~6.5k/day; trades/range is 10–30 pages per pool per 72 h (ADR 001) |
 | Resolver | 10k | batch price checks + OHLCV at maturity |
 | On-demand UI (dev + demo + public) | 70k | cached 5 min; per-IP limits |
@@ -514,6 +514,7 @@ backfill_progress(slice_key TEXT PK, status TEXT, pools INTEGER, updated_at INTE
 
 #### C) Backfill (Workflow `BackfillWorkflow`, triggered by `POST /admin/backfill`)
 **Status: suspended (ADR 001). Megafilter drops drained pools after ~7 d, so backfilled windows are survivor-only; cost per pool is ~25–40 credits.**
+**Implemented in ADR 007 (not run):** descriptive only (never training data; export, loadModel and the protocol commit refuse a model card with backfill rows); pools created 27–96 h (max 156 h) before the run and before the forward cutoff only; one OHLCV call per pool (pre-screen from candles closed by t0, labels after t0); trades only for pre-screened points, page cap keeps points up to the last fully read chunk; reserve item 5 replaced by a per-offset 6 h volume proxy gated on precision and trade-sum agreement; `status` strict L1 (dead | unresolvable) with the L1-PI view in provenance; rows in `backfill_*` tables, exported to `datasets/F1/L1-PI/`; pilot gates before any larger run. ADR 007 wins over the steps below where they differ.
 - **Input:** date range (e.g. pools created 1 Sep → 20 Nov 2026), DEX list, slice size (6 h).
 - **Steps (each a durable `step.do` with retries):**
   1. For each time slice: `megafilterPools` with `pool_created_hour_min/max` (relative to now) and sort by creation. Paginate until empty. Verified (ADR 001): no page cap (an empty page marks the end); dead pools are listed only while < ~7 d old.
@@ -720,11 +721,12 @@ Given:
 
 ```
 Ls⁺     = max(Ls, 0)
-EL(S)   = S · [ slip_in(S)
-              + p     · ( LGD + (1−LGD)·slip_out_dead(S·(1−LGD)) )
-              + (1−p) · ( Ls⁺ + (1−Ls⁺)·slip_out(S·(1−Ls⁺)) ) ]
+H(S)    = S · (1 − slip_in(S))                // value held after entry slippage
+EL(S)   = S · [ slip_in(S) + (1 − slip_in(S)) · (
+                p     · ( LGD + (1−LGD)·slip_out_dead(H·(1−LGD)) )
+              + (1−p) · ( Ls⁺ + (1−Ls⁺)·slip_out(H·(1−Ls⁺)) ) ) ]
 S*      = max S such that EL(S) ≤ B          // binary search on [0, S_cap]
-Tail(S) = S · [ slip_in(S) + LGD_p90 + (1−LGD_p90)·slip_out_dead(S·(1−LGD_p90)) ]   // "if it dies", shown next to EL
+Tail(S) = S · [ slip_in(S) + (1 − slip_in(S)) · ( LGD_p90 + (1−LGD_p90)·slip_out_dead(H·(1−LGD_p90)) ) ]   // "if it dies", shown next to EL
 S_cap   = min( 2% of reserve_t0 , $25,000 )  // never suggest moving the pool
 ```
 - EL is an expectation over the two outcomes (ADR 005): entry slippage is always paid; the exit sells what is left of
