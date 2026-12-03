@@ -156,8 +156,32 @@ export const outcomes = sqliteTable(
     reserveObservedAt: integer("reserve_observed_at"),
     resolvedAt: integer("resolved_at").notNull(),
     resolveBatchId: text("resolve_batch_id").notNull(),
+    // Canonical JSON of the outcome record (frozen bytes of the resolve batch leaf). Always written by the resolver.
+    recordJcs: text("record_jcs"),
   },
   (t) => [index("outcomes_resolve_batch_idx").on(t.resolveBatchId), index("outcomes_h_status_idx").on(t.h, t.status)],
+);
+
+/**
+ * Resolver OHLCV attempts per committed prediction (protocol P1 §3 step 3): at most 3, at ≈ e + 1 h, e + 6 h,
+ * e + 24 h. The first valid series is kept (`series_json` = the carry-forward series used by the label;
+ * `raw_key` = the raw response in R2 RAW) and never replaced. Budget refusals are not attempts.
+ */
+export const resolverOhlcv = sqliteTable(
+  "resolver_ohlcv",
+  {
+    predictionId: text("prediction_id").primaryKey(),
+    poolAddress: text("pool_address").notNull(),
+    e: integer("e").notNull(),
+    status: text("status", { enum: ["pending", "valid", "failed"] }).notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    lastAttemptAt: integer("last_attempt_at"),
+    lastError: text("last_error"),
+    fetchedAt: integer("fetched_at"),
+    rawKey: text("raw_key"),
+    seriesJson: text("series_json"),
+  },
+  (t) => [index("resolver_ohlcv_status_idx").on(t.status)],
 );
 
 export const trainRows = sqliteTable(
