@@ -120,3 +120,16 @@ def test_export_refuses_a_card_with_backfill_rows(data: dict[str, Any]) -> None:
     with pytest.raises(ExportError, match="backfill"):
         check_no_backfill({"card": {"data": data}})
     check_no_backfill({"card": {"data": {"backfill_rows": 0}}})
+
+
+def test_pull_of_one_source_never_overwrites_the_other(tmp_path: Path, export_rows: list[dict[str, Any]]) -> None:
+    fwd = [r for r in export_rows if r["source"] == "forward"]
+    bf = [r for r in export_rows if r["source"] == "backfill"]
+    out = tmp_path / "data"
+    _write_export(fwd, tmp_path / "f.jsonl.gz")
+    _write_export(bf, tmp_path / "b.jsonl.gz")
+    pull(tmp_path / "f.jsonl.gz", out, None, "f")
+    pull(tmp_path / "b.jsonl.gz", out, None, "b")
+    assert load_rows(out / "rows-forward.jsonl").height == len(fwd)
+    assert load_rows(out / "rows-backfill.jsonl", allow_backfill=True).height == len(bf)
+    assert (out / "pull-manifest-backfill.json").exists()

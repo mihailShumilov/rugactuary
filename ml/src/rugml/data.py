@@ -1,7 +1,9 @@
 """rugml pull — read the engine's dataset export and write local training files (BUILD_SPEC §7.5, ADR 007).
 
-The engine writes `datasets/F1/L1/<date>.jsonl.gz` (+ `<date>.manifest.json`) to the R2 RAW bucket (nightly cron or
-`POST /admin/dataset/export`). This command never calls CoinGecko. Sources:
+The engine writes two files to the R2 RAW bucket (nightly cron or `POST /admin/dataset/export`), each with a
+`<date>.manifest.json` next to it: `datasets/F1/L1/<date>.jsonl.gz` (resolved forward rows, the protocol P1 §6
+training input) and `datasets/F1/L1-PI/<date>.jsonl.gz` (backfill rows, descriptive only). This command never
+calls CoinGecko. Sources:
 
 - `--src <file>`: a local copy (`.jsonl` or `.jsonl.gz`), e.g. from
   `pnpm exec wrangler r2 object get rugactuary-raw/datasets/F1/L1/<date>.jsonl.gz --file … --remote`;
@@ -9,10 +11,11 @@ The engine writes `datasets/F1/L1/<date>.jsonl.gz` (+ `<date>.manifest.json`) to
   (`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, kept in local `.env` only) and are never printed.
   Use an R2 API token scoped to Object Read only on the RAW bucket: pull never writes to R2.
 
-Every row is validated (`rug-actuary-rows/v1`). Outputs in `--out`: `rows-forward.jsonl` (the protocol P1 §6
-training input for `rugml train`), `rows-backfill.jsonl` (descriptive only: L1-PI label, reserve
-unobserved; never training input, ADR 007) and `pull-manifest.json` with the source,
-its sha256 and counts. If a manifest is given (`--manifest` or the `.manifest.json` next to an R2 key), the
+Every row is validated (`rug-actuary-rows/v1`). Outputs in `--out`, written only for the sources the file holds:
+`rows-forward.jsonl` (the training input for `rugml train`) and `rows-backfill.jsonl` (descriptive only: strict-L1
+status, L1-PI view in provenance, reserve unobserved; `rugml train` refuses it, ADR 007), plus
+`pull-manifest.json` (`pull-manifest-backfill.json` for a backfill-only file) with the source, its sha256 and
+counts. If a manifest is given (`--manifest` or the `.manifest.json` next to an R2 key), the
 uncompressed JSONL sha256 must match it.
 """
 
@@ -81,8 +84,12 @@ def pull(src: Path, out: Path, manifest: dict[str, Any] | None, origin: str) -> 
     rows_to_frame(rows, allow_backfill=True)  # validates every row and id uniqueness
     forward = [r for r in rows if r.get("source", "forward") == "forward"]
     backfill = [r for r in rows if r.get("source") == "backfill"]
-    write_rows(forward, out / "rows-forward.jsonl")
-    write_rows(backfill, out / "rows-backfill.jsonl")
+    backfill_only = bool(backfill) and not forward
+    # Each engine file holds one source: pulling one never overwrites the other's local file.
+    if not backfill_only:
+        write_rows(forward, out / "rows-forward.jsonl")
+    if backfill:
+        write_rows(backfill, out / "rows-backfill.jsonl")
     counts: dict[str, Any] = {}
     for name, part in (("forward", forward), ("backfill", backfill)):
         counts[name] = {
@@ -96,10 +103,14 @@ def pull(src: Path, out: Path, manifest: dict[str, Any] | None, origin: str) -> 
         "sha256_jsonl": sha,
         "manifest_checked": manifest is not None,
         "counts": counts,
-        "outputs": {"forward": "rows-forward.jsonl", "backfill": "rows-backfill.jsonl"},
-        "note": "train on rows-forward.jsonl (protocol P1 §6); backfill rows are L1-PI, reserve unobserved (ADR 007)",
+        "outputs": {
+            **({} if backfill_only else {"forward": "rows-forward.jsonl"}),
+            **({"backfill": "rows-backfill.jsonl"} if backfill else {}),
+        },
+        "note": "train on rows-forward.jsonl (protocol P1 §6); backfill rows are descriptive only (ADR 007)",
     }
-    (out / "pull-manifest.json").write_text(json.dumps(result, indent=1) + "\n")
+    name = "pull-manifest-backfill.json" if backfill_only else "pull-manifest.json"
+    (out / name).write_text(json.dumps(result, indent=1) + "\n")
     return result
 
 
