@@ -1,23 +1,26 @@
 /**
- * Build M0 = frozen baseline A (protocol P1 §5 "Cold start") as model.json + model-card.md. Offline: no API calls.
+ * Build M0 / M0.1 (frozen baseline A, protocol P1 §5 "Cold start") as model.json + model-card.md. Offline.
  *
- *   pnpm probe:run tools/probe/scripts/m0-export.ts [--labels24 <path>] [--rates72 <path>] [--obs24 <path>] [--out <dir>]
+ *   M0:   pnpm probe:run tools/probe/scripts/m0-export.ts [--labels24 <p>] [--obs24 <p>] [--rates72 <p>] [--out <dir>]
+ *   M0.1: pnpm probe:run tools/probe/scripts/m0-export.ts --h72-from-pilot <labels72> [--obs72 <p>] [--out <dir>] …
  *
- * Inputs (defaults under docs/decisions/data/):
- * - m0-pilot-labels-24h.json — `m0-pilot.ts label 24` output: labels[] {pool, dex, offset_h, status, reason,
- *   end_price_ratio}; m0-pilot-cohort.json supplies quotes and the waves;
- * - m0-72h-labels.json — `m0-72h.ts` output: rows[], sampling, excluded, estimated_at.
- * Output (default docs/decisions/data/m0/): model.json and model-card.md. The model card is the `card` object
- * INSIDE model.json, so model_hash = sha256(JCS(model.json without model_hash)) covers it (protocol §5);
- * model-card.md is only a rendering of it. Upload model.json to R2 PUBLIC `public/models/<model_hash>.json` and
- * set MODEL_HASH.
+ * Inputs (defaults under docs/decisions/data/): m0-pilot-cohort.json (quotes, waves), m0-pilot-labels-24h.json
+ * (`m0-pilot.ts label 24`), m0-pilot-obs-24h.json (hashed for provenance), and optionally m0-72h-labels.json
+ * (`m0-72h.ts`; DESCRIPTIVE ONLY, never used for a rate — protocol §5; included when the file exists or
+ * `--rates72` is given).
  *
- * Rates: cells `${h}|${dex}|${offset_h}`, `${h}|${dex}`, `${h}` with {p = deaths / n, n}; only dead / alive rows
- * count (excluded and unresolvable rows are counted in `card.excluded`). Inference skips cells with n < 30; a head
- * cell with n < 30 is used as is and flagged (`allow_small_head_cells`, `card.small_head_cells`; protocol §6).
- * The 168 h head is a copy of the 72 h rates (`card.placeholder_168h`).
+ * Rates (protocol §5 "72 h and 7-day heads", "M0.1"):
+ * - 24 h table from the pilot 24 h labels: cells `24|dex|offset`, `24|dex`, `24` with {p = deaths / n, n}.
+ * - M0: the 72 h and 168 h heads are copies of the 24 h table (leading `24` replaced): placeholders.
+ * - M0.1 (`--h72-from-pilot`): the 72 h table is built the same way from the pilot 72 h labels; 168 h is a copy of
+ *   that 72 h table. Nothing else differs.
+ * Only dead / alive rows count; others are counted in `card.excluded`. Inference skips cells with n < 30; a head
+ * cell with n < 30 is used as is and flagged (`allow_small_head_cells`, `card.small_head_cells`; §6).
  * LGD / survivor loss: mean clip(1 − end_price_ratio, 0, 1) of dead / alive 24 h pilot rows with a finite ratio,
  * by cohort `${dex}|${quote}` when it has ≥ 30 such rows; defaults = pooled means (0.9 / 0.1 when none).
+ *
+ * The model card is the `card` object INSIDE model.json, so model_hash covers it; model-card.md renders it.
+ * Upload model.json to R2 PUBLIC `public/models/<model_hash>.json` and set MODEL_HASH.
  */
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -27,14 +30,20 @@ import { computeModelHash, loadModel } from "../../../packages/core/src/model";
 const ROOT = new URL("../../..", import.meta.url).pathname;
 const DATA = join(ROOT, "docs", "decisions", "data");
 const args = process.argv.slice(2);
+const has = (name: string) => args.includes(name);
 const arg = (name: string, dflt: string) => {
   const i = args.indexOf(name);
   return i >= 0 ? (args[i + 1] ?? dflt) : dflt;
 };
+const COHORT = arg("--cohort", join(DATA, "m0-pilot-cohort.json"));
 const LABELS24 = arg("--labels24", join(DATA, "m0-pilot-labels-24h.json"));
+const OBS24 = arg("--obs24", join(DATA, "m0-pilot-obs-24h.json"));
 const RATES72 = arg("--rates72", join(DATA, "m0-72h-labels.json"));
-const COHORT = join(DATA, "m0-pilot-cohort.json");
-const OUT = arg("--out", join(DATA, "m0"));
+const USE_RATES72 = !has("--no-rates72") && (has("--rates72") || existsSync(RATES72));
+const LABELS72 = has("--h72-from-pilot") ? arg("--h72-from-pilot", "") : null;
+const OBS72 = arg("--obs72", join(DATA, "m0-pilot-obs-72h.json"));
+const M01 = LABELS72 !== null;
+const OUT = arg("--out", join(DATA, M01 ? "m0.1" : "m0"));
 const MIN_N = 30;
 const HEADS = ["24", "72", "168"] as const;
 
@@ -51,8 +60,12 @@ const repoPath = (p: string) => relative(ROOT, p);
 
 const cohort = read(COHORT) as { waves: string[]; rows: Array<{ pool: string; offset_h: number; quote: string }> };
 const quoteOf = new Map(cohort.rows.map((r) => [`${r.pool}:${r.offset_h}`, r.quote]));
-const l24 = read(LABELS24) as { labels: Json[]; labelled_at?: string };
-const r72 = read(RATES72) as {
+type Labels = { labels: Json[]; labelled_at?: string };
+const l24 = read(LABELS24) as Labels;
+read(OBS24); // provenance: 24 h pilot end observations behind the delisted labels
+const l72 = LABELS72 ? (read(LABELS72) as Labels) : null;
+if (l72) read(OBS72);
+type R72 = {
   rows: Json[];
   estimated_at?: string;
   credits?: number;
@@ -61,6 +74,7 @@ const r72 = read(RATES72) as {
   stopped_by_cap?: boolean;
   pools_unprocessed?: number;
 };
+const r72 = USE_RATES72 ? (read(RATES72) as R72) : null;
 
 const toRow = (x: Json, quote: string | undefined): Row => ({
   pool: String(x.pool),
@@ -71,13 +85,16 @@ const toRow = (x: Json, quote: string | undefined): Row => ({
   reason: String(x.reason ?? ""),
   ratio: Number(x.end_price_ratio),
 });
-const rows24 = l24.labels.map((x) => toRow(x, quoteOf.get(`${x.pool}:${x.offset_h}`)));
-const rows72 = r72.rows.map((x) => toRow(x, undefined));
+const pilotRows = (l: Labels) => l.labels.map((x) => toRow(x, quoteOf.get(`${x.pool}:${x.offset_h}`)));
+const rows24 = pilotRows(l24);
+const rows72p = l72 ? pilotRows(l72) : [];
+const rows72m = r72 ? r72.rows.map((x) => toRow(x, undefined)) : [];
 const resolved = (rs: Row[]) => rs.filter((r) => r.status === "dead" || r.status === "alive");
 
 type Cell = { p: number; n: number };
 type CardCell = { n: number; pools: number; deaths: number };
-function cells(h: number, rs: Row[]): { rates: Record<string, Cell>; card: Record<string, CardCell> } {
+type Table = { rates: Record<string, Cell>; card: Record<string, CardCell> };
+function cells(h: number, rs: Row[]): Table {
   const acc: Record<string, { n: number; deaths: number; pools: Set<string> }> = {};
   for (const r of resolved(rs)) {
     for (const key of [`${h}|${r.dex}|${r.offset_h}`, `${h}|${r.dex}`, `${h}`]) {
@@ -98,6 +115,15 @@ function cells(h: number, rs: Row[]): { rates: Record<string, Cell>; card: Recor
   }
   return { rates, card };
 }
+/** Copy a head's table to another head: replace the leading `${from}` of every key. */
+function copyHead(t: Table, from: string, to: string): Table {
+  const re = new RegExp(`^${from}(?=\\||$)`);
+  const rates: Record<string, Cell> = {};
+  const card: Record<string, CardCell> = {};
+  for (const [k, v] of Object.entries(t.rates)) rates[k.replace(re, to)] = v;
+  for (const [k, v] of Object.entries(t.card)) card[k.replace(re, to)] = v;
+  return { rates, card };
+}
 const countExcluded = (source: string, rs: Row[], into: Record<string, number>) => {
   for (const r of rs) {
     if (r.status === "dead" || r.status === "alive") continue;
@@ -107,12 +133,9 @@ const countExcluded = (source: string, rs: Row[], into: Record<string, number>) 
 };
 
 const a24 = cells(24, rows24);
-const a72 = cells(72, rows72);
-const rates168: Record<string, Cell> = {};
-const card168: Record<string, CardCell> = {};
-for (const [k, v] of Object.entries(a72.rates)) rates168[k.replace(/^72/, "168")] = v;
-for (const [k, v] of Object.entries(a72.card)) card168[k.replace(/^72/, "168")] = v;
-const rates = { ...a24.rates, ...a72.rates, ...rates168 };
+const t72 = l72 ? cells(72, rows72p) : copyHead(a24, "24", "72");
+const t168 = copyHead(t72, "72", "168");
+const rates = { ...a24.rates, ...t72.rates, ...t168.rates };
 if (HEADS.some((h) => rates[h] === undefined)) throw new Error("a head has no resolved rows");
 const smallHeads = HEADS.filter((h) => (rates[h]?.n ?? 0) < MIN_N);
 
@@ -132,46 +155,62 @@ const ls = lossTable("alive", 0.1);
 
 const excluded: Record<string, number> = {};
 countExcluded("24h", rows24, excluded);
-countExcluded("72h", rows72, excluded);
-for (const [k, n] of Object.entries(r72.excluded ?? {})) if (k.startsWith("pool:")) excluded[`72h:${k}`] = n;
-if (r72.pools_unprocessed) excluded["72h:pool:unprocessed"] = r72.pools_unprocessed;
+if (l72) countExcluded("72h", rows72p, excluded);
 
-const OBS24 = arg("--obs24", join(DATA, "m0-pilot-obs-24h.json"));
-read(OBS24); // hashed for provenance (24 h pilot end observations behind the delisted labels)
-const dataPaths = [COHORT, OBS24, LABELS24, RATES72];
+let descriptive: Json | null = null;
+if (r72) {
+  const d72 = cells(72, rows72m);
+  const ex: Record<string, number> = {};
+  countExcluded("72h_megafilter", rows72m, ex);
+  for (const [k, n] of Object.entries(r72.excluded ?? {})) if (k.startsWith("pool:")) ex[`72h_megafilter:${k}`] = n;
+  if (r72.pools_unprocessed) ex["72h_megafilter:pool:unprocessed"] = r72.pools_unprocessed;
+  descriptive = {
+    cells: d72.card,
+    excluded: ex,
+    sampling: r72.sampling ?? null,
+    estimated_at: r72.estimated_at ?? null,
+    stopped_by_cap: r72.stopped_by_cap ?? false,
+    credits: r72.credits ?? null,
+    deviations: [
+      "no reserve scope filter (reserve at t0 not observable)",
+      "label conditions 1 (price) and 3 (inactivity) only",
+      "one OHLCV attempt at estimation time",
+      "quotes wSOL/USDC only (no rwa_stock pass)",
+      "rows whose trades could not be fetched are excluded and counted",
+    ],
+    note: "not used for any rate; trades_6h is a lower bound (early-stop paging)",
+  };
+}
+
+const dataPaths = [COHORT, OBS24, LABELS24, ...(l72 && LABELS72 ? [OBS72, LABELS72] : []), ...(r72 ? [RATES72] : [])];
+const PLACEHOLDER_24 = "copy of the 24 h table (protocol §5)";
 const card = {
-  cells: { ...a24.card, ...a72.card, ...card168 },
+  cells: { ...a24.card, ...t72.card, ...t168.card },
   pilot_last_wave: cohort.waves.at(-1) ?? null,
-  labelled_at_24h: l24.labelled_at ?? null,
-  estimated_at_72h: r72.estimated_at ?? null,
-  sampling: {
-    h24: "M0 pilot cohort (m0-pilot.ts tick waves; deviations listed in that script)",
-    h72: r72.sampling ?? null,
-    h72_stopped_by_cap: r72.stopped_by_cap ?? false,
-    h72_credits: r72.credits ?? null,
-  },
-  deviations_72h: [
-    "no reserve scope filter (reserve at t0 not observable)",
-    "label conditions 1 (price) and 3 (inactivity) only",
-    "one OHLCV attempt at estimation time",
-    "quotes wSOL/USDC only (no rwa_stock pass)",
-    "rows whose trades could not be fetched are excluded and counted",
+  h24: { source: "M0 pilot cohort (m0-pilot.ts; deviations listed in that script)", labelled_at: l24.labelled_at ?? null },
+  ...(l72
+    ? { h72: { source: "M0 pilot 72 h labels (protocol §5 M0.1)", labelled_at: l72.labelled_at ?? null } }
+    : { placeholder_72h: PLACEHOLDER_24 }),
+  placeholder_168h: l72 ? "copy of the 72 h table (protocol §5 M0.1)" : PLACEHOLDER_24,
+  ...(descriptive ? { descriptive_72h_megafilter: descriptive } : {}),
+  scripts: [
+    "tools/probe/scripts/m0-pilot.ts",
+    ...(r72 ? ["tools/probe/scripts/m0-72h.ts"] : []),
+    "tools/probe/scripts/m0-export.ts",
   ],
-  scripts: ["tools/probe/scripts/m0-pilot.ts", "tools/probe/scripts/m0-72h.ts", "tools/probe/scripts/m0-export.ts"],
   data: dataPaths.map(repoPath),
   data_sha256: Object.fromEntries(
     dataPaths.map((p) => [repoPath(p), createHash("sha256").update(bytesOf.get(p) ?? Buffer.alloc(0)).digest("hex")]),
   ),
   excluded,
   small_head_cells: smallHeads,
-  placeholder_168h: true,
   lgd_rows: lgd.n,
   survivor_loss_rows: ls.n,
 };
 
 const body: Json = {
   format: "rug-actuary-model/v1",
-  model_id: "M0",
+  model_id: M01 ? "M0.1" : "M0",
   kind: "rates",
   feature_version: "F1",
   label_version: "L1",
@@ -189,55 +228,79 @@ writeFileSync(join(OUT, "model.json"), `${JSON.stringify(model, null, 1)}\n`);
 
 // model-card.md: rendered from model.card only.
 const esc = (k: string) => k.replaceAll("|", "\\|");
-const table = (h: string) =>
-  Object.entries(card.cells)
+const rowsOf = (cs: Record<string, CardCell>, h: string, inference: boolean) =>
+  Object.entries(cs)
     .filter(([k]) => k === h || k.startsWith(`${h}|`))
     .map(
       ([k, c]) =>
-        `| \`${esc(k)}\` | ${c.n} | ${c.pools} | ${c.deaths} | ${
-          c.n >= MIN_N ? "used" : k === h ? "used as is (flagged)" : "falls back"
-        } |`,
+        `| \`${esc(k)}\` | ${c.n} | ${c.pools} | ${c.deaths} |${
+          inference ? ` ${c.n >= MIN_N ? "used" : k === h ? "used as is (flagged)" : "falls back"} |` : ""
+        }`,
     )
     .join("\n");
-const md = `# Model card — M0 (frozen baseline A)
+const headLine = (h: "72" | "168") =>
+  h === "72"
+    ? l72
+      ? `- 72 h head: pilot 72 h labels, labelled at ${l72.labelled_at ?? "n/a"}`
+      : "- 72 h head: **placeholder: 24 h table** (not an estimate of the 72 h rate; expected to be too low)"
+    : l72
+      ? "- 168 h head: **placeholder: 72 h table** (not an estimate of the 7-day rate; expected to be too low)"
+      : "- 168 h head: **placeholder: 24 h table** (not an estimate of the 7-day rate; expected to be too low)";
+const exTable = (ex: Record<string, number>) =>
+  Object.entries(ex)
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([k, n]) => `| ${k} | ${n} |`)
+    .join("\n");
+const md = `# Model card — ${M01 ? "M0.1" : "M0"} (frozen baseline A)
 
 This file renders the \`card\` object inside \`model.json\`; that object is covered by \`model_hash\`.
 
 - model_hash: \`${model.model_hash}\`
 - kind: rates (base rate per head × DEX × offset bucket; protocol P1 §5–§6), feature version F1, label version L1
-- 24 h head: M0 pilot, last wave used ${card.pilot_last_wave ?? "n/a"}; labelled at ${card.labelled_at_24h ?? "n/a"}
-- 72 h head: estimated at ${card.estimated_at_72h ?? "n/a"}${card.sampling.h72_stopped_by_cap ? " (stopped at the credit cap)" : ""}
-- 168 h head: **placeholder**, a copy of the 72 h rates; not an estimate of the 7-day rate and expected to be too low
+- 24 h head: M0 pilot, last wave used ${card.pilot_last_wave ?? "n/a"}; labelled at ${card.h24.labelled_at ?? "n/a"}
+${headLine("72")}
+${headLine("168")}
 - Cells with n < ${MIN_N} fall back (head × DEX, then head). Head cells with n < ${MIN_N}: ${
   smallHeads.length ? `**${smallHeads.join(", ")}** (used as is, \`allow_small_head_cells\`)` : "none"
 }
 - LGD default ${lgd.default} (${lgd.n} dead pilot rows); survivor loss default ${ls.default} (${ls.n} alive rows)
 
-## 72 h sampling
-
-\`\`\`json
-${JSON.stringify(card.sampling.h72, null, 1)}
-\`\`\`
-
-Declared deviations (72 h head, protocol §5): ${card.deviations_72h.join("; ")}.
-
 ## Exclusions
 
 | source:status:reason | rows |
 |---|---|
-${Object.entries(excluded)
-  .sort(([a], [b]) => (a < b ? -1 : 1))
-  .map(([k, n]) => `| ${k} | ${n} |`)
-  .join("\n")}
+${exTable(excluded)}
 
 ${HEADS.map(
-  (h) => `## ${h} h cells${h === "168" ? " (copy of 72 h)" : ""}
+  (h) => `## ${h} h cells${h === "24" ? "" : h === "72" && l72 ? "" : ` (${h === "168" && l72 ? "copy of 72 h" : "copy of 24 h"})`}
 
 | cell | rows | pools | deaths | inference |
 |---|---|---|---|---|
-${table(h)}
+${rowsOf(card.cells, h, true)}
 `,
-).join("\n")}
+).join("\n")}${
+  descriptive && r72
+    ? `
+## Descriptive only: megafilter 72 h estimate (not used for any rate)
+
+Estimated at ${r72.estimated_at ?? "n/a"}. Not used for any rate (protocol §5): the population has no reserve filter
+and is dominated by pools far below the $25,000 scope. \`trades_6h\` is a lower bound (early-stop paging).
+Deviations: ${(descriptive.deviations as string[]).join("; ")}.
+
+\`\`\`json
+${JSON.stringify(r72.sampling ?? null, null, 1)}
+\`\`\`
+
+| cell | rows | pools | deaths |
+|---|---|---|---|
+${rowsOf(descriptive.cells as Record<string, CardCell>, "72", false)}
+
+| source:status:reason | rows |
+|---|---|
+${exTable(descriptive.excluded as Record<string, number>)}
+`
+    : ""
+}
 ## Provenance
 
 Scripts: ${card.scripts.map((s) => `\`${s}\``).join(", ")}.
@@ -249,4 +312,6 @@ ${Object.entries(card.data_sha256)
   .join("\n")}
 `;
 writeFileSync(join(OUT, "model-card.md"), md);
-console.log(JSON.stringify({ model_hash: model.model_hash, out: OUT, small_head_cells: smallHeads, excluded }));
+console.log(
+  JSON.stringify({ model_id: body.model_id, model_hash: model.model_hash, out: OUT, small_head_cells: smallHeads }),
+);

@@ -112,8 +112,11 @@ estimate (≈ 2,240 at the defaults: 166 megafilter + ~1,870 trades + ~210 OHLCV
 the first, largest-t0 trades fetch is limited to 2 pages) and
 needs `--yes`; `--cap` (default 2500) is enforced by the probe gate. `tools/probe/scripts/m0-export.ts` builds
 `model.json` offline with the model card as its `card` object (cells, sampling, deviations, exclusions, scripts,
-data paths and their sha256), so `model_hash` covers the card; `model-card.md` is rendered from it. 168 h is a
-placeholder copy of 72 h; head cells with n < 30 are used as is and flagged.
+data paths and their sha256), so `model_hash` covers the card; `model-card.md` is rendered from it. Per protocol
+cc08242, M0's 72 h and 168 h heads are copies of the pilot 24 h table (placeholders); the megafilter 72 h run is
+kept in the card as `descriptive_72h_megafilter` only (not used for any rate). `--h72-from-pilot <labels72>` builds
+M0.1: the 72 h table from the pilot 72 h labels, 168 h a copy of it. Head cells with n < 30 are used as is and
+flagged.
 
 ## Credit estimate (collector category)
 
