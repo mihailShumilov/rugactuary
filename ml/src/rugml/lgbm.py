@@ -6,6 +6,7 @@ operation sequence of core `lightgbmRaw()` (model.ts): per tree, numerical `<=` 
 handling, leaf values summed in tree order.
 """
 
+import hashlib
 import json
 import math
 from dataclasses import dataclass
@@ -64,6 +65,10 @@ class MainConfig:
     params: dict[str, float | int]
     baseline_b_c: float
     monotone: dict[str, int]
+    min_inner_train_rows: int
+    fallback_trees: int
+    status: dict[str, str]
+    sha256: dict[str, str]
 
     def monotone_vector(self) -> list[int]:
         return [self.monotone.get(f, 0) for f in F1_FEATURES]
@@ -73,8 +78,9 @@ class MainConfig:
 
 
 def load_config(main_path: Path, monotone_path: Path) -> MainConfig:
-    main = json.loads(main_path.read_text())
-    mono = json.loads(monotone_path.read_text())
+    main_bytes, mono_bytes = main_path.read_bytes(), monotone_path.read_bytes()
+    main = json.loads(main_bytes)
+    mono = json.loads(mono_bytes)
     if main.get("format") != "rugml-main/v1" or mono.get("format") != "rugml-monotone/v1":
         raise ConfigError("unknown config format")
     if mono.get("feature_version") != "F1":
@@ -88,7 +94,11 @@ def load_config(main_path: Path, monotone_path: Path) -> MainConfig:
     params: dict[str, float | int] = main["params"]
     if set(params) - TUNABLE:
         raise ConfigError(f"params outside the tunable set: {sorted(set(params) - TUNABLE)}")
-    if int(params.get("num_leaves", 31)) > MAX_LEAVES or int(main["max_trees"]) > MAX_TREES:
+    if (
+        int(params.get("num_leaves", 31)) > MAX_LEAVES
+        or int(main["max_trees"]) > MAX_TREES
+        or not 1 <= int(main["fallback_trees"]) <= MAX_TREES
+    ):
         raise ConfigError("protocol P1 §5 caps: ≤ 400 trees, ≤ 31 leaves")
     return MainConfig(
         max_trees=int(main["max_trees"]),
@@ -98,6 +108,13 @@ def load_config(main_path: Path, monotone_path: Path) -> MainConfig:
         params=params,
         baseline_b_c=float(main["baseline_b_C"]),
         monotone=cons,
+        min_inner_train_rows=int(main["min_inner_train_rows"]),
+        fallback_trees=int(main["fallback_trees"]),
+        status={"main": str(main.get("status")), "monotone": str(mono.get("status"))},
+        sha256={
+            main_path.name: hashlib.sha256(main_bytes).hexdigest(),
+            monotone_path.name: hashlib.sha256(mono_bytes).hexdigest(),
+        },
     )
 
 
@@ -107,15 +124,21 @@ class MainFit:
     best_iteration: int
     inner_train_rows: int
     inner_holdout_rows: int
-    inner_holdout_logloss: float
+    inner_holdout_logloss: float | None
+    early_stopping: bool
 
 
 def fit_main(train: pl.DataFrame, cfg: MainConfig) -> MainFit:
-    """Fit one head on its train-fold rows."""
+    """Fit one head on its train-fold rows. If fewer than `min_inner_train_rows` inner-train rows survive the
+    purge, there is no early stopping: the pre-declared `fallback_trees` are fitted on the whole train fold."""
     inner_tr, inner_ho = inner_holdout(train, cfg.inner_holdout_frac)
     a, b = xy(inner_tr), xy(inner_ho)
     params = cfg.lgb_params()
     names = list(F1_FEATURES)
+    if len(a.y) < cfg.min_inner_train_rows:
+        full = xy(train)
+        booster = lgb.train(params, lgb.Dataset(full.x, full.y, feature_name=names), num_boost_round=cfg.fallback_trees)
+        return MainFit(booster, cfg.fallback_trees, len(a.y), len(b.y), None, False)
     d_tr = lgb.Dataset(a.x, a.y, feature_name=names, free_raw_data=False)
     d_ho = lgb.Dataset(b.x, b.y, feature_name=names, reference=d_tr, free_raw_data=False)
     evals: dict[str, Any] = {}
@@ -134,7 +157,7 @@ def fit_main(train: pl.DataFrame, cfg: MainConfig) -> MainFit:
         booster = lgb.train(params, lgb.Dataset(full.x, full.y, feature_name=names), num_boost_round=best)
     else:
         booster = lgb.train(params, d_tr, num_boost_round=best)
-    return MainFit(booster, best, len(a.y), len(b.y), ho_loss)
+    return MainFit(booster, best, len(a.y), len(b.y), ho_loss, True)
 
 
 def _trim_node(n: dict[str, Any]) -> dict[str, Any]:
