@@ -1,8 +1,178 @@
-import { Hono } from "hono";
+/**
+ * Public web API (BUILD_SPEC §12). Read-only over D1 / R2 PUBLIC (or the fixture pack in MODE=fixtures).
+ * Zod on every input and output; errors are `{ error: { code, message } }`.
+ */
+import {
+  BatchDetail,
+  type BatchDetail as BatchDetailT,
+  BatchId,
+  BatchKindSchema,
+  BatchList,
+  type BatchSummary,
+  type BuiltBatch,
+  buildBatch,
+  Head,
+  loadModel,
+  MetricsSnapshot,
+  Mode,
+  ModelError,
+  ModelResponse,
+  PoolProofs,
+  type PredictionRecord,
+  PredictionRecord as PredictionRecordSchema,
+  PredictionsResponse,
+  ProofResponse,
+  parseBatchJsonl,
+  SolanaAddress,
+  StatusResponse,
+  TrackRecord,
+} from "@rug-actuary/core";
+import { parseMemo } from "@rug-actuary/solana";
+import { type Context, Hono } from "hono";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { z } from "zod";
+import { d1Source } from "./data/d1-source";
+import { fixtureSource, loadFixtureTables } from "./data/fixture-source";
+import { type BatchRow, batchFileKey, type DataSource, manifestKey } from "./data/source";
+import { assembleTrackRecord } from "./track-record";
 
-export type WebBindings = Pick<Env, "MODE" | "MODEL_HASH">;
+export type WebBindings = Pick<
+  Env,
+  "MODE" | "MODEL_HASH" | "DB" | "PUBLIC" | "CG_GATE" | "PUBLIC_BASE_URL" | "COMMITTER_ADDRESS"
+>;
+type AppEnv = { Bindings: WebBindings };
+type C = Context<AppEnv>;
 
-export const app = new Hono<{ Bindings: WebBindings }>();
+export class ApiFailure extends Error {
+  override name = "ApiFailure";
+  constructor(
+    readonly status: ContentfulStatusCode,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const CACHE = {
+  immutable: "public, max-age=31536000, immutable",
+  trackRecord: "public, max-age=300",
+  short: "public, max-age=60",
+  none: "no-store",
+} as const;
+
+const Hex64 = z.string().regex(/^[0-9a-f]{64}$/);
+
+function parse<T>(schema: z.ZodType<T>, value: unknown, what: string): T {
+  const r = schema.safeParse(value);
+  if (!r.success) throw new ApiFailure(400, "bad_request", `Invalid ${what}: ${z.prettifyError(r.error)}`);
+  return r.data;
+}
+
+/** Validate the response body against its public schema, then send it. */
+function send<T>(c: C, schema: z.ZodType<T>, body: T, cache: string) {
+  const r = schema.safeParse(body);
+  if (!r.success) throw new ApiFailure(500, "schema_mismatch", "Response failed its schema");
+  c.header("cache-control", cache);
+  return c.json(r.data as object);
+}
+
+const modeOf = (env: WebBindings) => Mode.catch("live").parse(env.MODE);
+
+function sourceOf(env: WebBindings): DataSource {
+  if (modeOf(env) === "fixtures") return fixtureSource(loadFixtureTables);
+  if (!env.DB || !env.PUBLIC) throw new ApiFailure(503, "unavailable", "Storage bindings are not configured");
+  return d1Source(env.DB, env.PUBLIC);
+}
+
+const baseUrl = (c: C) => (c.env.PUBLIC_BASE_URL ?? new URL(c.req.url).origin).replace(/\/+$/, "");
+const committer = (env: WebBindings) =>
+  SolanaAddress.nullable()
+    .catch(null)
+    .parse(env.COMMITTER_ADDRESS ?? null);
+
+function verifyCommand(row: BatchRow, base: string, committerAddr: string | null): string {
+  const tail = `--base-url ${base}${committerAddr ? ` --committer ${committerAddr}` : ""}`;
+  if (row.kind === "commit") return `pnpm verify batch ${row.batch_id} ${tail}`;
+  if (row.kind === "resolve") return `pnpm verify outcomes ${row.batch_id} --deep ${tail}`;
+  const day = new Date((row.block_time ?? row.created_at) * 1000).toISOString().slice(0, 10);
+  return `pnpm verify all --since ${day} ${tail}`;
+}
+
+function summary(row: BatchRow, base: string): BatchSummary {
+  const memo = parseMemo(row.memo);
+  const brier = memo?.kind === "resolve" ? Number(memo.brier) : Number.NaN;
+  const hasFile = row.kind === "commit" || row.kind === "resolve";
+  return {
+    batch_id: row.batch_id,
+    kind: row.kind,
+    created_at: row.created_at,
+    n: row.n,
+    merkle_root: row.merkle_root,
+    model_hash: row.model_hash,
+    protocol_hash: row.protocol_hash,
+    memo: row.memo,
+    tx_sig: row.tx_sig,
+    slot: row.slot,
+    block_time: row.block_time,
+    brier: Number.isFinite(brier) ? brier : null,
+    public_url: hasFile ? (row.public_url ?? `${base}/${batchFileKey(row.batch_id)}`) : null,
+    explorer_url: row.tx_sig ? `https://solscan.io/tx/${row.tx_sig}` : null,
+  };
+}
+
+// Built batches are immutable for a confirmed batch id: cache per isolate (small, bounded).
+const builtCache = new Map<string, BuiltBatch<PredictionRecord>>();
+
+async function builtCommitBatch(source: DataSource, row: BatchRow): Promise<BuiltBatch<PredictionRecord>> {
+  const hit = builtCache.get(row.batch_id);
+  if (hit) return hit;
+  const file = await source.getPublicFile(batchFileKey(row.batch_id));
+  if (!file) throw new ApiFailure(404, "not_found", "Batch file not found");
+  const text = typeof file.body === "string" ? file.body : await new Response(file.body).text();
+  const records = parseBatchJsonl(text).map((r) => PredictionRecordSchema.parse(r));
+  const built = await buildBatch(records);
+  if (built.root !== row.merkle_root) throw new ApiFailure(500, "root_mismatch", "Batch file does not match its root");
+  if (builtCache.size >= 64) builtCache.delete(builtCache.keys().next().value as string);
+  builtCache.set(row.batch_id, built);
+  return built;
+}
+
+function proofOf(built: BuiltBatch<PredictionRecord>, batchId: string, pool: string, h: z.infer<typeof Head>) {
+  const id = `${batchId}:${pool}:${h}`;
+  const entry = built.entries.find((e) => e.id === id);
+  if (!entry) return null;
+  return {
+    batch_id: batchId,
+    id,
+    pool,
+    h,
+    index: entry.index,
+    leaf: entry.leafHash,
+    record: entry.record,
+    proof: built.proofs.get(id) ?? [],
+    root: built.root,
+  };
+}
+
+async function commitBatchRow(source: DataSource, rawId: string): Promise<BatchRow> {
+  const id = parse(BatchId, rawId, "batch id");
+  const row = await source.getBatch(id);
+  if (!row) throw new ApiFailure(404, "not_found", "Batch not found");
+  if (row.kind === "resolve")
+    // TODO(M5): outcome proofs (leaves keyed by prediction_id) at /api/batches/:id/outcome/:prediction_id.
+    throw new ApiFailure(501, "not_implemented", "Proofs by pool and head exist for commit batches only");
+  if (row.kind !== "commit") throw new ApiFailure(400, "bad_request", `A ${row.kind} batch has no records`);
+  return row;
+}
+
+export const app = new Hono<AppEnv>();
+
+app.use("*", async (c, next) => {
+  await next();
+  c.header("x-content-type-options", "nosniff");
+  c.header("referrer-policy", "strict-origin-when-cross-origin");
+});
 
 app.use("/api/*", async (c, next) => {
   await next();
@@ -10,9 +180,284 @@ app.use("/api/*", async (c, next) => {
   c.header("x-model-hash", c.env.MODEL_HASH ?? "none");
 });
 
+app.onError((err, c) => {
+  if (err instanceof ApiFailure) {
+    c.header("cache-control", CACHE.none);
+    return c.json({ error: { code: err.code, message: err.message } }, err.status);
+  }
+  console.error(JSON.stringify({ level: "error", event: "api.error", path: c.req.path, error: err.name }));
+  c.header("cache-control", CACHE.none);
+  return c.json({ error: { code: "internal", message: "Internal error" } }, 500);
+});
+
 app.get("/api/health", (c) => {
-  c.header("cache-control", "no-store");
+  c.header("cache-control", CACHE.none);
   return c.json({ ok: true, mode: c.env.MODE });
 });
 
+app.get("/api/batches", async (c) => {
+  const q = parse(
+    z.strictObject({
+      kind: BatchKindSchema.optional(),
+      limit: z.coerce.number().int().min(1).max(100).optional(),
+      cursor: z.string().max(120).optional(),
+    }),
+    c.req.query(),
+    "query",
+  );
+  let after: { created_at: number; batch_id: string } | null = null;
+  if (q.cursor !== undefined) {
+    const m = /^(\d{1,12})\.(.+)$/.exec(q.cursor);
+    if (!m || !BatchId.safeParse(m[2]).success) throw new ApiFailure(400, "bad_request", "Invalid cursor");
+    after = { created_at: Number(m[1]), batch_id: m[2] as string };
+  }
+  const limit = q.limit ?? 20;
+  const rows = await sourceOf(c.env).listBatches({ kind: q.kind ?? null, limit: limit + 1, after });
+  const page = rows.slice(0, limit);
+  const last = page.at(-1);
+  const base = baseUrl(c);
+  return send(
+    c,
+    BatchList,
+    {
+      batches: page.map((r) => summary(r, base)),
+      next_cursor: rows.length > limit && last ? `${last.created_at}.${last.batch_id}` : null,
+    },
+    CACHE.short,
+  );
+});
+
+app.get("/api/batches/:id", async (c) => {
+  const id = parse(BatchId, c.req.param("id"), "batch id");
+  const row = await sourceOf(c.env).getBatch(id);
+  if (!row) throw new ApiFailure(404, "not_found", "Batch not found");
+  const base = baseUrl(c);
+  const body: BatchDetailT = {
+    ...summary(row, base),
+    manifest_url: row.kind === "commit" || row.kind === "resolve" ? `${base}/${manifestKey(row.batch_id)}` : null,
+    verify_command: verifyCommand(row, base, committer(c.env)),
+  };
+  return send(c, BatchDetail, body, CACHE.immutable);
+});
+
+app.get("/api/batches/:id/proof/:pool/:h", async (c) => {
+  const pool = parse(SolanaAddress, c.req.param("pool"), "pool");
+  const h = parse(z.coerce.number().pipe(Head), c.req.param("h"), "head");
+  const source = sourceOf(c.env);
+  const row = await commitBatchRow(source, c.req.param("id"));
+  const proof = proofOf(await builtCommitBatch(source, row), row.batch_id, pool, h);
+  if (!proof) throw new ApiFailure(404, "not_found", "No record for this pool and head in the batch");
+  return send(c, ProofResponse, proof, CACHE.immutable);
+});
+
+app.get("/api/batches/:id/proof/:pool", async (c) => {
+  const pool = parse(SolanaAddress, c.req.param("pool"), "pool");
+  const source = sourceOf(c.env);
+  const row = await commitBatchRow(source, c.req.param("id"));
+  const built = await builtCommitBatch(source, row);
+  const proofs = ([24, 72, 168] as const).flatMap((h) => proofOf(built, row.batch_id, pool, h) ?? []);
+  if (proofs.length === 0) throw new ApiFailure(404, "not_found", "No record for this pool in the batch");
+  return send(c, PoolProofs, { batch_id: row.batch_id, pool, proofs }, CACHE.immutable);
+});
+
+app.get("/api/predictions", async (c) => {
+  const { pool } = parse(z.strictObject({ pool: SolanaAddress }), c.req.query(), "query");
+  const rows = await sourceOf(c.env).predictionsForPool(pool);
+  const predictions = rows.map((r) => {
+    const rec = PredictionRecordSchema.safeParse(JSON.parse(r.record_jcs));
+    if (!rec.success) throw new ApiFailure(500, "schema_mismatch", "Stored record failed its schema");
+    return {
+      id: r.id,
+      batch_id: r.batch_id,
+      t0: r.t0,
+      offset_h: r.offset_h,
+      h: r.h,
+      model_hash: r.model_hash,
+      p_death: r.p_death,
+      p_a: rec.data.p_a,
+      tx_sig: r.tx_sig,
+      block_time: r.block_time,
+      proof_url: `/api/batches/${r.batch_id}/proof/${pool}/${r.h}`,
+    };
+  });
+  return send(c, PredictionsResponse, { pool, predictions }, CACHE.short);
+});
+
+app.get("/api/track-record", async (c) => {
+  parse(z.strictObject({}), c.req.query(), "query");
+  const source = sourceOf(c.env);
+  const base = baseUrl(c);
+  const [predictionCounts, outcomeCounts, resolvedPools, decisionPointSkips, snapRow, totals, protocol, commits] =
+    await Promise.all([
+      source.predictionCounts(),
+      source.outcomeCounts(),
+      source.resolvedPools(),
+      source.decisionPointSkips(),
+      source.latestSnapshot(),
+      source.batchTotals(),
+      source.listBatches({ kind: "protocol", limit: 1, after: null }),
+      source.listBatches({ kind: "commit", limit: 1, after: null }),
+    ]);
+  let snapshot: MetricsSnapshot | null = null;
+  if (snapRow) {
+    const parsed = MetricsSnapshot.safeParse(JSON.parse(snapRow.json));
+    if (!parsed.success) throw new ApiFailure(500, "schema_mismatch", "Stored metrics snapshot failed its schema");
+    snapshot = parsed.data;
+  }
+  const total = (kind: string) => totals.find((t) => t.kind === kind);
+  const resolvedRecords = outcomeCounts.filter((r) => r.status !== "unresolvable").reduce((s, r) => s + r.n, 0);
+  const body = assembleTrackRecord({
+    mode: modeOf(c.env),
+    now: Math.floor(Date.now() / 1000),
+    predictionCounts,
+    outcomeCounts,
+    resolvedPools,
+    decisionPointSkips,
+    snapshot,
+    protocol: protocol[0] ? summary(protocol[0], base) : null,
+    latestCommit: commits[0] ? summary(commits[0], base) : null,
+    totals: {
+      commit_batches: total("commit")?.batches ?? 0,
+      resolve_batches: total("resolve")?.batches ?? 0,
+      committed_records: total("commit")?.records ?? 0,
+      resolved_records: resolvedRecords,
+    },
+    verify: {
+      base_url: c.env.PUBLIC_BASE_URL ?? (modeOf(c.env) === "fixtures" ? base : null),
+      committer: committer(c.env),
+    },
+  });
+  return send(c, TrackRecord, body, CACHE.trackRecord);
+});
+
+app.get("/api/models/:hash", async (c) => {
+  const hash = parse(Hex64, c.req.param("hash"), "model hash");
+  const raw = await sourceOf(c.env).getModelJson(hash);
+  if (raw === null) throw new ApiFailure(404, "not_found", "Model not found");
+  let model: Record<string, unknown>;
+  try {
+    model = z.record(z.string(), z.unknown()).parse(JSON.parse(raw));
+    await loadModel(model, hash);
+  } catch (e) {
+    if (e instanceof ModelError || e instanceof SyntaxError || e instanceof z.ZodError)
+      throw new ApiFailure(500, "model_invalid", "Stored model does not verify against its hash");
+    throw e;
+  }
+  const card = z
+    .record(z.string(), z.unknown())
+    .nullable()
+    .catch(null)
+    .parse(model.card ?? null);
+  return send(
+    c,
+    ModelResponse,
+    {
+      model_hash: hash,
+      kind: String(model.kind),
+      feature_version: String(model.feature_version),
+      label_version: String(model.label_version),
+      card,
+      model,
+    },
+    CACHE.immutable,
+  );
+});
+
+const GateUsage = z.object({
+  total: z.number().int().nonnegative(),
+  byDay: z.array(
+    z.object({
+      day: z.string(),
+      category: z.string(),
+      credits: z.number().int().nonnegative(),
+      calls: z.number().int().nonnegative(),
+      errors: z.number().int().nonnegative(),
+    }),
+  ),
+});
+type GateStub = { usage(): Promise<unknown> };
+
+async function gateUsage(env: WebBindings): Promise<z.infer<typeof StatusResponse>["gate"]> {
+  if (modeOf(env) === "fixtures") return { available: false, reason: "fixtures mode" };
+  if (!env.CG_GATE) return { available: false, reason: "CG_GATE binding not configured" };
+  try {
+    // Cross-script DO RPC to the engine's CoinGeckoGate (read-only ledger; no CoinGecko call).
+    const stub = env.CG_GATE.get(env.CG_GATE.idFromName("global")) as unknown as GateStub;
+    const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), 2000));
+    const u = GateUsage.parse(await Promise.race([stub.usage(), timeout]));
+    return {
+      available: true,
+      credits_total: u.total,
+      by_day: u.byDay.slice(0, 60).map((d) => ({ ...d })),
+    };
+  } catch (e) {
+    console.error(JSON.stringify({ level: "warn", event: "status.gate_unavailable", error: (e as Error).name }));
+    return { available: false, reason: "gate unreachable" };
+  }
+}
+
+app.get("/api/status", async (c) => {
+  const source = sourceOf(c.env);
+  const base = baseUrl(c);
+  const [commit, resolve, snap, decisionPoints, gate] = await Promise.all([
+    source.listBatches({ kind: "commit", limit: 1, after: null }),
+    source.listBatches({ kind: "resolve", limit: 1, after: null }),
+    source.latestSnapshot(),
+    source.decisionPointStatus(),
+    gateUsage(c.env),
+  ]);
+  // TODO(M6): committer balance (getBalance via the Helius proxy), queue lag, last collector run and last errors
+  // (BUILD_SPEC §11.1 /status) need engine-side records the web cannot read yet.
+  return send(
+    c,
+    StatusResponse,
+    {
+      mode: modeOf(c.env),
+      model_hash: Hex64.nullable()
+        .catch(null)
+        .parse(c.env.MODEL_HASH ?? null),
+      generated_at: Math.floor(Date.now() / 1000),
+      latest: {
+        commit: commit[0] ? summary(commit[0], base) : null,
+        resolve: resolve[0] ? summary(resolve[0], base) : null,
+        snapshot_at: snap?.computed_at ?? null,
+      },
+      decision_points: decisionPoints,
+      gate,
+    },
+    CACHE.none,
+  );
+});
+
+// ---------- not implemented yet (BUILD_SPEC §10, §12) ----------
+const notImplemented = (what: string) => () => {
+  throw new ApiFailure(501, "not_implemented", `${what} is not implemented yet`);
+};
+// TODO(M4): risk report, sizing, wallet view and cohorts.
+app.get("/api/token/:mint/size", notImplemented("Token sizing"));
+app.get("/api/token/:mint", notImplemented("Token risk report"));
+app.get("/api/wallet/:address", notImplemented("Wallet view"));
+app.get("/api/cohorts", notImplemented("Cohorts"));
+// TODO(M5): Blink / in-app buy / RPC proxy (solana-actions skill).
+app.post("/api/buy/build", notImplemented("Buy transaction building"));
+app.post("/api/rpc", notImplemented("RPC proxy"));
+app.on(["GET", "POST"], "/api/actions/size/:mint", notImplemented("Solana Actions"));
+
 app.all("/api/*", (c) => c.json({ error: { code: "not_found", message: "Unknown API route" } }, 404));
+
+// ---------- PUBLIC bucket passthrough (BUILD_SPEC §9.3, §12) ----------
+const PublicFileName = /^(.+)\.(jsonl|tx\.json)$/;
+
+app.get("/public/batches/:file", async (c) => {
+  c.header("access-control-allow-origin", "*");
+  const m = PublicFileName.exec(c.req.param("file"));
+  if (!m || !BatchId.safeParse(m[1]).success) throw new ApiFailure(404, "not_found", "Not found");
+  const id = m[1] as string;
+  const key = m[2] === "jsonl" ? batchFileKey(id) : manifestKey(id);
+  const file = await sourceOf(c.env).getPublicFile(key);
+  if (!file) throw new ApiFailure(404, "not_found", "Not found");
+  c.header("content-type", m[2] === "jsonl" ? "application/x-ndjson; charset=utf-8" : "application/json");
+  c.header("cache-control", CACHE.immutable);
+  if (file.etag) c.header("etag", file.etag);
+  return c.body(file.body);
+});
