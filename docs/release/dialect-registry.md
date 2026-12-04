@@ -8,7 +8,7 @@ README, the video and the submission.
 ## Pre-submit checks (owner)
 
 - [x] Production domain live (`https://rugactuary.com`, `PUBLIC_BASE_URL=https://rugactuary.com`).
-- [ ] `curl -sI https://rugactuary.com/actions.json` returns the rules with `Access-Control-Allow-Origin: *`,
+- [x] `curl -sI https://rugactuary.com/actions.json` returns the rules with `Access-Control-Allow-Origin: *`,
       `X-Action-Version: 2.4` and `X-Blockchain-Ids: solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`.
 - [ ] `https://dial.to/?action=solana-action:https://rugactuary.com/api/actions/size/<mint>` renders for a live
       in-scope token: title, icon, description with P(dead at hour N), the max size, the expected loss and "in a bad
@@ -19,7 +19,9 @@ README, the video and the submission.
       model makes buys available.
 - [ ] With a trained model: a buy builds and simulates in the dial.to wallet prompt with a small amount ($1 to $10)
       from a test wallet (mainnet, the owner's own funds; the server never signs).
-- [ ] Icon: `/blink-icon.png` is a static image. `/og/t/:mint.png` has not shipped; do not claim a per-token icon.
+- [x] Icon: per-token square share card `/og/t/:mint.square.png` (1080×1080, shipped 4 Dec); the wide card
+      `/og/t/:mint.png` is the page's `og:image`. Checked 4 Dec: the action GET returns it with the Actions headers.
+- [ ] dial.to render: on 4 Dec ~08:10 UTC dial.to itself answered 503; re-check.
 
 ## Form answers
 
