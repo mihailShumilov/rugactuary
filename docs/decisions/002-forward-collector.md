@@ -189,3 +189,19 @@ before use.
 - BUILD_SPEC §7.3 `dev_sold_frac` "(0 if no dev buys)" vs protocol §4 "NaN if no dev buys": protocol followed.
 - BUILD_SPEC §6.6 A.3b "tokenInfo first time per mint; cached" vs protocol §4 "GT Score fetched fresh at each
   t0": fetched at every job.
+
+## Operations log
+
+### 4 Dec 2026: tokenInfo schema rejected tokens with no `launchpad_details`
+
+- **What:** the `TokenInfo` response schema declared `launchpad_details: z.unknown()`. In zod 4 a bare
+  `z.unknown()` object key must be present, so every token whose response has no such key (all non-launchpad
+  tokens, i.e. every DAMM v2 pool seen and most PumpSwap pools) failed with `ResponseSchemaError` after its
+  trades were fetched, retried three times and ended as `skipped: job_error`.
+- **Effect (3 Dec 20:00 – 4 Dec 07:30 UTC):** 158 points `job_error` vs 60 `done`; every committed prediction in
+  that window is a token with launchpad details. These points are not re-run (P1 §2: a missed t0 is missed); the
+  skip reason is recorded and they stay out of the forward dataset. Trades already fetched for them are stored and
+  reused by later decision points of the same pools.
+- **Fix:** `launchpad_details: z.unknown().optional()` (absent → `launchpad_details_present = 0`, as protocol §4
+  already defines). Feature values of points that passed before are unchanged, so `FEATURE_VERSION` is unchanged.
+  Regression test: `apps/engine/test/collector.test.ts` "accepts a tokenInfo with no launchpad_details key".

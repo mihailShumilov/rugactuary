@@ -128,7 +128,8 @@ export const TokenInfo = z.object({
       // Tolerant: only these fields feed features (protocol §4 launchpad signals); odd shapes never fail the job.
       categories: StringList,
       gt_category_ids: StringList,
-      launchpad_details: z.unknown(),
+      // Absent for tokens outside a launchpad: zod 4 requires a bare z.unknown() key to be present.
+      launchpad_details: z.unknown().optional(),
     }),
   }),
 });

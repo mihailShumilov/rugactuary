@@ -345,7 +345,13 @@ async function seedQueued(pool: string, t0: number, created: number, reserve = 4
   return { pool, offset_h: 1, t0, snapshot_id: id, mode: "forward" };
 }
 
-type JobRouteOpts = { start?: number; spacing?: number; failTrades?: (from: number) => boolean };
+type JobRouteOpts = {
+  start?: number;
+  spacing?: number;
+  failTrades?: (from: number) => boolean;
+  /** tokenInfo attributes in place of the default pump.fun ones. */
+  info?: Record<string, unknown>;
+};
 function jobRoute(t0: number, nTrades: number, o: JobRouteOpts = {}): Route {
   const start = o.start ?? t0 - 3000;
   const spacing = o.spacing ?? 60;
@@ -359,7 +365,7 @@ function jobRoute(t0: number, nTrades: number, o: JobRouteOpts = {}): Route {
         data: {
           id: `solana_${BASE}`,
           type: "token",
-          attributes: {
+          attributes: o.info ?? {
             gt_score: 41.25,
             developer_address: DEV,
             categories: ["Pump Fun"],
@@ -420,6 +426,25 @@ function jobDepsFor(
 }
 
 describe("pool job consumer", () => {
+  it("accepts a tokenInfo with no launchpad_details key (tokens outside a launchpad)", async () => {
+    clearModelCache();
+    const hash = await putModel();
+    const t0 = realNow() - 30;
+    const pool = addr("J", 9);
+    const job = await seedQueued(pool, t0, t0 - 3600 - 120);
+    // Shape of a live response (4 Dec 2026): the key is absent, not null.
+    const info = { gt_score: 67.01, developer_address: DEV, categories: [], gt_category_ids: [] };
+    const out = await processPoolJob(jobDepsFor(jobRoute(t0, 30, { info }), [], t0 + 60, hash), job);
+    expect(logs.filter((l) => l.event === "pool_job.error" && l.fields.pool === pool)).toEqual([]);
+    expect(out).toEqual({ kind: "ack", status: "done" });
+    const feat = await env.DB.prepare("SELECT json FROM features WHERE pool_address = ? AND t0 = ?")
+      .bind(pool, t0)
+      .first<{ json: string }>();
+    const f = JSON.parse(feat?.json ?? "{}");
+    expect(f.gt_category_pumpfun).toBe(0);
+    expect(f.launchpad_details_present).toBe(0);
+  });
+
   it("writes three pending predictions the committer accepts, then is a no-op on redelivery", async () => {
     clearModelCache();
     const hash = await putModel();
