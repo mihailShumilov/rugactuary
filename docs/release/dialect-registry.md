@@ -21,7 +21,9 @@ README, the video and the submission.
       from a test wallet (mainnet, the owner's own funds; the server never signs).
 - [x] Icon: per-token square share card `/og/t/:mint.square.png` (1080×1080, shipped 4 Dec); the wide card
       `/og/t/:mint.png` is the page's `og:image`. Checked 4 Dec: the action GET returns it with the Actions headers.
-- [ ] dial.to render: on 4 Dec ~08:10 UTC dial.to itself answered 503; re-check.
+- [ ] dial.to render: **blocked.** On 4 Dec (08:10 and 08:23 UTC) dial.to answered Vercel `503 DEPLOYMENT_PAUSED`
+      ("This deployment is paused by the owner"), not a transient error. The README, video script and submission must
+      not promise a dial.to demo until it is back; pick another Blink client for the demo (owner decision).
 
 ## Form answers
 
