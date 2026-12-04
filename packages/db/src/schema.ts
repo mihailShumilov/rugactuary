@@ -66,6 +66,7 @@ export const decisionPoints = sqliteTable(
     snapshotId: integer("snapshot_id"),
     modelHash: text("model_hash"), // MODEL_HASH active when the point was processed (null if unset)
     jobErrors: integer("job_errors").notNull().default(0), // PoolJob errors (gate-wait retries not counted)
+    jobCredits: integer("job_credits").notNull().default(0), // CoinGecko calls spent by PoolJob runs (all attempts)
   },
   (t) => [primaryKey({ columns: [t.poolAddress, t.offsetH] }), index("decision_points_due_idx").on(t.status, t.dueAt)],
 );

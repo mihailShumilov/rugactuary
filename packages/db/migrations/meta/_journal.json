@@ -71,6 +71,13 @@
       "when": 1796299513638,
       "tag": "0009_latest_index",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1796369663599,
+      "tag": "0010_job_credits",
+      "breakpoints": true
     }
   ]
 }

@@ -481,6 +481,13 @@ describe("pool job consumer", () => {
     });
     expect(rec.price_t0).toBe(0.000129);
     expect((await point(pool, 1))?.status).toBe("done");
+    const spent = await env.DB.prepare(
+      "SELECT job_credits FROM decision_points WHERE pool_address = ? AND offset_h = 1",
+    )
+      .bind(pool)
+      .first<{ job_credits: number }>();
+    expect(calls.length).toBeGreaterThan(0);
+    expect(spent?.job_credits).toBe(calls.length); // one credit per CoinGecko call made by the job
 
     // committer compatibility: exactly these rows are its pending set for the cycle
     const pending = await new D1CommitterStore(env.DB).pendingPredictions(batch);

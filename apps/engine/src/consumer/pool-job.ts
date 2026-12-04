@@ -153,6 +153,25 @@ async function tokenInfo(d: JobDeps, mint: string): Promise<TokenInfo | null> {
 
 const bit = (x: number | null): 0 | 1 | null => (x === null ? null : x === 1 ? 1 : 0);
 
+/**
+ * Counts CoinGecko calls made through the wrapped client: every attempt of a successful request, and one for a
+ * request that failed after reaching the API (a gate refusal spends nothing).
+ */
+export function countingClient(cg: CoinGeckoClient): { cg: CoinGeckoClient; used: () => number } {
+  let n = 0;
+  const request: CoinGeckoClient["request"] = async (name, params, opts) => {
+    try {
+      const res = await cg.request(name, params, opts);
+      n += res.meta.attempts;
+      return res;
+    } catch (e) {
+      if (!(e instanceof BudgetExceeded)) n += 1;
+      throw e;
+    }
+  };
+  return { cg: { request }, used: () => n };
+}
+
 export async function processPoolJob(d: JobDeps, job: PoolJob, attempts = 1): Promise<JobOutcome> {
   const point = await d.db
     .prepare("SELECT status, t0, snapshot_id FROM decision_points WHERE pool_address = ? AND offset_h = ?")
@@ -160,6 +179,31 @@ export async function processPoolJob(d: JobDeps, job: PoolJob, attempts = 1): Pr
     .first<PointRow>();
   if (point?.status !== "queued" || point.t0 !== job.t0) return { kind: "ack", status: "noop" };
 
+  const counter = countingClient(d.cg);
+  try {
+    return await attempt({ ...d, cg: counter.cg }, job, attempts);
+  } finally {
+    // Per-point spend for the collector budget review (ADR 002 operations log); summed over deliveries.
+    const used = counter.used();
+    if (used > 0) {
+      try {
+        await d.db
+          .prepare("UPDATE decision_points SET job_credits = job_credits + ? WHERE pool_address = ? AND offset_h = ?")
+          .bind(used, job.pool, job.offset_h)
+          .run();
+      } catch (e) {
+        d.log("error", "pool_job.credits_not_recorded", {
+          pool: job.pool,
+          offset_h: job.offset_h,
+          used,
+          error: e instanceof Error ? e.name : "unknown",
+        });
+      }
+    }
+  }
+}
+
+async function attempt(d: JobDeps, job: PoolJob, attempts: number): Promise<JobOutcome> {
   try {
     return await run(d, job);
   } catch (e) {

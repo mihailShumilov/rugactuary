@@ -1,0 +1,1 @@
+ALTER TABLE `decision_points` ADD `job_credits` integer DEFAULT 0 NOT NULL;
