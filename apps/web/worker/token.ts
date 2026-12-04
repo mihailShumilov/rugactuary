@@ -807,6 +807,17 @@ export const HTML_HEADERS: Readonly<Record<string, string>> = {
   "referrer-policy": "strict-origin-when-cross-origin",
 };
 
+// /w/* (wallet view) is also worker-first: serve the SPA shell with the HTML headers. A wallet address is never put
+// into share meta (privacy), so the shell keeps its home card.
+tokenApp.get("/w/*", async (c) => {
+  if (!c.env.ASSETS) return c.notFound();
+  const res = await c.env.ASSETS.fetch(c.req.raw);
+  const html = await res.text();
+  const out = new Response(html, res);
+  if (!html.includes("/@vite/client")) for (const [k, v] of Object.entries(HTML_HEADERS)) out.headers.set(k, v);
+  return out;
+});
+
 // The Worker runs first for /t/* (wrangler `run_worker_first`): hand the SPA shell to the asset binding.
 tokenApp.get("/t/*", async (c) => {
   if (!c.env.ASSETS) return c.notFound();

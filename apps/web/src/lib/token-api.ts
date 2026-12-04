@@ -14,7 +14,7 @@ export class ApiError extends Error {
   }
 }
 
-async function getJson<T>(url: string, schema: z.ZodType<T>): Promise<T> {
+export async function getJson<T>(url: string, schema: z.ZodType<T>): Promise<T> {
   const res = await fetch(url);
   if (!res.ok) {
     let code = "http_error";

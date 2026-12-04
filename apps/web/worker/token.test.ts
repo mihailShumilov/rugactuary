@@ -160,6 +160,21 @@ describe("cohort follow-up", () => {
 });
 
 describe("/t/* SPA shell", () => {
+  it("serves the SPA shell for /w/:address (direct load of the wallet view)", async () => {
+    const assets = { fetch: async () => new Response("<html></html>", { headers: { "content-type": "text/html" } }) };
+    const res = await app.request(
+      "/w/So11111111111111111111111111111111111111112",
+      {},
+      {
+        MODE: "fixtures",
+        ASSETS: assets as unknown as Fetcher,
+      },
+    );
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("<html></html>");
+    expect(res.headers.get("content-security-policy")).toBe(HTML_HEADERS["content-security-policy"]);
+  });
+
   it("serves the asset shell with the same CSP as public/_headers", async () => {
     const assets = { fetch: async () => new Response("<html></html>", { headers: { "content-type": "text/html" } }) };
     const res = await app.request(`/t/${demo.trained}`, {}, { MODE: "fixtures", ASSETS: assets as unknown as Fetcher });

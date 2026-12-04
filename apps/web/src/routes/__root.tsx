@@ -23,6 +23,9 @@ function RootLayout() {
             rug actuary
           </Link>
           <nav aria-label="Main" className="flex items-center gap-3 sm:gap-5">
+            <Link to="/wallet" className="text-sm text-muted hover:text-text [&.active]:font-bold [&.active]:text-text">
+              Wallet
+            </Link>
             <Link
               to="/track-record"
               className="text-sm text-muted hover:text-text [&.active]:font-bold [&.active]:text-text"
