@@ -44,6 +44,7 @@ import { rpcProxyRoutes } from "./rpc-proxy";
 import { tokenApp } from "./token";
 import { assembleTrackRecord } from "./track-record";
 import { loadValidationEntries } from "./validation";
+import { walletApp } from "./wallet";
 
 export type WebBindings = Pick<Env, "MODE" | "MODEL_HASH" | "DB" | "PUBLIC" | "PUBLIC_BASE_URL"> & {
   /** Absent in MODE=fixtures (no committer: fixture transactions are synthetic). */
@@ -535,10 +536,6 @@ app.get("/api/status", async (c) => {
   );
 });
 
-// ---------- not implemented yet (BUILD_SPEC §10, §12) ----------
-const notImplemented = (what: string) => () => {
-  throw new ApiFailure(501, "not_implemented", `${what} is not implemented yet`);
-};
 // Token screen: /api/token/:mint, /api/token/:mint/size, /api/cohorts, /t/* (worker/token.ts).
 app.route("/", tokenApp);
 // ---------- OG images (BUILD_SPEC §11): same data as the token / latest APIs, 10 min cache ----------
@@ -610,8 +607,8 @@ app.get("/og/t/:file", (c) => {
   });
 });
 
-// TODO(M5): wallet view.
-app.get("/api/wallet/:address", notImplemented("Wallet view"));
+// Wallet view (BUILD_SPEC §10.3): worker/wallet.ts.
+app.route("/", walletApp);
 // M5: Blink (Solana Actions), in-app capped buy, Helius RPC proxy (BUILD_SPEC §10, ADR 008).
 app.route("/", actionsRoutes());
 app.route("/", buyRoutes());

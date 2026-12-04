@@ -33,8 +33,11 @@
   "ratelimits": [
     { "name": "API_LIMITER", "namespace_id": "4201", "simple": { "limit": 120, "period": 60 } },
     { "name": "BUY_LIMITER", "namespace_id": "4202", "simple": { "limit": 10, "period": 60 } },
-    { "name": "RPC_LIMITER", "namespace_id": "4203", "simple": { "limit": 60, "period": 60 } }
+    { "name": "RPC_LIMITER", "namespace_id": "4203", "simple": { "limit": 60, "period": 60 } },
+    { "name": "WALLET_LIMITER", "namespace_id": "4204", "simple": { "limit": 10, "period": 60 } }
   ],
+  // Engine RPC (apps/engine EngineRpc): CoinGecko calls the web Worker cannot make (it has no key), e.g. wallet view.
+  "services": [{ "binding": "ENGINE", "service": "rug-actuary-engine", "entrypoint": "EngineRpc" }],
   // `pnpm demo`: CLOUDFLARE_ENV=fixtures. Offline, no D1/R2/rate limiter, no keys. No COMMITTER_ADDRESS:
   // fixture transactions are synthetic and not signed by the real committer.
   "env": {
@@ -44,7 +47,8 @@
       "workers_dev": true,
       "d1_databases": [],
       "r2_buckets": [],
-      "ratelimits": []
+      "ratelimits": [],
+      "services": []
     }
   }
 }

@@ -14,6 +14,7 @@ import {
   TrackRecord,
   toHex,
   verifyProof,
+  WalletResponse,
 } from "@rug-actuary/core";
 import { parseMemo } from "@rug-actuary/solana";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -52,14 +53,17 @@ describe("web worker basics", () => {
   });
 
   // /api/rpc, /api/buy/build and /api/actions/* are implemented (worker/m5.test.ts).
-  it.each([["GET", "/api/wallet/So11111111111111111111111111111111111111112"]])(
-    "stubs %s %s with 501",
-    async (method, path) => {
-      const res = await app.request(path, { method }, env);
-      expect(res.status).toBe(501);
-      expect(((await res.json()) as { error: { code: string } }).error.code).toBe("not_implemented");
-    },
-  );
+  it("serves a synthetic, clearly flagged wallet in fixtures mode", async () => {
+    const res = await get("/api/wallet/So11111111111111111111111111111111111111112");
+    expect(res.status).toBe(200);
+    const body = WalletResponse.parse(await res.json());
+    expect(body.synthetic).toBe(true);
+    expect(body.mode).toBe("fixtures");
+    expect(body.totals.tracked).toBeGreaterThan(0);
+    expect(body.rows.some((r) => r.status === "not_tracked")).toBe(true);
+    const els = body.rows.filter((r) => r.status === "ok").map((r) => r.el_usd ?? 0);
+    expect(els).toEqual([...els].sort((a, b) => b - a));
+  });
 });
 
 describe("GET /api/batches", () => {

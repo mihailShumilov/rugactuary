@@ -20,3 +20,4 @@ export * from "./sizing";
 export * from "./slippage";
 export * from "./token-types";
 export * from "./versions";
+export * from "./wallet";

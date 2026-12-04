@@ -94,6 +94,8 @@ export interface TokenSource {
   latest(limit: number): Promise<LatestSnapshot>;
   /** Pools whose base token is `mint`, newest first. */
   poolsForMint(mint: string): Promise<PoolRow[]>;
+  /** The subset of `mints` that is the base token of at least one pool we discovered (wallet view). */
+  knownMints(mints: readonly string[]): Promise<Set<string>>;
   /** Committed rows of the pool's latest committed t0 (up to 3 heads), ordered by h. */
   latestCommitted(pool: string): Promise<CommittedRow[]>;
   /** Latest decision point of the pool (by due time). */
@@ -161,6 +163,20 @@ export function d1TokenSource(db: D1Database, bucket: R2Bucket): TokenSource {
         `SELECT COUNT(*) AS batches, COALESCE(SUM(n), 0) AS records FROM batches WHERE kind = 'commit' AND status = 'confirmed'`,
       );
       return { rows: newest, committed_forecasts: totals?.records ?? 0, commit_batches: totals?.batches ?? 0 };
+    },
+    async knownMints(mints) {
+      const out = new Set<string>();
+      for (let i = 0; i < mints.length; i += 50) {
+        const part = mints.slice(i, i + 50);
+        if (part.length === 0) continue;
+        const rows = await all(
+          z.object({ base_mint: z.string() }),
+          `SELECT DISTINCT base_mint FROM pools WHERE base_mint IN (${part.map(() => "?").join(",")})`,
+          ...part,
+        );
+        for (const r of rows) out.add(r.base_mint);
+      }
+      return out;
     },
     poolsForMint: (mint) =>
       all(
@@ -316,6 +332,7 @@ export function packTokenSource(pack: TokenPack): TokenSource {
         .slice(0, limit);
       return { rows, committed_forecasts: pack.committed.length, commit_batches: pack.batches.length };
     },
+    knownMints: async (mints) => new Set(mints.filter((m) => pack.pools.some((p) => p.base_mint === m))),
     poolsForMint: async (mint) =>
       pack.pools.filter((p) => p.base_mint === mint).sort((a, b) => b.created_at - a.created_at),
     async latestCommitted(pool) {

@@ -658,6 +658,11 @@ async function buildReport(
 
 // ---------- routes ----------
 
+/** Mints among `mints` that we track (base token of a pool we discovered): one query, for the wallet view. */
+export async function trackedMints(env: TokenBindings, mints: readonly string[]): Promise<Set<string>> {
+  return (await sourceOf(env)).knownMints(mints);
+}
+
 export const tokenApp = new Hono<{ Bindings: TokenBindings }>();
 
 tokenApp.onError((e, c) => {

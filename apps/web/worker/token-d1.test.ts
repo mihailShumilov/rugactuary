@@ -215,4 +215,75 @@ describe("token API over D1", () => {
     const res = await app.request(`/api/token/${demo.trained}`, {}, { MODE: "live" });
     expect(res.status).toBe(503);
   });
+
+  describe("GET /api/wallet/:address (live, engine faked)", () => {
+    const WALLET = "Ed8CkzhNCwmP8SsU9DdvPyD5fKRsjGVGgvBoCtqkin1X";
+    const allow = { limit: async () => ({ success: true }) };
+    const engine = (answer: unknown) => {
+      const calls: string[] = [];
+      return {
+        calls,
+        rpc: {
+          walletHoldings: async (a: string) => {
+            calls.push(a);
+            return answer;
+          },
+        },
+      };
+    };
+    const holdings = (mints: Array<[string, number]>) => ({
+      ok: true,
+      fetched_at: 1_796_000_000,
+      total_holdings: mints.length,
+      holdings: mints.map(([mint, v], i) => ({ mint, symbol: `T${i}`, name: null, value_usd: v, price_usd: null })),
+    });
+    const wget = (e: Record<string, unknown>, addr = WALLET) =>
+      app.request(`/api/wallet/${addr}`, {}, { ...env, WALLET_LIMITER: allow, ...e });
+
+    it("ranks tracked holdings by expected loss, keeps the rest as not tracked, and matches the token API", async () => {
+      const untracked = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+      const e = engine(
+        holdings([
+          [untracked, 500],
+          [demo.trained as string, 200],
+        ]),
+      );
+      const res = await wget({ ENGINE: e.rpc });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("cache-control")).toBe("public, max-age=60");
+      // biome-ignore lint/suspicious/noExplicitAny: untyped JSON body in a test
+      const body: any = await res.json();
+      expect(e.calls).toEqual([WALLET]);
+      expect(body.synthetic).toBe(false);
+      expect(body.rows.map((r: { status: string }) => r.status)).toEqual(["ok", "not_tracked"]);
+      const token = await json(`/api/token/${demo.trained}`);
+      const row = body.rows[0];
+      expect(row.h).toBe(token.model.loss_head);
+      expect(row.el_usd).toBeCloseTo(200 * token.losses.el_frac, 2);
+      expect(row.tail_usd).toBeCloseTo(200 * token.losses.lgd, 2);
+      expect(body.totals).toMatchObject({ tracked: 1, tracked_value_usd: 200 });
+      expect(body.label).toBe("Rug Actuary estimate");
+      expect(body.attribution).toContain("CoinGecko");
+    });
+
+    it("says why when the engine is out of budget or unavailable, never a 200 with an empty wallet", async () => {
+      const budget = await wget({ ENGINE: engine({ ok: false, reason: "budget" }).rpc });
+      expect(budget.status).toBe(503);
+      expect(((await budget.json()) as { error: { code: string } }).error.code).toBe("budget");
+      expect((await wget({ ENGINE: engine({ nonsense: true }).rpc })).status).toBe(503);
+      expect((await wget({ ENGINE: undefined })).status).toBe(503);
+    });
+
+    it("rejects a bad address before calling the engine, and rate-limits per IP", async () => {
+      const e = engine(holdings([]));
+      expect((await wget({ ENGINE: e.rpc }, "not-an-address")).status).toBe(400);
+      expect(e.calls).toEqual([]);
+      const deny = { limit: async () => ({ success: false }) };
+      const limited = await wget({ ENGINE: e.rpc, WALLET_LIMITER: deny });
+      expect(limited.status).toBe(429);
+      expect(e.calls).toEqual([]);
+      // no limiter binding in live: fail closed
+      expect((await app.request(`/api/wallet/${WALLET}`, {}, { ...env, ENGINE: e.rpc })).status).toBe(429);
+    });
+  });
 });

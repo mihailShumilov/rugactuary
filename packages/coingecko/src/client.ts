@@ -30,7 +30,11 @@ export type RequestMeta = {
   attempts: number;
 };
 
-export type AcquireOptions = { dayCapFrac?: number };
+export type AcquireOptions = {
+  dayCapFrac?: number;
+  /** Refuse once this category's credits for the day would exceed this many (e.g. public UI calls). */
+  categoryDayCap?: number;
+};
 
 export type ClientOptions = {
   apiKey: string;
@@ -44,6 +48,8 @@ export type ClientOptions = {
   maxGateWaitMs?: number;
   /** Passed to every gate acquire (see Gate.acquire). */
   dayCapFrac?: number;
+  /** Passed to every gate acquire (see AcquireOptions.categoryDayCap). */
+  categoryDayCap?: number;
 };
 
 const RETRY_DELAYS_MS = [500, 1000, 2000, 4000];
@@ -59,10 +65,14 @@ export function createCoinGeckoClient(opts: ClientOptions) {
   async function acquire(category: CgCategory): Promise<void> {
     let waited = 0;
     for (;;) {
+      const acquireOpts: AcquireOptions = {
+        ...(opts.dayCapFrac === undefined ? {} : { dayCapFrac: opts.dayCapFrac }),
+        ...(opts.categoryDayCap === undefined ? {} : { categoryDayCap: opts.categoryDayCap }),
+      };
       const r =
-        opts.dayCapFrac === undefined
+        Object.keys(acquireOpts).length === 0
           ? await opts.gate.acquire(category, 1)
-          : await opts.gate.acquire(category, 1, undefined, { dayCapFrac: opts.dayCapFrac });
+          : await opts.gate.acquire(category, 1, undefined, acquireOpts);
       if (r.ok) return;
       if ("budgetExceeded" in r) throw new BudgetExceeded(category, r.budgetExceeded);
       if (waited + r.retryAfterMs > maxGateWaitMs) throw new BudgetExceeded(category, "rate_wait");

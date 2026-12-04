@@ -80,6 +80,20 @@ describe("CoinGeckoGate", () => {
     });
     expect(await gate.acquire("collector", 1, t + 2)).toEqual({ ok: true });
   });
+
+  it("caps one category per day without touching the others (public UI calls)", async () => {
+    const gate = env.CG_GATE.get(env.CG_GATE.idFromName("test-cat-cap"));
+    const t = Date.UTC(2026, 11, 4);
+    expect(await gate.acquire("ui", 2, t, { categoryDayCap: 3 })).toEqual({ ok: true });
+    expect(await gate.acquire("ui", 1, t + 1, { categoryDayCap: 3 })).toEqual({ ok: true });
+    expect(await gate.acquire("ui", 1, t + 2, { categoryDayCap: 3 })).toEqual({
+      ok: false,
+      budgetExceeded: "category_daily",
+    });
+    expect(await gate.acquire("collector", 1, t + 3, { categoryDayCap: 3 })).toEqual({ ok: true });
+    // next UTC day: the UI category starts from zero
+    expect(await gate.acquire("ui", 1, t + 86_400_000, { categoryDayCap: 3 })).toEqual({ ok: true });
+  });
 });
 
 describe("gate usage snapshot (for the web /api/status)", () => {

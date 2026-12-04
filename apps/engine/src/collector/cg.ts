@@ -175,6 +175,8 @@ export type CgDeps = {
   maxGateWaitMs?: number;
   /** Share of the daily soft cap this client may use (Gate.acquire). */
   dayCapFrac?: number;
+  /** Daily credit cap of this client's category (Gate.acquire). */
+  categoryDayCap?: number;
 };
 
 export function makeClient(d: CgDeps): CoinGeckoClient {
@@ -185,5 +187,6 @@ export function makeClient(d: CgDeps): CoinGeckoClient {
     ...(d.fetchImpl ? { fetchImpl: d.fetchImpl } : {}),
     ...(d.maxGateWaitMs !== undefined ? { maxGateWaitMs: d.maxGateWaitMs } : {}),
     ...(d.dayCapFrac !== undefined ? { dayCapFrac: d.dayCapFrac } : {}),
+    ...(d.categoryDayCap !== undefined ? { categoryDayCap: d.categoryDayCap } : {}),
   });
 }

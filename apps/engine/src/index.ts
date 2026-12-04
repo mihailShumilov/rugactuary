@@ -5,6 +5,7 @@ import { handleScheduled } from "./scheduled";
 
 export { BackfillWorkflow } from "./backfill/backfill-workflow";
 export { CoinGeckoGate } from "./gate/coingecko-gate";
+export { EngineRpc } from "./wallet/rpc";
 
 const app = new Hono<{ Bindings: Env }>();
 app.route("/admin", admin);
