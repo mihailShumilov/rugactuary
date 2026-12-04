@@ -541,6 +541,75 @@ const notImplemented = (what: string) => () => {
 };
 // Token screen: /api/token/:mint, /api/token/:mint/size, /api/cohorts, /t/* (worker/token.ts).
 app.route("/", tokenApp);
+// ---------- OG images (BUILD_SPEC §11): same data as the token / latest APIs, 10 min cache ----------
+const OgMint = /^([1-9A-HJ-NP-Za-km-z]{32,44})(\.square)?\.png$/;
+
+app.use("/og/*", async (c, next) => {
+  const limiter = c.env.API_LIMITER;
+  if (limiter) {
+    const ip = c.req.header("cf-connecting-ip") ?? "unknown";
+    let allowed = true;
+    try {
+      allowed = (await limiter.limit({ key: `og:${ip}` })).success;
+    } catch (e) {
+      console.error(
+        JSON.stringify({
+          level: "error",
+          event: "og.ratelimit_failed",
+          error: e instanceof Error ? e.name : "unknown",
+        }),
+      );
+    }
+    if (!allowed) {
+      c.header("retry-after", String(API_RATE_LIMIT.periodS));
+      return c.text("too many requests", 429);
+    }
+  }
+  await next();
+});
+
+/** The renderer (Satori + resvg, ~2 MB of wasm) loads on the first OG request only, never on other routes. */
+const loadOg = () => import("./og");
+const OG_CACHE = "public, max-age=600";
+
+async function pngResponse(c: Context<AppEnv>, render: () => Promise<Uint8Array>): Promise<Response> {
+  const cache = typeof caches === "undefined" ? null : caches.default;
+  const key = new Request(c.req.url, { method: "GET" });
+  const hit = await cache?.match(key);
+  if (hit) return hit;
+  const png = await render();
+  const res = new Response(png, {
+    headers: { "content-type": "image/png", "cache-control": OG_CACHE, "x-content-type-options": "nosniff" },
+  });
+  if (cache) c.executionCtx.waitUntil(cache.put(key, res.clone()));
+  return res;
+}
+
+app.get("/og/home.png", (c) =>
+  pngResponse(c, async () => {
+    const og = await loadOg();
+    const r = await tokenApp.request("/api/latest", {}, c.env);
+    const latest = r.ok ? og.LatestResponse.safeParse(await r.json()) : null;
+    return og.renderPng(og.homeCard(latest?.success ? latest.data : null));
+  }),
+);
+
+app.get("/og/t/:file", (c) => {
+  const m = OgMint.exec(c.req.param("file"));
+  if (!m?.[1]) return c.text("not found", 404);
+  const mint = m[1];
+  const square = m[2] !== undefined;
+  return pngResponse(c, async () => {
+    const og = await loadOg();
+    const size = square ? { w: og.OG_SQUARE, h: og.OG_SQUARE } : { w: og.OG_W, h: og.OG_H };
+    const r = await tokenApp.request(`/api/token/${mint}`, {}, c.env);
+    if (r.status === 404) return og.renderPng(og.unknownCard(mint), size);
+    const report = r.ok ? og.TokenReport.safeParse(await r.json()) : null;
+    if (!report?.success) throw new ApiFailure(503, "unavailable", "Token data is unavailable");
+    return og.renderPng(og.tokenCard(report.data), size);
+  });
+});
+
 // TODO(M5): wallet view.
 app.get("/api/wallet/:address", notImplemented("Wallet view"));
 // M5: Blink (Solana Actions), in-app capped buy, Helius RPC proxy (BUILD_SPEC §10, ADR 008).

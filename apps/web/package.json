@@ -18,6 +18,7 @@
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^5.3.0",
     "@fontsource/dm-mono": "^5.3.0",
+    "@resvg/resvg-wasm": "^2.6.2",
     "@rug-actuary/config": "workspace:*",
     "@rug-actuary/core": "workspace:*",
     "@rug-actuary/solana": "workspace:*",
@@ -35,12 +36,14 @@
     "radix-ui": "^1.8.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "satori": "^0.32.0",
     "tailwind-merge": "^3.7.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.70.2",
     "@cloudflare/vitest-plugin": "^1.10.2",
+    "@fontsource/bricolage-grotesque": "^5.3.0",
     "@playwright/test": "^1.65.2",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/router-plugin": "^1.170.0",

@@ -808,6 +808,27 @@ tokenApp.get("/t/*", async (c) => {
   const res = await c.env.ASSETS.fetch(c.req.raw);
   const html = await res.text();
   const out = new Response(html, res);
+  const mint = MintParam.safeParse(c.req.path.split("/")[2] ?? "");
+  if (mint.success && !html.includes("/@vite/client") && typeof HTMLRewriter !== "undefined") {
+    // Share previews: per-token title, URL and OG card (the SPA shell's tags point at the home card).
+    const base = baseUrl(c);
+    const image = `${base}/og/t/${mint.data}.png`;
+    const set = (value: string) => ({
+      element: (e: Element) => {
+        e.setAttribute("content", value);
+      },
+    });
+    const title = `Rug Actuary · ${mint.data.slice(0, 4)}…${mint.data.slice(-4)}`;
+    const rewritten = new HTMLRewriter()
+      .on("title", { element: (e) => void e.setInnerContent(title) })
+      .on('meta[property="og:title"]', set(title))
+      .on('meta[property="og:url"]', set(`${base}/t/${mint.data}`))
+      .on('meta[property="og:image"]', set(image))
+      .on('meta[name="twitter:image"]', set(image))
+      .transform(out);
+    for (const [k, v] of Object.entries(HTML_HEADERS)) rewritten.headers.set(k, v);
+    return rewritten;
+  }
   // `vite dev` injects an inline React-refresh preamble and inline styles; the policy applies to built HTML only.
   if (!html.includes("/@vite/client")) for (const [k, v] of Object.entries(HTML_HEADERS)) out.headers.set(k, v);
   return out;

@@ -196,7 +196,7 @@ describe("GET /api/actions/size/:mint", () => {
     expectActionHeaders(res);
     expect(res.headers.get("x-rug-actuary-mode")).toBe("fixtures");
     const body = ActionGetResponse.parse(await res.json());
-    expect(body.icon).toBe("http://localhost/blink-icon.png");
+    expect(body.icon).toBe("http://localhost/og/t/D1Lwiy2FivhQWqSGrAzB1obxFftqvzYwid5XVSBQouYs.square.png");
     expect(body.title).toBe("Rug Actuary · D1Lw…ouYs (fixtures)");
     expect(body.description).toMatch(/P\(dead at hour 72\) \d+%/);
     expect(body.description).toContain("expected loss");
@@ -221,7 +221,7 @@ describe("GET /api/actions/size/:mint", () => {
     const body = ActionGetResponse.parse(
       await (await mount(deps).request(`/api/actions/size/${MINT}`, {}, LIVE)).json(),
     );
-    expect(body.icon).toBe("https://rugactuary.com/blink-icon.png");
+    expect(body.icon).toBe(`https://rugactuary.com/og/t/${MINT}.square.png`);
     expect(body.links?.actions[0]?.href).toMatch(/^https:\/\/rugactuary\.com\/api\/actions\/size\//);
   });
 

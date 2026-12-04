@@ -57,8 +57,8 @@ type C = Context<Env>;
 
 /** Rate limit for tx building, shared with /api/buy/build; must match `ratelimits` in wrangler.jsonc. */
 export const BUY_RATE_LIMIT = { limit: 10, periodS: 60 } as const;
-/** Static PNG until the per-token OG image (/og/t/:mint.png) ships. */
-export const BLINK_ICON_PATH = "/blink-icon.png";
+/** Square per-token share card (Blink clients crop the icon to 1:1). */
+export const blinkIconPath = (mint: string) => `/og/t/${mint}.square.png`;
 const ATTRIBUTION = "Data provided by CoinGecko. On-chain data provided by GeckoTerminal.";
 
 function withActionHeaders(c: C) {
@@ -111,7 +111,7 @@ export function blinkMetadata(a: {
   const title = `Rug Actuary · ${a.symbol ? `$${a.symbol}` : shortAddress(a.mint)}${a.synthetic ? " (fixtures)" : ""}`;
   const meta: ActionGetResponse = {
     type: "action",
-    icon: `${a.base}${BLINK_ICON_PATH}`,
+    icon: `${a.base}${blinkIconPath(a.mint)}`,
     title,
     description: lines.join(" "),
     label: "ape (capped)",
