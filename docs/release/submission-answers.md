@@ -88,7 +88,8 @@ rise once predictions run).
   live-price drift check and daily caps. The only server-side signing is the committer's Memo transactions. Buys
   appear once a trained model with a loss table is active; with the base-rate model the Blink shows the probability
   and no buy.
-- Dialect Actions registry: **not submitted yet**; the Blink is shown through dial.to. Update before submitting.
+- Dialect Actions registry: **not submitted yet**; dial.to is paused by its owner, so the Blink is shown on our own
+  preview page `https://rugactuary.com/blink/<mint>`. Update before submitting.
 
 ## Honest status (include if the form allows free text)
 

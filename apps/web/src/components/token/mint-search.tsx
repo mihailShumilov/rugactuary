@@ -3,8 +3,14 @@ import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { MINT_RE } from "@/lib/mint";
 
-/** Paste a mint, go to /t/:mint. Validates the base58 shape before navigating. */
-export function MintSearch() {
+/** Paste a mint, go to /t/:mint (or /blink/:mint). Validates the base58 shape before navigating. */
+export function MintSearch({
+  to = "/t/$mint",
+  cta = "check the odds",
+}: {
+  to?: "/t/$mint" | "/blink/$mint";
+  cta?: string;
+} = {}) {
   const id = useId();
   const navigate = useNavigate();
   const [value, setValue] = useState("");
@@ -17,7 +23,7 @@ export function MintSearch() {
       onSubmit={(e) => {
         e.preventDefault();
         setTouched(true);
-        if (MINT_RE.test(mint)) void navigate({ to: "/t/$mint", params: { mint } });
+        if (MINT_RE.test(mint)) void navigate({ to, params: { mint } });
       }}
     >
       <label htmlFor={id} className="text-sm font-bold">
@@ -36,7 +42,7 @@ export function MintSearch() {
           className="h-14 w-full rounded-md border-2 border-border bg-surface px-4 font-mono text-sm placeholder:text-muted"
         />
         <Button type="submit" size="lg" className="h-14 sm:px-8">
-          check the odds
+          {cta}
         </Button>
       </div>
       {invalid ? (

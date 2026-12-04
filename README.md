@@ -87,6 +87,7 @@ not a statement about intent, fraud or scams. All probabilities are shown as **R
 | `/method` | the method in the app, mirroring `docs/methodology.md` |
 | `/wallet` | paste an address (`/wallet#<address>`, `POST /api/wallet`) and see its token holdings ranked by expected loss |
 | `/og/t/<mint>.png` | share card for a token page |
+| `/blink/<mint>` | the token's Solana Action rendered as a Blink by this site (`/blink` takes a mint) |
 | `/api/actions/size/<mint>` | Solana Action for a capped buy (see below) |
 
 The methodology text is `docs/methodology.md`; the binding protocol is `docs/protocol.md`.
@@ -125,8 +126,11 @@ observed at `t0`; fees and rent are on top.
   Blink then shows the probability but no buy buttons.
 - Browser RPC goes through `/api/rpc`, a narrow proxy (three methods, same-origin only); the RPC key never reaches
   the browser.
-- **Dialect Actions registry: not submitted yet.** The Blink is demonstrable through dial.to; unfurling on X needs
-  the registry (draft in `docs/release/dialect-registry.md`).
+- **Dialect Actions registry: not submitted yet.** dial.to, the public Blink client, is paused by its owner, so the
+  Blink is shown on our own preview page, `https://rugactuary.com/blink/<mint>` (`/blink` takes a mint). It renders
+  the public Action the way any Blink client does: it reads only the Action GET metadata and posts `{ account }` to
+  the button links, then your wallet signs. Unfurling on X needs the registry (draft in
+  `docs/release/dialect-registry.md`).
 
 ## Why survivorship-free
 

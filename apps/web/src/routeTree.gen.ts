@@ -15,6 +15,8 @@ import { Route as MethodRouteImport } from './routes/method'
 import { Route as StatusRouteImport } from './routes/status'
 import { Route as TrackRecordRouteImport } from './routes/track-record'
 import { Route as WalletRouteImport } from './routes/wallet'
+import { Route as BlinkIndexRouteImport } from './routes/blink.index'
+import { Route as BlinkMintRouteImport } from './routes/blink.$mint'
 import { Route as TMintRouteImport } from './routes/t.$mint'
 import { Route as WSplatRouteImport } from './routes/w.$'
 
@@ -48,6 +50,16 @@ const WalletRoute = WalletRouteImport.update({
   path: '/wallet',
   getParentRoute: () => rootRouteImport,
 } as any)
+const BlinkIndexRoute = BlinkIndexRouteImport.update({
+  id: '/blink/',
+  path: '/blink/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BlinkMintRoute = BlinkMintRouteImport.update({
+  id: '/blink/$mint',
+  path: '/blink/$mint',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TMintRoute = TMintRouteImport.update({
   id: '/t/$mint',
   path: '/t/$mint',
@@ -66,8 +78,10 @@ export interface FileRoutesByFullPath {
   '/status': typeof StatusRoute
   '/track-record': typeof TrackRecordRoute
   '/wallet': typeof WalletRoute
+  '/blink/$mint': typeof BlinkMintRoute
   '/t/$mint': typeof TMintRoute
   '/w/$': typeof WSplatRoute
+  '/blink/': typeof BlinkIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -76,8 +90,10 @@ export interface FileRoutesByTo {
   '/status': typeof StatusRoute
   '/track-record': typeof TrackRecordRoute
   '/wallet': typeof WalletRoute
+  '/blink/$mint': typeof BlinkMintRoute
   '/t/$mint': typeof TMintRoute
   '/w/$': typeof WSplatRoute
+  '/blink': typeof BlinkIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -87,8 +103,10 @@ export interface FileRoutesById {
   '/status': typeof StatusRoute
   '/track-record': typeof TrackRecordRoute
   '/wallet': typeof WalletRoute
+  '/blink/$mint': typeof BlinkMintRoute
   '/t/$mint': typeof TMintRoute
   '/w/$': typeof WSplatRoute
+  '/blink/': typeof BlinkIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -99,8 +117,10 @@ export interface FileRouteTypes {
     | '/status'
     | '/track-record'
     | '/wallet'
+    | '/blink/$mint'
     | '/t/$mint'
     | '/w/$'
+    | '/blink/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -109,8 +129,10 @@ export interface FileRouteTypes {
     | '/status'
     | '/track-record'
     | '/wallet'
+    | '/blink/$mint'
     | '/t/$mint'
     | '/w/$'
+    | '/blink'
   id:
     | '__root__'
     | '/'
@@ -119,8 +141,10 @@ export interface FileRouteTypes {
     | '/status'
     | '/track-record'
     | '/wallet'
+    | '/blink/$mint'
     | '/t/$mint'
     | '/w/$'
+    | '/blink/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -130,8 +154,10 @@ export interface RootRouteChildren {
   StatusRoute: typeof StatusRoute
   TrackRecordRoute: typeof TrackRecordRoute
   WalletRoute: typeof WalletRoute
+  BlinkMintRoute: typeof BlinkMintRoute
   TMintRoute: typeof TMintRoute
   WSplatRoute: typeof WSplatRoute
+  BlinkIndexRoute: typeof BlinkIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -178,6 +204,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WalletRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/blink/': {
+      id: '/blink/'
+      path: '/blink'
+      fullPath: '/blink/'
+      preLoaderRoute: typeof BlinkIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/blink/$mint': {
+      id: '/blink/$mint'
+      path: '/blink/$mint'
+      fullPath: '/blink/$mint'
+      preLoaderRoute: typeof BlinkMintRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/t/$mint': {
       id: '/t/$mint'
       path: '/t/$mint'
@@ -202,8 +242,10 @@ const rootRouteChildren: RootRouteChildren = {
   StatusRoute: StatusRoute,
   TrackRecordRoute: TrackRecordRoute,
   WalletRoute: WalletRoute,
+  BlinkMintRoute: BlinkMintRoute,
   TMintRoute: TMintRoute,
   WSplatRoute: WSplatRoute,
+  BlinkIndexRoute: BlinkIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

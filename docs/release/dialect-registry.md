@@ -1,29 +1,33 @@
 # Dialect Actions registry: application draft
 
 Status: **not submitted yet.** The owner submits at https://dial.to/register after the checks below pass. Until the
-registry approves the domain, links do not unfurl on X; the Blink is demonstrated through dial.to
-(`https://dial.to/?action=solana-action:https://rugactuary.com/api/actions/size/<mint>`). Say this plainly in the
-README, the video and the submission.
+registry approves the domain, links do not unfurl on X. dial.to is paused by its owner (see below), so the Blink is
+demonstrated on our first-party preview page `https://rugactuary.com/blink/<mint>` (`/blink` takes a mint). It is a
+plain Actions client: it fetches `GET /api/actions/size/<mint>`, parses it with the Actions spec schema, draws the
+icon, title, description, buttons and inputs, and on a button posts `{ account }` to the returned href; the wallet
+signs. It shows the raw `solana-action:` URL, which any Blink client accepts. Say plainly in the README, the video
+and the submission that this is our own rendering, not a third-party client.
 
 ## Pre-submit checks (owner)
 
 - [x] Production domain live (`https://rugactuary.com`, `PUBLIC_BASE_URL=https://rugactuary.com`).
 - [x] `curl -sI https://rugactuary.com/actions.json` returns the rules with `Access-Control-Allow-Origin: *`,
       `X-Action-Version: 2.4` and `X-Blockchain-Ids: solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`.
-- [ ] `https://dial.to/?action=solana-action:https://rugactuary.com/api/actions/size/<mint>` renders for a live
-      in-scope token: title, icon, description with P(dead at hour N), the max size, the expected loss and "in a bad
-      death (90th pct) you lose".
+- [ ] `https://rugactuary.com/blink/<mint>` renders for a live in-scope token (and, once dial.to is back,
+      `https://dial.to/?action=solana-action:https://rugactuary.com/api/actions/size/<mint>`): title, icon,
+      description with P(dead at hour N), the max size, the expected loss and "in a bad death (90th pct) you lose".
 - [ ] Buy buttons: only once a trained model with a loss tail table is active. With the base-rate model (M0) the
       action shows the probability, `disabled: true` and "sizing available with the first trained model"; no buy is
       offered without a size cap. Decide whether to submit now (informational Blink) or after the first trained
       model makes buys available.
-- [ ] With a trained model: a buy builds and simulates in the dial.to wallet prompt with a small amount ($1 to $10)
-      from a test wallet (mainnet, the owner's own funds; the server never signs).
+- [ ] With a trained model: a buy builds and simulates from `/blink/<mint>` (wallet prompt) with a small amount
+      ($1 to $10) from a test wallet (mainnet, the owner's own funds; the server never signs).
 - [x] Icon: per-token square share card `/og/t/:mint.square.png` (1080×1080, shipped 4 Dec); the wide card
       `/og/t/:mint.png` is the page's `og:image`. Checked 4 Dec: the action GET returns it with the Actions headers.
 - [ ] dial.to render: **blocked.** On 4 Dec (08:10 and 08:23 UTC) dial.to answered Vercel `503 DEPLOYMENT_PAUSED`
       ("This deployment is paused by the owner"), not a transient error. The README, video script and submission must
-      not promise a dial.to demo until it is back; pick another Blink client for the demo (owner decision).
+      not promise a dial.to demo until it is back. Owner decision: the demo uses the first-party preview
+      `/blink/<mint>` (shipped; e2e in `apps/web/e2e/blink-page.spec.ts` and `blink-csp.spec.ts`, fixtures mode).
 
 ## Form answers
 

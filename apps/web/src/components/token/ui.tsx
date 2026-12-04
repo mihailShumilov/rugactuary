@@ -2,7 +2,7 @@
  * Small presentational pieces of the "Holo Sticker Drop" skin. Restyling means changing these and the tokens in
  * styles/app.css, not the screens.
  */
-import { shortAddress } from "@rug-actuary/core";
+import { RISK_BANDS, riskBand, riskWord, shortAddress } from "@rug-actuary/core";
 import { useQuery } from "@tanstack/react-query";
 import { Check, Copy, ExternalLink, Info } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
@@ -191,14 +191,14 @@ export type RiskLevel = { word: string; text: string; bar: string };
  * high >= 30%. Always rendered beside the number and the horizon, never color alone. Documented in the design-system
  * skill; these are display bands, not model outputs, and say nothing about intent (soft death is not a scam label).
  */
-export const RISK_BANDS = { elevated: 0.1, high: 0.3 } as const;
+export { RISK_BANDS };
 
+/** Bands and words from core (shared with the OG card renderer); classes are the UI's own. */
 export function riskOf(p: number): RiskLevel {
-  if (p < RISK_BANDS.elevated)
-    return { word: "low death risk", text: "text-risk-low-on-ink", bar: "bg-risk-low-on-ink" };
-  if (p < RISK_BANDS.high)
-    return { word: "elevated death risk", text: "text-risk-mid-on-ink", bar: "bg-risk-mid-on-ink" };
-  return { word: "high death risk", text: "text-risk-high-on-ink", bar: "bg-risk-high-on-ink" };
+  const band = riskBand(p);
+  if (band === "low") return { word: riskWord(p), text: "text-risk-low-on-ink", bar: "bg-risk-low-on-ink" };
+  if (band === "elevated") return { word: riskWord(p), text: "text-risk-mid-on-ink", bar: "bg-risk-mid-on-ink" };
+  return { word: riskWord(p), text: "text-risk-high-on-ink", bar: "bg-risk-high-on-ink" };
 }
 
 export function formatTime(unix: number): string {

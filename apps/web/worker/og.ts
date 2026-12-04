@@ -16,6 +16,7 @@ import {
   formatUsd,
   HEAD_LABEL,
   LatestResponse,
+  riskWord,
   TokenReport,
 } from "@rug-actuary/core";
 import satori, { init as initSatori } from "satori/standalone";
@@ -61,12 +62,6 @@ export type CardModel = {
 const ATTRIBUTION = "Data provided by CoinGecko · On-chain data provided by GeckoTerminal · Not financial advice";
 
 export const shortAddr = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
-
-function riskWord(p: number): string {
-  if (p >= 0.66) return "high rug risk";
-  if (p >= 0.33) return "mid rug risk";
-  return "lower rug risk";
-}
 
 export function tokenCard(report: TokenReport): CardModel {
   const title = `${shortAddr(report.mint)} · ${report.pool.dex} / ${report.pool.quote}`;
@@ -228,7 +223,7 @@ function layout(m: CardModel, size: OgSize): Node {
           el("div", { display: "flex", flexDirection: "column", marginTop: 8 }, rows),
         ],
       ),
-      el("div", { fontSize: 18, marginTop: 14, color: C.ink, fontFamily: "DM Mono" }, m.footnote),
+      el("div", { fontSize: 19, marginTop: 14, color: C.ink, fontFamily: "DM Mono" }, m.footnote),
     ],
   );
 }

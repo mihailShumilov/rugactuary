@@ -89,7 +89,7 @@ function CohortsBody({ data }: { data: CohortsResponse }) {
           // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be keyboard-focusable (WCAG 2.1.1).
           tabIndex={0}
           aria-label="Cohorts, scrollable"
-          className="mt-1 overflow-x-auto md:mt-3 rounded-lg border-2 border-border bg-surface focus-visible:outline-3 focus-visible:outline-offset-2"
+          className="relative mt-1 overflow-x-auto md:mt-3 rounded-lg border-2 border-border bg-surface focus-visible:outline-3 focus-visible:outline-offset-2"
         >
           <table className="w-full min-w-[640px] text-left text-sm">
             <caption className="sr-only">Cohorts with resolved rows, deaths and median time to death</caption>

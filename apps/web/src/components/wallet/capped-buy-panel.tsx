@@ -5,14 +5,6 @@
  * Same-origin only (/api/buy/build, /api/rpc), so it runs under the strict CSP (connect-src 'self', no inline styles).
  */
 import { formatPctInt, formatUsd, formatUsdCents, shortAddress } from "@rug-actuary/core";
-import { address } from "@solana/kit";
-import {
-  useConnect,
-  useConnectedWallet,
-  useDisconnect,
-  useIsWalletReady,
-  useWallets,
-} from "@solana/kit-plugin-wallet/react";
 import { useAction } from "@solana/react";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -21,15 +13,13 @@ import {
   type Built,
   BuyFlowError,
   type Confirmation,
-  confirm,
   decodeUnsigned,
   requestBuild,
   type SimulationView,
-  send,
-  signWithWallet,
+  signSendConfirm,
   simulate,
 } from "./buy-flow";
-import { getWalletClient } from "./wallet-client";
+import { ConnectedBar, NO_WALLET_HINT, useWalletSession, WalletChooser, walletErrorText } from "./wallet-session";
 
 export type CappedBuyProps = {
   mint: string;
@@ -46,13 +36,6 @@ export type CappedBuyProps = {
   variant?: "card" | "inline";
 };
 
-function errorText(e: unknown): string {
-  if (e instanceof BuyFlowError) return e.message;
-  if (e instanceof Error && /reject|denied|cancel/i.test(e.message))
-    return "you declined in the wallet. nothing was sent.";
-  return "something went wrong. nothing was sent unless a signature is shown below.";
-}
-
 type Prepared = { built: Built; sim: SimulationView };
 type Sent = { signature: string; status: Confirmation };
 
@@ -63,12 +46,8 @@ export default function CappedBuyPanel({
   expectedSStar,
   variant = "card",
 }: CappedBuyProps) {
-  const client = getWalletClient();
-  const ready = useIsWalletReady(client);
-  const wallets = useWallets(client);
-  const connected = useConnectedWallet(client);
-  const connect = useConnect(client);
-  const disconnect = useDisconnect(client);
+  const session = useWalletSession();
+  const { client, connected, account, canV0 } = session;
   const [draft, setDraft] = useState(String(defaultMaxLossUsd));
   const budgetId = useId();
   const titleId = useId();
@@ -77,8 +56,6 @@ export default function CappedBuyPanel({
   const maxLoss = controlled ? limits.maxLossUsd : Number(draft);
   const avgLoss = controlled ? limits.avgLossUsd : null;
   const budgetValid = Number.isFinite(maxLoss) && maxLoss >= 1 && maxLoss <= 1000;
-  const account = connected ? address(connected.account.address) : null;
-  const canV0 = connected?.supportedTransactionVersions.has(0) ?? false;
 
   const prepare = useAction(async (_signal: AbortSignal, t: number, b: number | null): Promise<Prepared> => {
     if (!account) throw new BuyFlowError("connect a wallet first");
@@ -92,10 +69,7 @@ export default function CappedBuyPanel({
     if (!account || !connected?.signer) throw new BuyFlowError("this wallet cannot sign transactions");
     if (!p.sim.ok) throw new BuyFlowError("the swap fails in simulation; not asking the wallet to sign");
     const tx = await decodeUnsigned(p.built.transaction, account);
-    const signed = await signWithWallet(connected.signer, tx, signal);
-    const signature = signed.kind === "signed" ? await send(client.rpc, signed.wire) : signed.signature;
-    const status = await confirm(client.rpc, signature, { signal });
-    return { signature, status };
+    return signSendConfirm(client.rpc, connected.signer, tx, signal);
   });
 
   // A quote for other limits is stale: hide it once the page's limits change.
@@ -123,51 +97,23 @@ export default function CappedBuyPanel({
         </p>
       ) : null}
 
-      {!ready ? (
-        <p className="mt-3 text-sm text-muted">looking for wallets…</p>
-      ) : !connected ? (
-        <div className="mt-3">
-          {wallets.length === 0 ? (
+      {!connected ? (
+        <WalletChooser
+          session={session}
+          noWallet={
             <div className="space-y-2">
               <Button type="button" size="lg" disabled aria-describedby={`${titleId}-nowallet`}>
                 ape {formatUsdCents(expectedSStar ?? maxLoss)} (capped)
               </Button>
               <p id={`${titleId}-nowallet`} className="text-sm text-muted">
-                no solana wallet found. install a wallet-standard wallet (phantom, solflare, backpack) and reload.
+                {NO_WALLET_HINT}
               </p>
             </div>
-          ) : (
-            <ul className="flex flex-wrap gap-3" aria-label="wallets">
-              {wallets.map((w) => (
-                <li key={w.name}>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={connect.isRunning}
-                    onClick={() => connect.dispatch(w)}
-                  >
-                    connect {w.name.toLowerCase()}
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          )}
-          {connect.error ? (
-            <p role="alert" className="mt-2 text-sm text-risk-high">
-              {errorText(connect.error)}
-            </p>
-          ) : null}
-        </div>
+          }
+        />
       ) : (
         <div className="mt-3 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-            <span>
-              connected <span className="font-mono">{shortAddress(connected.account.address)}</span>
-            </span>
-            <Button type="button" variant="link" size="sm" onClick={() => disconnect.dispatch()}>
-              disconnect
-            </Button>
-          </div>
+          <ConnectedBar session={session} />
           {!canV0 ? (
             <p role="alert" className="text-sm text-risk-high">
               this wallet cannot sign v0 transactions, which jupiter routes need.
@@ -206,7 +152,7 @@ export default function CappedBuyPanel({
           <div aria-live="polite" className="space-y-3">
             {prepare.error ? (
               <p role="alert" className="text-sm text-risk-high">
-                {errorText(prepare.error)}
+                {walletErrorText(prepare.error)}
               </p>
             ) : null}
             {s && prepared ? (
@@ -265,7 +211,7 @@ export default function CappedBuyPanel({
             ) : null}
             {ape.error ? (
               <p role="alert" className="text-sm text-risk-high">
-                {errorText(ape.error)}
+                {walletErrorText(ape.error)}
               </p>
             ) : null}
             {ape.data ? (

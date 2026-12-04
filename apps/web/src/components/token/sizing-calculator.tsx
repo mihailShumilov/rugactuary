@@ -8,6 +8,7 @@ import {
   type SizingView,
 } from "@rug-actuary/core";
 import { useQueries, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CappedBuy } from "@/components/wallet/capped-buy";
@@ -29,6 +30,19 @@ function shareUrl(report: OkReport): string {
   const pct = h ? `${Math.round(h.p_death * 100)}%` : "?";
   const text = `${pct} chance this token is ${h?.end_state ?? "dead"} (Rug Actuary estimate, not financial advice)`;
   return `https://x.com/intent/post?text=${encodeURIComponent(text)}&url=${encodeURIComponent(`${window.location.origin}/t/${report.mint}`)}`;
+}
+
+/** The token's Solana Action rendered as a Blink on this site (/blink/:mint). */
+function BlinkLink({ mint }: { mint: string }) {
+  return (
+    <Link
+      to="/blink/$mint"
+      params={{ mint }}
+      className="inline-flex min-h-11 items-center text-sm text-link underline underline-offset-2"
+    >
+      see it as a blink
+    </Link>
+  );
 }
 
 /** Valid T: a number in [1, MAX]. Valid B: empty (not set) or a number in [1, MAX]. */
@@ -264,6 +278,7 @@ export function SizingCalculator({ report, xray }: { report: OkReport; xray: boo
                   share my odds card on X
                 </a>
               </Button>
+              <BlinkLink mint={report.mint} />
               <ShareCardPreview report={report} />
             </div>
           </div>
@@ -280,6 +295,9 @@ export function SizingCalculator({ report, xray }: { report: OkReport; xray: boo
             <Button type="button" disabled title="No max size, so no capped buy">
               ape (capped), unavailable
             </Button>
+            <p className="text-sm">
+              <BlinkLink mint={report.mint} />
+            </p>
           </div>
         )}
       </div>

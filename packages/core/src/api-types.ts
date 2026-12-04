@@ -35,6 +35,17 @@ export const CONFIRMATORY_WINDOW_END_LAG_S = 30 * 3600;
 export const CONFIRMATORY_VERIFY_DEADLINE = CONFIRMATORY_ANALYSIS_AT + 12 * 3600;
 
 /** BUILD_SPEC §11.2: the label is the state at the window end. */
+/**
+ * Display bands for a death probability over the horizon shown next to it (design-system skill): low < 10%,
+ * elevated 10-30%, high >= 30%. Words, not color alone; "death risk", never "rug risk" (soft death is not a scam label).
+ */
+export const RISK_BANDS = { elevated: 0.1, high: 0.3 } as const;
+export type RiskBand = "low" | "elevated" | "high";
+export function riskBand(p: number): RiskBand {
+  return p < RISK_BANDS.elevated ? "low" : p < RISK_BANDS.high ? "elevated" : "high";
+}
+export const riskWord = (p: number) => `${riskBand(p)} death risk`;
+
 export const HEAD_LABEL: Record<z.infer<typeof Head>, string> = {
   24: "dead at hour 24",
   72: "dead at hour 72",

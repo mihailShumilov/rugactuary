@@ -160,3 +160,19 @@ export async function confirm(
   }
   return "timeout";
 }
+
+/**
+ * Sign with the connected wallet, send through /api/rpc (or let the wallet send), then poll. Shared by the capped
+ * buy panel and the Blink preview so both use one path to the wallet.
+ */
+export async function signSendConfirm(
+  rpc: BuyFlowRpc,
+  signer: TransactionSigner,
+  tx: ReadyTx,
+  signal?: AbortSignal,
+): Promise<{ signature: Signature; status: Confirmation }> {
+  const signed = await signWithWallet(signer, tx, signal);
+  const signature = signed.kind === "signed" ? await send(rpc, signed.wire) : signed.signature;
+  const status = await confirm(rpc, signature, signal ? { signal } : {});
+  return { signature, status };
+}
