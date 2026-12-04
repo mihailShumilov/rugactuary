@@ -54,7 +54,16 @@ describe("web worker basics", () => {
 
   // /api/rpc, /api/buy/build and /api/actions/* are implemented (worker/m5.test.ts).
   it("serves a synthetic, clearly flagged wallet in fixtures mode", async () => {
-    const res = await get("/api/wallet/So11111111111111111111111111111111111111112");
+    const body0 = JSON.stringify({ address: "So11111111111111111111111111111111111111112" });
+    const res = await app.request(
+      "/api/wallet",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", "content-length": String(body0.length) },
+        body: body0,
+      },
+      env,
+    );
     expect(res.status).toBe(200);
     const body = WalletResponse.parse(await res.json());
     expect(body.synthetic).toBe(true);

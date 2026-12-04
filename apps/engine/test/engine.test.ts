@@ -94,6 +94,14 @@ describe("CoinGeckoGate", () => {
     // next UTC day: the UI category starts from zero
     expect(await gate.acquire("ui", 1, t + 86_400_000, { categoryDayCap: 3 })).toEqual({ ok: true });
   });
+
+  it("applies the fixed ui day cap even when the caller passes none", async () => {
+    const gate = env.CG_GATE.get(env.CG_GATE.idFromName("test-ui-fixed"));
+    const t = Date.UTC(2026, 11, 5);
+    expect(await gate.acquire("ui", 2000, t)).toEqual({ ok: true });
+    expect(await gate.acquire("ui", 1, t + 1)).toEqual({ ok: false, budgetExceeded: "category_daily" });
+    expect(await gate.acquire("collector", 1, t + 2)).toEqual({ ok: true });
+  });
 });
 
 describe("gate usage snapshot (for the web /api/status)", () => {

@@ -25,12 +25,13 @@ describe("OG images in workerd (fixtures)", () => {
     expect([view.getUint32(16), view.getUint32(20)]).toEqual([1200, 630]); // IHDR width, height
   });
 
-  it("renders the home card and a card for a token we do not track", async () => {
-    for (const path of ["/og/home.png", `/og/t/${UNKNOWN}.png`]) {
-      const { res, bytes } = await png(path);
-      expect(res.status, path).toBe(200);
-      expect([...bytes.slice(0, 8)]).toEqual(PNG_MAGIC);
-    }
+  it("renders the home card; a token we do not track redirects to it (no per-mint render)", async () => {
+    const { res, bytes } = await png("/og/home.png");
+    expect(res.status).toBe(200);
+    expect([...bytes.slice(0, 8)]).toEqual(PNG_MAGIC);
+    const r = await worker.fetch(`http://web/og/t/${UNKNOWN}.png`, { redirect: "manual" });
+    expect(r.status).toBe(302);
+    expect(r.headers.get("location")).toBe("/og/home.png");
   });
 
   it("renders a square 1080×1080 variant for Blink icons", async () => {

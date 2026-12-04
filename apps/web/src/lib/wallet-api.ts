@@ -3,14 +3,20 @@ import { queryOptions } from "@tanstack/react-query";
 import { ApiError, getJson } from "./token-api";
 
 /**
- * Wallet view. The Worker caches an answer for 60 s, so the client treats it as fresh for the same time. No retries:
+ * Wallet view. POST with the address in the body: it never appears in a URL (page URLs go to analytics, request URLs
+ * to platform logs). The Worker caches an answer for 60 s, so the client treats it as fresh for the same time. No retries:
  * 429 and 503 ("budget") are answers with a next step, and retrying would spend the per-IP allowance and the daily
  * CoinGecko budget for nothing.
  */
 export const walletQuery = (address: string) =>
   queryOptions({
     queryKey: ["wallet", address],
-    queryFn: () => getJson(`/api/wallet/${encodeURIComponent(address)}`, WalletResponse),
+    queryFn: () =>
+      getJson("/api/wallet", WalletResponse, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ address }),
+      }),
     staleTime: 60_000,
     retry: (failures, err) => !(err instanceof ApiError) && failures < 1,
   });

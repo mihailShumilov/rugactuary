@@ -37,11 +37,13 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import { actionsRoutes } from "./actions";
 import { buyRoutes } from "./buy";
+import { clientIp } from "./buy-service";
 import { d1Source } from "./data/d1-source";
 import { fixtureSource, loadFixtureTables } from "./data/fixture-source";
 import { type BatchRow, batchFileKey, type DataSource, manifestKey, validationReportKey } from "./data/source";
+import { allowedByLimiter } from "./guards";
 import { rpcProxyRoutes } from "./rpc-proxy";
-import { tokenApp } from "./token";
+import { type TokenBindings, tokenApp, trackedMints } from "./token";
 import { assembleTrackRecord } from "./track-record";
 import { loadValidationEntries } from "./validation";
 import { walletApp } from "./wallet";
@@ -541,26 +543,11 @@ app.route("/", tokenApp);
 // ---------- OG images (BUILD_SPEC §11): same data as the token / latest APIs, 10 min cache ----------
 const OgMint = /^([1-9A-HJ-NP-Za-km-z]{32,44})(\.square)?\.png$/;
 
+// Renders are the expensive path: per-IP limit, failing closed (allowedByLimiter; fixtures has no limiter).
 app.use("/og/*", async (c, next) => {
-  const limiter = c.env.API_LIMITER;
-  if (limiter) {
-    const ip = c.req.header("cf-connecting-ip") ?? "unknown";
-    let allowed = true;
-    try {
-      allowed = (await limiter.limit({ key: `og:${ip}` })).success;
-    } catch (e) {
-      console.error(
-        JSON.stringify({
-          level: "error",
-          event: "og.ratelimit_failed",
-          error: e instanceof Error ? e.name : "unknown",
-        }),
-      );
-    }
-    if (!allowed) {
-      c.header("retry-after", String(API_RATE_LIMIT.periodS));
-      return c.text("too many requests", 429);
-    }
+  if (!(await allowedByLimiter(c.env, c.env.API_LIMITER, `og:${clientIp((n) => c.req.header(n))}`))) {
+    c.header("retry-after", String(API_RATE_LIMIT.periodS));
+    return c.text("too many requests", 429);
   }
   await next();
 });
@@ -571,7 +558,9 @@ const OG_CACHE = "public, max-age=600";
 
 async function pngResponse(c: Context<AppEnv>, render: () => Promise<Uint8Array>): Promise<Response> {
   const cache = typeof caches === "undefined" ? null : caches.default;
-  const key = new Request(c.req.url, { method: "GET" });
+  // Path only: a query string never changes the image, so it must not create a new cache entry (forced re-renders).
+  const u = new URL(c.req.url);
+  const key = new Request(`${u.origin}${u.pathname}`, { method: "GET" });
   const hit = await cache?.match(key);
   if (hit) return hit;
   const png = await render();
@@ -591,16 +580,18 @@ app.get("/og/home.png", (c) =>
   }),
 );
 
-app.get("/og/t/:file", (c) => {
+app.get("/og/t/:file", async (c) => {
   const m = OgMint.exec(c.req.param("file"));
   if (!m?.[1]) return c.text("not found", 404);
   const mint = m[1];
   const square = m[2] !== undefined;
+  // A mint we never discovered gets the shared home card: no per-mint render or cache entry for arbitrary input.
+  if (!(await trackedMints(c.env as unknown as TokenBindings, [mint])).has(mint))
+    return c.redirect("/og/home.png", 302);
   return pngResponse(c, async () => {
     const og = await loadOg();
     const size = square ? { w: og.OG_SQUARE, h: og.OG_SQUARE } : { w: og.OG_W, h: og.OG_H };
     const r = await tokenApp.request(`/api/token/${mint}`, {}, c.env);
-    if (r.status === 404) return og.renderPng(og.unknownCard(mint), size);
     const report = r.ok ? og.TokenReport.safeParse(await r.json()) : null;
     if (!report?.success) throw new ApiFailure(503, "unavailable", "Token data is unavailable");
     return og.renderPng(og.tokenCard(report.data), size);

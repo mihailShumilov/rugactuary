@@ -109,19 +109,6 @@ export function tokenCard(report: TokenReport): CardModel {
   };
 }
 
-/** A mint we have never discovered (the token API answers 404). */
-export function unknownCard(mint: string): CardModel {
-  return {
-    kicker: "rug actuary",
-    title: shortAddr(mint),
-    big: null,
-    bigCaption: "not a token we track: we cover new PumpSwap and Meteora pools we discovered ourselves",
-    sticker: "no forecast",
-    rows: [],
-    footnote: ATTRIBUTION,
-  };
-}
-
 export function homeCard(latest: LatestResponse | null): CardModel {
   const n = latest?.totals.committed_forecasts ?? null;
   const b = latest?.totals.commit_batches ?? null;

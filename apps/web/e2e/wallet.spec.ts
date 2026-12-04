@@ -7,7 +7,7 @@ test.describe("wallet view (fixtures mode)", () => {
     await page.goto("/wallet");
     await page.getByLabel("paste a solana wallet address").fill(ADDRESS);
     await page.getByRole("button", { name: "check my wallet" }).click();
-    await expect(page).toHaveURL(new RegExp(`/w/${ADDRESS}$`));
+    await expect(page).toHaveURL(new RegExp(`/wallet#${ADDRESS}$`));
     await expect(page.getByText("expected loss across your tracked long-tail holdings")).toBeVisible();
     await expect(page.getByText("if they all die:")).toBeVisible();
     await expect(page.getByText(/dead at (hour \d+|day 7)/).first()).toBeVisible();
@@ -25,15 +25,21 @@ test.describe("wallet view (fixtures mode)", () => {
   });
 
   test("a rate limit shows the server message and a retry hint", async ({ page }) => {
-    await page.route("**/api/wallet/**", (r) =>
+    await page.route("**/api/wallet", (r) =>
       r.fulfill({ status: 429, json: { error: { code: "rate_limited", message: "Too many wallet lookups." } } }),
     );
-    // Client-side navigation: a direct load of /w/* needs the Worker's SPA fallback for that path.
-    await page.goto("/wallet");
-    await page.getByLabel("paste a solana wallet address").fill(ADDRESS);
-    await page.getByRole("button", { name: "check my wallet" }).click();
+    // Direct load: the address is in the fragment, so this is a plain /wallet page load.
+    await page.goto(`/wallet#${ADDRESS}`);
     await expect(page.getByRole("alert")).toContainText("Too many wallet lookups.");
     await expect(page.getByRole("alert")).toContainText("wait about a minute");
+  });
+
+  test("the address never appears in a request URL (POST body only)", async ({ page }) => {
+    const urls: string[] = [];
+    page.on("request", (r) => urls.push(r.url()));
+    await page.goto(`/wallet#${ADDRESS}`);
+    await expect(page.getByText("expected loss across your tracked long-tail holdings")).toBeVisible();
+    expect(urls.filter((u) => u.includes(ADDRESS))).toEqual([]);
   });
 
   test("nav link opens the wallet page", async ({ page }) => {

@@ -14,7 +14,6 @@ import { Route as StatusRouteImport } from './routes/status'
 import { Route as TrackRecordRouteImport } from './routes/track-record'
 import { Route as WalletRouteImport } from './routes/wallet'
 import { Route as TMintRouteImport } from './routes/t.$mint'
-import { Route as WAddressRouteImport } from './routes/w.$address'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -41,11 +40,6 @@ const TMintRoute = TMintRouteImport.update({
   path: '/t/$mint',
   getParentRoute: () => rootRouteImport,
 } as any)
-const WAddressRoute = WAddressRouteImport.update({
-  id: '/w/$address',
-  path: '/w/$address',
-  getParentRoute: () => rootRouteImport,
-} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -53,7 +47,6 @@ export interface FileRoutesByFullPath {
   '/track-record': typeof TrackRecordRoute
   '/wallet': typeof WalletRoute
   '/t/$mint': typeof TMintRoute
-  '/w/$address': typeof WAddressRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -61,7 +54,6 @@ export interface FileRoutesByTo {
   '/track-record': typeof TrackRecordRoute
   '/wallet': typeof WalletRoute
   '/t/$mint': typeof TMintRoute
-  '/w/$address': typeof WAddressRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -70,22 +62,13 @@ export interface FileRoutesById {
   '/track-record': typeof TrackRecordRoute
   '/wallet': typeof WalletRoute
   '/t/$mint': typeof TMintRoute
-  '/w/$address': typeof WAddressRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths:
-    '/' | '/status' | '/track-record' | '/wallet' | '/t/$mint' | '/w/$address'
+  fullPaths: '/' | '/status' | '/track-record' | '/wallet' | '/t/$mint'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/status' | '/track-record' | '/wallet' | '/t/$mint' | '/w/$address'
-  id:
-    | '__root__'
-    | '/'
-    | '/status'
-    | '/track-record'
-    | '/wallet'
-    | '/t/$mint'
-    | '/w/$address'
+  to: '/' | '/status' | '/track-record' | '/wallet' | '/t/$mint'
+  id: '__root__' | '/' | '/status' | '/track-record' | '/wallet' | '/t/$mint'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -94,7 +77,6 @@ export interface RootRouteChildren {
   TrackRecordRoute: typeof TrackRecordRoute
   WalletRoute: typeof WalletRoute
   TMintRoute: typeof TMintRoute
-  WAddressRoute: typeof WAddressRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -134,13 +116,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TMintRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/w/$address': {
-      id: '/w/$address'
-      path: '/w/$address'
-      fullPath: '/w/$address'
-      preLoaderRoute: typeof WAddressRouteImport
-      parentRoute: typeof rootRouteImport
-    }
   }
 }
 
@@ -150,7 +125,6 @@ const rootRouteChildren: RootRouteChildren = {
   TrackRecordRoute: TrackRecordRoute,
   WalletRoute: WalletRoute,
   TMintRoute: TMintRoute,
-  WAddressRoute: WAddressRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

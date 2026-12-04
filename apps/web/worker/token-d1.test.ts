@@ -237,8 +237,16 @@ describe("token API over D1", () => {
       total_holdings: mints.length,
       holdings: mints.map(([mint, v], i) => ({ mint, symbol: `T${i}`, name: null, value_usd: v, price_usd: null })),
     });
+    const post = (addr: string) => {
+      const body = JSON.stringify({ address: addr });
+      return {
+        method: "POST",
+        headers: { "content-type": "application/json", "content-length": String(body.length) },
+        body,
+      };
+    };
     const wget = (e: Record<string, unknown>, addr = WALLET) =>
-      app.request(`/api/wallet/${addr}`, {}, { ...env, WALLET_LIMITER: allow, ...e });
+      app.request("/api/wallet", post(addr), { ...env, WALLET_LIMITER: allow, ...e });
 
     it("ranks tracked holdings by expected loss, keeps the rest as not tracked, and matches the token API", async () => {
       const untracked = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
@@ -250,7 +258,7 @@ describe("token API over D1", () => {
       );
       const res = await wget({ ENGINE: e.rpc });
       expect(res.status).toBe(200);
-      expect(res.headers.get("cache-control")).toBe("public, max-age=60");
+      expect(res.headers.get("cache-control")).toBe("private, max-age=60");
       // biome-ignore lint/suspicious/noExplicitAny: untyped JSON body in a test
       const body: any = await res.json();
       expect(e.calls).toEqual([WALLET]);
@@ -283,7 +291,33 @@ describe("token API over D1", () => {
       expect(limited.status).toBe(429);
       expect(e.calls).toEqual([]);
       // no limiter binding in live: fail closed
-      expect((await app.request(`/api/wallet/${WALLET}`, {}, { ...env, ENGINE: e.rpc })).status).toBe(429);
+      expect((await app.request("/api/wallet", post(WALLET), { ...env, ENGINE: e.rpc })).status).toBe(429);
+      // no body / not JSON / extra fields: 400 before the engine
+      expect(
+        (await app.request("/api/wallet", { method: "POST" }, { ...env, WALLET_LIMITER: allow, ENGINE: e.rpc })).status,
+      ).toBe(400);
+      const extra = JSON.stringify({ address: WALLET, x: 1 });
+      expect(
+        (
+          await app.request(
+            "/api/wallet",
+            { method: "POST", headers: { "content-length": String(extra.length) }, body: extra },
+            { ...env, WALLET_LIMITER: allow, ENGINE: e.rpc },
+          )
+        ).status,
+      ).toBe(400);
+      expect(e.calls).toEqual([]);
     });
+  });
+});
+
+describe("wallet limiter key", () => {
+  it("keeps IPv4 and groups IPv6 by /64", async () => {
+    const { limiterKeyOf } = await import("./wallet");
+    expect(limiterKeyOf("203.0.113.7")).toBe("203.0.113.7");
+    expect(limiterKeyOf("2001:db8:abcd:12:1:2:3:4")).toBe("2001:db8:abcd:12::/64");
+    expect(limiterKeyOf("2001:DB8:ABCD:0012::9")).toBe("2001:db8:abcd:12::/64");
+    expect(limiterKeyOf("2001:db8::1")).toBe("2001:db8:0:0::/64");
+    expect(limiterKeyOf("unknown")).toBe("unknown");
   });
 });

@@ -868,11 +868,12 @@ Output is human-readable and also JSON (`--json`). The README shows a one-liner 
   - the API key is never exposed.
 
 ### 10.3 Wallet view
-- `GET /api/wallet/:address`:
+- `POST /api/wallet` with `{"address": "<wallet>"}`:
   - `walletBalances` (Solana, one call per 100 holdings) → each holding's mint is matched to the pools we discovered ourselves (D1 `pools.base_mint`); matched ones get the token report, others are listed as not tracked (no per-mint pool lookup: we only have forecasts for our own pools);
   - out-of-scope ones get a reason.
   - Response: holdings sorted by expected $ loss over 7 days, with totals: *"Expected 7-day loss across your long-tail holdings: $412 (if all in-scope tokens die: $1,930)"*.
 - No signing needed. Address-only connect is fine. Never store wallet addresses beyond 24 h of cache.
+- Privacy (security review 4 Dec): the page is `/wallet#<address>` (fragment: not sent to the server or analytics) and the API is a POST with the address in the body (not in request logs). Abuse: 10/min per IP (IPv6 per /64), gate `ui` category capped at 2,000 credits/day and 10 % of the RPM, top 25 tracked holdings scored per lookup.
 
 ---
 
@@ -884,7 +885,7 @@ Output is human-readable and also JSON (`--json`). The README shows a one-liner 
 |---|---|---|
 | `/` | Landing + live proof | Hero with search ("Paste a Solana token address"); **Track record strip**: committed batches count, resolved forecasts, Brier vs base rate & GT Score, reliability mini-chart, latest commit tx link; "How it works" in 3 steps; cohort teaser |
 | `/t/:mint` | Token risk report (the core screen) | Risk hero (P(death 7d) + cohort), Sizing calculator (budget slider → S*, EL, Tail), Exit-slippage curve, Drivers (§8), Cohort survival curve with this token's cohort highlighted, Data X-ray, "Buy capped" + "Share Blink", commitment receipt (if the token was in a committed batch) |
-| `/w/:address` and `/wallet` | Wallet risk | Connect (Wallet Standard) or paste address; table sorted by expected $ loss; totals; out-of-scope list |
+| `/wallet` (`/wallet#<address>`) | Wallet risk | Connect (Wallet Standard) or paste address; table sorted by expected $ loss; totals; out-of-scope list |
 | `/track-record` | Proof | Batches table (commit/resolve, tx links, n, Brier), reliability diagram with CIs, Brier/AUC/ECE over time per model hash, baselines, "Verify yourself" (CLI one-liner + in-browser verify for a chosen batch) |
 | `/cohorts` | Shareable analytics | Kaplan–Meier curves by launchpad, quote kind, liquidity tier; LGD table; "the median token in this cohort is dead by day N" |
 | `/method` | Methodology | Label, scope, features, evaluation, limitations, attribution, protocol hash + commit tx |
@@ -958,7 +959,7 @@ All JSON. Errors use `{ error: { code, message } }` with proper HTTP codes. Ever
 |---|---|---|
 | `GET /api/token/:mint` | `RiskReport { mint, symbol, pool, scope:{in,reason}, p_death, horizon_days:7, cohort, lgd, survivor_loss, sizing:{budgets:[{B,S,EL,Tail}]}, slippage:[{S,pct}], drivers:[…], features:{…}, commit?:{batch_id,tx_sig,proof_url}, sources:[DataSource], generated_at }` | 60 s edge, 5 min stale-while-revalidate |
 | `GET /api/token/:mint/size?max_loss=&avg_loss=` | `SizingView { tail_limit_usd, el_limit_usd, binding, s_star, el_at_s_star, tail_at_s_star, stale, … }` (`budget=` is read as `max_loss`) | 30 s |
-| `GET /api/wallet/:address` | `{ holdings:[{mint, value_usd, report?|scope_reason}], totals:{EL, Tail} }` | 60 s |
+| `POST /api/wallet` `{address}` | `WalletResponse` (core/wallet.ts): rows ranked by expected $ loss with the if-it-dies loss, totals; address in the body only (never in a URL) | 60 s, private + edge cache keyed by sha256(address) |
 | `GET /api/track-record` | `TrackRecord { protocol, latest_commit, totals, snapshots:{nightly_at, hourly_at, metrics_from}, confirmatory:{analysis_at, head, result, verdict}, frozen_at, heads:[{h, label, caveat, pooled, by_model:[cell]}], validation:[per head × hash], scope_unknown, out_of_scope, verify }`; a cell = live counts (due, committed, skipped by reason, resolved, dead, alive, unresolvable, delisted, overdue, invalid, pools) + `sample` + `incomplete` + `metrics` (estimates from the latest nightly `metrics_snapshots` row, null unless the protocol P1 §7 minimum sample is met); `empty:true` before the first commit | 5 min (+ edge cache 300 s) |
 | `GET /api/batches?kind=&limit=&cursor=` | `{ batches:[BatchSummary], next_cursor }` (confirmed only, newest first) | 60 s |
 | `GET /api/batches/:id` | batch meta + memo + `public_url` + `manifest_url` + tx (`explorer_url`, null in fixtures mode) + `verify_command` | 1 h |

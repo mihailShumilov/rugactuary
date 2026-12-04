@@ -11,9 +11,10 @@ import type { WalletHolding, WalletHoldingsResult } from "@rug-actuary/core";
 import { z } from "zod";
 import { makeClient } from "../collector/cg";
 import { jsonLog } from "../committer/runtime";
+import { CATEGORY_DAY_CAP } from "../gate/coingecko-gate";
 
-/** Daily credit cap for public UI calls (BUILD_SPEC §6.3: on-demand UI budget, ~5k/day at most). */
-export const UI_DAILY_CREDITS = 2000;
+/** Daily credit cap for public UI calls; the gate enforces the same cap (CATEGORY_DAY_CAP) for every `ui` caller. */
+export const UI_DAILY_CREDITS = CATEGORY_DAY_CAP.ui ?? 2000;
 export const WALLET_PAGE = 100;
 /** Holdings below this USD value are dust for the wallet view. */
 export const WALLET_MIN_VALUE_USD = 1;

@@ -5,7 +5,13 @@ import { CG_CATEGORIES, type CgCategory } from "@rug-actuary/coingecko";
  * Share of CG_RPM_LIMIT a category may use (its own token bucket, checked in addition to the global one). The
  * backfill is capped at half the rate so the forward collector and resolver always keep the other half (ADR 007).
  */
-export const CATEGORY_RPM_SHARE: Partial<Record<CgCategory, number>> = { backfill: 0.5 };
+export const CATEGORY_RPM_SHARE: Partial<Record<CgCategory, number>> = { backfill: 0.5, ui: 0.1 };
+
+/**
+ * Daily credit caps the gate always applies (callers cannot forget them). `ui` = public, user-triggered calls (wallet
+ * view): a burst of distinct lookups stops here instead of eating the collector's budget (security review, 4 Dec).
+ */
+export const CATEGORY_DAY_CAP: Partial<Record<CgCategory, number>> = { ui: 2000 };
 
 export type AcquireResult = { ok: true } | { ok: false; retryAfterMs: number } | { ok: false; budgetExceeded: string };
 
@@ -41,7 +47,9 @@ export class CoinGeckoGate extends DurableObject<Env> {
 
     if (this.total() + cost > hardCap) return { ok: false, budgetExceeded: "hard_cap" };
     if (this.dayTotal(day) + cost > dailyCap) return { ok: false, budgetExceeded: "daily" };
-    const catCap = opts.categoryDayCap;
+    const fixed = CATEGORY_DAY_CAP[category];
+    const catCap =
+      fixed === undefined ? opts.categoryDayCap : Math.min(fixed, opts.categoryDayCap ?? Number.POSITIVE_INFINITY);
     if (catCap !== undefined && this.categoryDayTotal(day, category) + cost > catCap)
       return { ok: false, budgetExceeded: "category_daily" };
     const frac = opts.dayCapFrac;

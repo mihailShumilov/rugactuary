@@ -53,3 +53,4 @@ worker-configuration.d.ts
 
 # local CoinGecko probe output (raw API bodies; never commit, ToS)
 .probe/
+apps/web/.screenshots/

@@ -1,11 +1,21 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useLocation } from "@tanstack/react-router";
 import { Card, CardTitle, ModeBanner } from "@/components/token/ui";
 import { AddressForm } from "@/components/wallet/address-form";
-import { PrivacyLine } from "@/components/wallet/wallet-view";
+import { PrivacyLine, WalletPage } from "@/components/wallet/wallet-view";
 
-export const Route = createFileRoute("/wallet")({ component: WalletPage });
+export const Route = createFileRoute("/wallet")({ component: WalletRoute });
 
-function WalletPage() {
+/**
+ * `/wallet#<address>` shows the result. The address lives in the URL fragment on purpose: browsers never send the
+ * fragment to the server, and analytics page views do not include it (BUILD_SPEC §10.3: addresses are not stored).
+ */
+function WalletRoute() {
+  const hash = useLocation({ select: (l) => l.hash });
+  const address = decodeURIComponent(hash.replace(/^#/, "")).trim();
+  return address ? <WalletPage address={address} /> : <WalletForm />;
+}
+
+function WalletForm() {
   return (
     <>
       <ModeBanner />

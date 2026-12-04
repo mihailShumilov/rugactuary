@@ -3,7 +3,7 @@ import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { MINT_RE } from "@/lib/mint";
 
-/** Paste a wallet address, go to /w/:address. Address-only: nothing is signed and nothing is stored. */
+/** Paste a wallet address, go to /wallet#<address>. Address-only: nothing is signed and nothing is stored. */
 export function AddressForm({ initial = "" }: { initial?: string }) {
   const id = useId();
   const navigate = useNavigate();
@@ -17,7 +17,7 @@ export function AddressForm({ initial = "" }: { initial?: string }) {
       onSubmit={(e) => {
         e.preventDefault();
         setTouched(true);
-        if (MINT_RE.test(address)) void navigate({ to: "/w/$address", params: { address } });
+        if (MINT_RE.test(address)) void navigate({ to: "/wallet", hash: address });
       }}
     >
       <label htmlFor={id} className="text-sm font-bold">
