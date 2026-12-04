@@ -380,7 +380,7 @@ Base: `https://pro-api.coingecko.com/api/v3`. Network id: `solana`. All are avai
 | `liquidityEvents` | `GET /onchain/networks/solana/pools/{addr}/liquidity_events?kind&cursor&per_page` | LP add/remove (PumpSwap & Meteora DAMM v2 only, from May 2026) | 5 min |
 | `topHolders` | `GET /onchain/networks/solana/tokens/{mint}/top_holders?include_pnl_details=true` | forward snapshots only (holder cost basis, concentration) | 10 min |
 | `holdersChart` | `GET /onchain/networks/solana/tokens/{mint}/holders_chart?days=7` | forward snapshots + UI context | 10 min |
-| `walletBalances` | `GET /onchain/wallets/{address}/balances?network=solana` **[VERIFY params]** | wallet view | 60 s |
+| `walletBalances` | `GET /onchain/wallets/{address}/balances?networks=solana&token_type=non_native&per_page=100` (verified 4 Dec, docs/decisions/data/wallet-endpoints.md) | wallet view | 60 s |
 | `walletTrades` | `GET /onchain/networks/solana/wallets/{address}/trades` | wallet view ("your entry vs now") — optional | 5 min |
 | `simplePriceSol` | `GET /simple/price?ids=solana&vs_currencies=usd` | USD↔SOL for sizing → lamports | 30 s |
 | `onchainTokenPrice` | `GET /onchain/simple/networks/solana/token_price/{≤100 mints}?include_inactive_source=true` | batch current prices (resolver) | 60 s |
@@ -869,7 +869,7 @@ Output is human-readable and also JSON (`--json`). The README shows a one-liner 
 
 ### 10.3 Wallet view
 - `GET /api/wallet/:address`:
-  - `walletBalances` (Solana) → for each long-tail holding resolve its top pool → in-scope ones get a risk report;
+  - `walletBalances` (Solana, one call per 100 holdings) → each holding's mint is matched to the pools we discovered ourselves (D1 `pools.base_mint`); matched ones get the token report, others are listed as not tracked (no per-mint pool lookup: we only have forecasts for our own pools);
   - out-of-scope ones get a reason.
   - Response: holdings sorted by expected $ loss over 7 days, with totals: *"Expected 7-day loss across your long-tail holdings: $412 (if all in-scope tokens die: $1,930)"*.
 - No signing needed. Address-only connect is fine. Never store wallet addresses beyond 24 h of cache.

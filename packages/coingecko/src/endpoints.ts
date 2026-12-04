@@ -144,7 +144,16 @@ export const ENDPOINTS = {
     ttlSeconds: 600,
   }),
   walletBalances: def({
-    params: z.object({ address: addr, network: z.string().default("solana") }),
+    params: z.object({
+      address: addr,
+      networks: z.string().default("solana"),
+      sort: z.enum(["value_usd_desc", "value_usd_asc"]).optional(),
+      token_type: z.enum(["native", "non_native"]).optional(),
+      value_usd_min: z.number().nonnegative().optional(),
+      reserve_in_usd_min: z.number().nonnegative().optional(),
+      page: z.number().int().positive().optional(),
+      per_page: z.number().int().min(1).max(100).optional(),
+    }),
     path: (p) => `/onchain/wallets/${p.address}/balances`,
     pathKeys: ["address"],
     ttlSeconds: 60,
