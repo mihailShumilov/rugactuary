@@ -10,14 +10,27 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as CohortsRouteImport } from './routes/cohorts'
+import { Route as MethodRouteImport } from './routes/method'
 import { Route as StatusRouteImport } from './routes/status'
 import { Route as TrackRecordRouteImport } from './routes/track-record'
 import { Route as WalletRouteImport } from './routes/wallet'
 import { Route as TMintRouteImport } from './routes/t.$mint'
+import { Route as WSplatRouteImport } from './routes/w.$'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CohortsRoute = CohortsRouteImport.update({
+  id: '/cohorts',
+  path: '/cohorts',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MethodRoute = MethodRouteImport.update({
+  id: '/method',
+  path: '/method',
   getParentRoute: () => rootRouteImport,
 } as any)
 const StatusRoute = StatusRouteImport.update({
@@ -40,43 +53,85 @@ const TMintRoute = TMintRouteImport.update({
   path: '/t/$mint',
   getParentRoute: () => rootRouteImport,
 } as any)
+const WSplatRoute = WSplatRouteImport.update({
+  id: '/w/$',
+  path: '/w/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/cohorts': typeof CohortsRoute
+  '/method': typeof MethodRoute
   '/status': typeof StatusRoute
   '/track-record': typeof TrackRecordRoute
   '/wallet': typeof WalletRoute
   '/t/$mint': typeof TMintRoute
+  '/w/$': typeof WSplatRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/cohorts': typeof CohortsRoute
+  '/method': typeof MethodRoute
   '/status': typeof StatusRoute
   '/track-record': typeof TrackRecordRoute
   '/wallet': typeof WalletRoute
   '/t/$mint': typeof TMintRoute
+  '/w/$': typeof WSplatRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/cohorts': typeof CohortsRoute
+  '/method': typeof MethodRoute
   '/status': typeof StatusRoute
   '/track-record': typeof TrackRecordRoute
   '/wallet': typeof WalletRoute
   '/t/$mint': typeof TMintRoute
+  '/w/$': typeof WSplatRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/status' | '/track-record' | '/wallet' | '/t/$mint'
+  fullPaths:
+    | '/'
+    | '/cohorts'
+    | '/method'
+    | '/status'
+    | '/track-record'
+    | '/wallet'
+    | '/t/$mint'
+    | '/w/$'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/status' | '/track-record' | '/wallet' | '/t/$mint'
-  id: '__root__' | '/' | '/status' | '/track-record' | '/wallet' | '/t/$mint'
+  to:
+    | '/'
+    | '/cohorts'
+    | '/method'
+    | '/status'
+    | '/track-record'
+    | '/wallet'
+    | '/t/$mint'
+    | '/w/$'
+  id:
+    | '__root__'
+    | '/'
+    | '/cohorts'
+    | '/method'
+    | '/status'
+    | '/track-record'
+    | '/wallet'
+    | '/t/$mint'
+    | '/w/$'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  CohortsRoute: typeof CohortsRoute
+  MethodRoute: typeof MethodRoute
   StatusRoute: typeof StatusRoute
   TrackRecordRoute: typeof TrackRecordRoute
   WalletRoute: typeof WalletRoute
   TMintRoute: typeof TMintRoute
+  WSplatRoute: typeof WSplatRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -86,6 +141,20 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cohorts': {
+      id: '/cohorts'
+      path: '/cohorts'
+      fullPath: '/cohorts'
+      preLoaderRoute: typeof CohortsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/method': {
+      id: '/method'
+      path: '/method'
+      fullPath: '/method'
+      preLoaderRoute: typeof MethodRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/status': {
@@ -116,15 +185,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TMintRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/w/$': {
+      id: '/w/$'
+      path: '/w/$'
+      fullPath: '/w/$'
+      preLoaderRoute: typeof WSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  CohortsRoute: CohortsRoute,
+  MethodRoute: MethodRoute,
   StatusRoute: StatusRoute,
   TrackRecordRoute: TrackRecordRoute,
   WalletRoute: WalletRoute,
   TMintRoute: TMintRoute,
+  WSplatRoute: WSplatRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -48,7 +48,8 @@ test.describe("/status (fixtures mode)", () => {
 
   test("is reachable from the footer", async ({ page }) => {
     await page.goto("/");
-    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Status" }).click();
+    // Header link on wider screens, footer link below sm
+    await page.getByRole("link", { name: "Status", exact: true }).first().click();
     await expect(page).toHaveURL(/\/status$/);
   });
 });

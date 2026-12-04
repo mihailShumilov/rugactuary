@@ -1,7 +1,6 @@
 import { formatUsd, HEAD_LABEL, type WalletResponse, type WalletRow } from "@rug-actuary/core";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Attribution } from "@/components/attribution";
 import { AddressChip, Card, CardTitle, EstimateTag, ModeBanner, Sticker } from "@/components/token/ui";
 import { Button } from "@/components/ui/button";
 import { fmtUtc } from "@/lib/format";
@@ -158,7 +157,6 @@ function Result({ data }: { data: WalletResponse }) {
           {data.fetched_at ? `holdings fetched ${fmtUtc(data.fetched_at)}. ` : ""}
           {data.synthetic ? "synthetic demo wallet: holdings are invented. " : ""}
         </p>
-        <Attribution />
         <PrivacyLine />
         <div className="max-w-xl pt-2">
           <AddressForm />

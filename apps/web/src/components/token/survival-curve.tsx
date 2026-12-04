@@ -1,4 +1,5 @@
 import { formatPctInt, MIN_COHORT_N, SURVIVAL_CAPTION } from "@rug-actuary/core";
+import type { ReactNode } from "react";
 import type { OkReport } from "@/lib/token-api";
 import { Card, CardTitle, Takeaway } from "./ui";
 import { useWidth } from "./use-width";
@@ -25,7 +26,25 @@ function aliveAt(steps: readonly Step[], t: number): number {
 }
 
 /** "lookalike graveyard": Kaplan-Meier step curve of the token's cohort with a 95% band and a tombstone per head. */
-export default function SurvivalCurve({ cohort }: { cohort: OkReport["cohort"] }) {
+export default function SurvivalCurve({
+  cohort,
+  title = "lookalike graveyard",
+  takeaway,
+  caption = SURVIVAL_CAPTION,
+  idPrefix = "surv",
+}: {
+  cohort: OkReport["cohort"];
+  /** Card heading; the /cohorts page names the cohort instead. */
+  title?: string;
+  /** One-sentence takeaway above the chart; defaults to the token page sentence. */
+  takeaway?: ReactNode;
+  /** Figure caption; `null` when the page already shows it once (the /cohorts page). */
+  caption?: string | null;
+  /** DOM id prefix, unique per chart on a page. */
+  idPrefix?: string;
+}) {
+  const titleId = `${idPrefix}-title`;
+  const descId = `${idPrefix}-desc`;
   const [boxRef, W] = useWidth<HTMLDivElement>();
   const c = cohort.curve;
   const label = cohort.key?.replaceAll("|", " · ") ?? "no cohort (reserve below $25k)";
@@ -34,8 +53,8 @@ export default function SurvivalCurve({ cohort }: { cohort: OkReport["cohort"] }
 
   if (!c?.shown) {
     return (
-      <Card shadow="pink" aria-labelledby="surv-title">
-        <CardTitle id="surv-title">lookalike graveyard</CardTitle>
+      <Card shadow="pink" aria-labelledby={titleId}>
+        <CardTitle id={titleId}>{title}</CardTitle>
         <p className="mt-3 rounded-md border-2 border-dashed border-border p-4 text-sm">
           Not enough lookalikes yet
           {c ? ` (${c.n} resolved, ${c.events} dead; we show a curve from ${MIN_COHORT_N})` : ""}. Cohort:{" "}
@@ -83,11 +102,15 @@ export default function SurvivalCurve({ cohort }: { cohort: OkReport["cohort"] }
   };
 
   return (
-    <Card shadow="pink" aria-labelledby="surv-title">
-      <CardTitle id="surv-title">lookalike graveyard</CardTitle>
+    <Card shadow="pink" aria-labelledby={titleId}>
+      <CardTitle id={titleId}>{title}</CardTitle>
       <Takeaway>
-        Of {c.n} resolved lookalikes ({label}), {c.events} were dead; {formatPctInt(end)} were still alive at {endLabel}
-        .
+        {takeaway ?? (
+          <>
+            Of {c.n} resolved lookalikes ({label}), {c.events} were dead; {formatPctInt(end)} were still alive at{" "}
+            {endLabel}.
+          </>
+        )}
       </Takeaway>
       <figure className="mt-4">
         <div ref={boxRef}>
@@ -96,11 +119,11 @@ export default function SurvivalCurve({ cohort }: { cohort: OkReport["cohort"] }
             height={H}
             viewBox={`0 0 ${W} ${H}`}
             role="img"
-            aria-describedby="surv-desc"
+            aria-describedby={descId}
             className="block max-w-full"
           >
             <title>Share of lookalike tokens still alive over time</title>
-            <desc id="surv-desc">
+            <desc id={descId}>
               Share of lookalike tokens still alive by hours since the forecast, as a step curve with a 95 percent band,
               with a tombstone at each forecast length the cohort was followed to (24 hours, 72 hours, 7 days). Steps
               are listed in the table below.
@@ -154,7 +177,7 @@ export default function SurvivalCurve({ cohort }: { cohort: OkReport["cohort"] }
           </svg>
         </div>
         <figcaption className="mt-2 text-xs text-muted">
-          n = {c.n}, events = {c.events}. {SURVIVAL_CAPTION}
+          n = {c.n}, events = {c.events}.{caption ? ` ${caption}` : ""}
         </figcaption>
         <table className="sr-only">
           <caption>Survival steps</caption>
