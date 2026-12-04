@@ -76,3 +76,26 @@ Draft B (thread, 3 posts):
 - Confirmatory test (15 Dec 00:00 UTC): post the verdict verbatim ("beats baseline A", "does not beat baseline A"
   or "not evaluable"), with delta-Brier interval and n.
 - Submission: repo link, video link, one-line pitch, attribution (Data provided by CoinGecko).
+
+## M4 - live record and wallet view (4 Dec 2026)
+
+Numbers are from the public API on 4 Dec 2026, about 08:30 UTC. No performance numbers exist; do not add any. Add the
+repo link when public.
+
+Draft A (single post):
+
+> Rug Actuary day 4 for #LongTail: 42 forecast batches (240 forecasts) are now committed on Solana mainnet before any
+> outcome exists, and anyone can recompute them with `pnpm verify batch <id>`. The model today is a frozen base rate,
+> so there are no accuracy numbers yet. First outcomes resolve from Dec 10; if the trained model doesn't beat the base
+> rate, we'll say so. rugactuary.com. Data provided by CoinGecko. @coingecko_api @superteam
+
+Draft B (thread, 3 posts):
+
+1. > Day 4 of Rug Actuary for #LongTail with @coingecko_api and @superteam. A death probability for a stated horizon,
+   > committed on Solana before the outcome. 42 batches / 240 forecasts so far, 0 resolved. That is a count, not a
+   > result. rugactuary.com/track-record
+2. > New: paste a wallet at rugactuary.com/wallet and see its holdings ranked by expected loss. Honest caveat: today's
+   > model is a base-rate table and its loss figures are too low for pools that die quietly, so the page flags them.
+   > Our numbers are "Rug Actuary estimates". Data provided by CoinGecko.
+3. > Next: first 7-day outcomes on Dec 10, a trained model around Dec 9-10, and one pre-registered test on Dec 15 against
+   > the base rate. Result gets posted either way. Protocol (committed on-chain): TODO (tx link).

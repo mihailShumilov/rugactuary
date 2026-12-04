@@ -67,7 +67,8 @@ export function holdingsOf(body: unknown): { total: number; holdings: WalletHold
 export class EngineRpc extends WorkerEntrypoint<Env> {
   async walletHoldings(address: string): Promise<WalletHoldingsResult> {
     if (!B58.safeParse(address).success) return { ok: false, reason: "unavailable" };
-    if (!this.env.COINGECKO_API_KEY) return { ok: false, reason: "unavailable" };
+    // Replay (after the hackathon key expires) never calls CoinGecko, same as the cron jobs (scheduled.ts).
+    if (this.env.MODE !== "live" || !this.env.COINGECKO_API_KEY) return { ok: false, reason: "unavailable" };
     const cg = makeClient({
       apiKey: this.env.COINGECKO_API_KEY,
       gate: this.env.CG_GATE.get(this.env.CG_GATE.idFromName("global")),

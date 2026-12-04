@@ -120,6 +120,9 @@ walletApp.post("/api/wallet", async (c) => {
   if (!req.success) return fail(400, "bad_request", "That does not look like a Solana wallet address.");
   const address = req.data.address;
   const fixtures = c.env.MODE === "fixtures";
+  // Replay mode serves stored data only; a wallet lookup needs a live CoinGecko call (BUILD_SPEC §5 modes).
+  if (c.env.MODE === "replay")
+    return fail(503, "replay", "Wallet lookups are off: the site is in replay mode and shows stored data only.");
   if (
     !(await allowedByLimiter(c.env, c.env.WALLET_LIMITER, `wallet:${limiterKeyOf(clientIp((n) => c.req.header(n)))}`))
   ) {

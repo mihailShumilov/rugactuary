@@ -165,13 +165,20 @@ export function Banner({ children, tone = "warn" }: { children: ReactNode; tone?
  * Mode strip under the header (mode comes from /api/health). Its 40 px are reserved while the request is pending and
  * kept in every mode (live shows a calm strip), so the page never shifts when the answer arrives.
  */
-export function ModeBanner({ generatedAt }: { generatedAt?: number | undefined }) {
+export function ModeBanner() {
   const health = useQuery({ queryKey: ["health"], queryFn: fetchHealth });
   if (health.isPending) return <div aria-hidden className="h-14 border-b-2 border-transparent sm:h-10" />;
   const mode = health.data?.mode;
   if (mode === "fixtures") return <Banner>synthetic demo data · every number here is invented</Banner>;
-  if (mode === "replay")
-    return <Banner>replay mode · stored data{generatedAt ? ` as of ${formatTime(generatedAt)}` : ""}</Banner>;
+  if (mode === "replay") {
+    // The freeze time, not the page time: a stored record does not get newer when the page is rebuilt.
+    const frozen = health.data?.frozen_at ?? null;
+    return (
+      <Banner>
+        replay mode · live feed ended · stored forecasts{frozen !== null ? ` up to ${formatTime(frozen)}` : ""}
+      </Banner>
+    );
+  }
   return (
     <Banner tone="calm">live · forecasts are Rug Actuary estimates, committed on Solana before the outcome</Banner>
   );

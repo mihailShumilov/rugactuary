@@ -159,6 +159,13 @@ describe("token API over D1", () => {
   // biome-ignore lint/suspicious/noExplicitAny: untyped JSON bodies in a test
   const json = async (path: string): Promise<any> => (await get(path)).json();
 
+  it("health: in replay names the freeze time (latest confirmed commit); live has none", async () => {
+    const replay = await (await app.request("/api/health", {}, { ...env, MODE: "replay" })).json();
+    const latest = Math.max(...pack.batches.map((b) => b.block_time ?? 0));
+    expect(replay).toEqual({ ok: true, mode: "replay", frozen_at: latest });
+    expect(await json("/api/health")).toEqual({ ok: true, mode: "live" });
+  });
+
   it("serves the same report as fixtures mode", async () => {
     const live = await json(`/api/token/${demo.trained}`);
     // biome-ignore lint/suspicious/noExplicitAny: untyped JSON body in a test
@@ -280,6 +287,14 @@ describe("token API over D1", () => {
       expect(((await budget.json()) as { error: { code: string } }).error.code).toBe("budget");
       expect((await wget({ ENGINE: engine({ nonsense: true }).rpc })).status).toBe(503);
       expect((await wget({ ENGINE: undefined })).status).toBe(503);
+    });
+
+    it("never calls the engine in replay mode", async () => {
+      const e = engine(holdings([]));
+      const res = await wget({ ENGINE: e.rpc, MODE: "replay" });
+      expect(res.status).toBe(503);
+      expect(((await res.json()) as { error: { code: string } }).error.code).toBe("replay");
+      expect(e.calls).toEqual([]);
     });
 
     it("rejects a bad address before calling the engine, and rate-limits per IP", async () => {

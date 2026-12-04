@@ -187,7 +187,7 @@ describe("routes in live mode over D1 + R2", () => {
     try {
       const first = await app.request("/api/track-record", {}, liveEnv);
       expect(first.status).toBe(200);
-      expect(puts).toEqual(["http://localhost/api/track-record"]);
+      expect(puts).toEqual(["https://edge-cache.internal/live/api/track-record"]);
       const second = await app.request("/api/track-record", {}, liveEnv);
       expect(await second.json()).toEqual(await first.json());
       expect(puts).toHaveLength(1); // served from the cache
@@ -198,6 +198,10 @@ describe("routes in live mode over D1 + R2", () => {
       await app.request("/public/batches/nope.jsonl", {}, liveEnv);
       await app.request("/api/track-record", {}, { MODE: "fixtures" });
       expect(puts).toHaveLength(2);
+      // replay has its own entries: an answer cached in live (mode "live", no frozen_at) is never served in replay
+      const replay = await app.request("/api/track-record", {}, { ...liveEnv, MODE: "replay" });
+      expect(((await replay.json()) as { mode: string }).mode).toBe("replay");
+      expect(puts.at(-1)).toBe("https://edge-cache.internal/replay/api/track-record");
     } finally {
       vi.unstubAllGlobals();
     }

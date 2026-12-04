@@ -61,7 +61,7 @@ function TokenPage() {
 
   return (
     <>
-      <ModeBanner generatedAt={q.data?.generated_at} />
+      <ModeBanner />
       <div className="mx-auto max-w-content px-4 py-8 md:px-6 md:py-12">
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div>

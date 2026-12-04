@@ -36,6 +36,12 @@ export function walletErrorHelp(err: unknown): { title: string; message: string;
         message: err.message,
         next: "wallet lookups are limited to 10 per minute. wait about a minute, then try again.",
       };
+    if (err.status === 503 && err.code === "replay")
+      return {
+        title: "wallet lookups are off",
+        message: err.message,
+        next: "the live data feed has ended, so wallets can't be read. token pages and the track record still work.",
+      };
     if (err.status === 503 && err.code === "budget")
       return {
         title: "out of lookups for today",

@@ -21,7 +21,7 @@ function CohortsPage() {
   const q = useQuery(cohortsQuery());
   return (
     <>
-      <ModeBanner generatedAt={q.data?.generated_at} />
+      <ModeBanner />
       <div className="mx-auto max-w-content px-4 py-10 md:px-6 md:py-14">
         <Sticker>survival</Sticker>
         <h1 className="mt-3 text-2xl font-extrabold tracking-tight">cohorts</h1>

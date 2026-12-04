@@ -2,7 +2,12 @@ import { ApiError, BatchList, StatusResponse, TrackRecord } from "@rug-actuary/c
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
 
-export const Health = z.object({ ok: z.boolean(), mode: z.enum(["live", "replay", "fixtures"]) });
+export const Health = z.object({
+  ok: z.boolean(),
+  mode: z.enum(["live", "replay", "fixtures"]),
+  /** Replay only: block time of the latest confirmed commit batch (the stored record ends there). */
+  frozen_at: z.number().int().nullable().optional(),
+});
 export type Health = z.infer<typeof Health>;
 
 /** HTTP error with the API's `{ error: { code, message } }` body when present. Message carries "(status)". */

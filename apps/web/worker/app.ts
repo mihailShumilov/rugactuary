@@ -203,7 +203,9 @@ async function commitBatchRow(source: DataSource, rawId: string): Promise<BatchR
 async function edgeCached(c: C, build: () => Promise<Response>): Promise<Response> {
   const cache = modeOf(c.env) === "fixtures" || typeof caches === "undefined" ? null : caches.default;
   if (!cache) return build();
-  const key = new Request(c.req.url, { method: "GET" });
+  // The mode is part of the key: switching to replay must not serve answers cached in live (they say mode "live").
+  const u = new URL(c.req.url);
+  const key = new Request(`https://edge-cache.internal/${modeOf(c.env)}${u.pathname}${u.search}`, { method: "GET" });
   const hit = await cache.match(key);
   if (hit) return new Response(hit.body, hit);
   const res = await build();
@@ -280,8 +282,15 @@ app.onError((err, c) => {
   return c.json({ error: { code: "internal", message: "Internal error" } }, 500);
 });
 
-app.get("/api/health", (c) => {
+app.get("/api/health", async (c) => {
   c.header("cache-control", CACHE.none);
+  // Replay: the live feed has ended; the banner shows when the stored record stops (latest confirmed commit).
+  if (modeOf(c.env) === "replay" && c.env.DB) {
+    const row = await c.env.DB.prepare(
+      "SELECT MAX(block_time) AS t FROM batches WHERE status = 'confirmed' AND kind = 'commit'",
+    ).first<{ t: number | null }>();
+    return c.json({ ok: true, mode: c.env.MODE, frozen_at: row?.t ?? null });
+  }
   return c.json({ ok: true, mode: c.env.MODE });
 });
 

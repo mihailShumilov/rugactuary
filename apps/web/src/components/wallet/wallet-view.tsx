@@ -66,7 +66,7 @@ export function WalletPage({ address }: { address: string }) {
   const q = useQuery({ ...walletQuery(address), enabled: valid });
   return (
     <>
-      <ModeBanner generatedAt={q.data?.generated_at} />
+      <ModeBanner />
       <div className="mx-auto max-w-content px-4 py-8 md:px-6 md:py-12">
         <div className="mb-6">
           <h1 className="text-xl font-extrabold tracking-tight md:text-2xl">which of my bags might die?</h1>

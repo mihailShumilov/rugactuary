@@ -9,9 +9,28 @@ Entry for **Long Tail** (CoinGecko API x Superteam), Trading & Financial Markets
 - Demo with synthetic, labelled fixtures: <https://rug-actuary-web-fixtures.mschumilow.workers.dev>
 - Protocol, methodology, model cards: `docs/protocol.md`, `docs/methodology.md`, `docs/model-card-template.md`
 
-> Status: work in progress, last updated 3 Dec 2026. Items marked **TODO** need real numbers or links from the live
+> Status: work in progress, last updated 4 Dec 2026. Items marked **TODO** need real numbers or links from the live
 > system. Nothing in this file is a result unless it cites a source (`report.json`, a committed batch, or a
-> transaction). No accuracy or calibration result is claimed anywhere yet.
+> transaction). **No accuracy or calibration result exists yet and none is claimed.** The live model is M0, a frozen
+> base-rate table; the first trained model is expected around 9 to 10 Dec and the first 7-day outcomes resolve from
+> 10 Dec.
+
+### Live numbers (read from the public API on 4 Dec 2026, about 08:30 UTC)
+
+Source: `GET https://rugactuary.com/api/status`, `/api/track-record`, `/api/cohorts`. These are counts, not
+performance.
+
+| Item | Value |
+|---|---|
+| Active model | M0 (baseline A, base rates), hash `8d82a06770da9b090d4d0a5e517c76b94b9c4bd147c47cd16276c7a72091249f` |
+| Commit batches on mainnet | 42 |
+| Committed forecast records | 240 (80 decision points x 3 heads) |
+| Resolve batches / resolved records | 0 / 0 (no outcome is known yet, so no Brier score exists) |
+| Decision points | 87 done, 16,156 pending, 17,805 skipped (out of scope or not predicted) |
+| Out of scope by reason | reserve below $25,000: 16,879; quote not wSOL/USDC: 210; activity: 70 |
+| Predictable but not committed | no model at the time: 470; job error: 164; trades budget cap: 13; late: 1 |
+| Cohort survival curves (`/api/cohorts`) | none yet (no cohort has 30 resolved rows) |
+| CoinGecko credits spent since 2 Dec | 9,637 (collector 6,390 on 4 Dec so far, 3,106 on 3 Dec) |
 
 <!-- TODO: badges (CI, live site, latest commit tx) once the repo is public -->
 <!-- TODO: 20-second GIF of the token page -->
@@ -38,6 +57,9 @@ Four demo mints for `/t/:mint` (the same ones work on the hosted demo):
 
 Example: `http://localhost:5173/t/D1Lwiy2FivhQWqSGrAzB1obxFftqvzYwid5XVSBQouYs`.
 
+The fixtures run needs no keys and does not touch Solana or CoinGecko. The live site is the only place with real
+forecasts.
+
 ## What it does
 
 For a long-tail Solana pool in scope (PumpSwap or Meteora DAMM v2, reserve >= $25,000 at prediction time, see
@@ -59,11 +81,20 @@ not a statement about intent, fraud or scams. All probabilities are shown as **R
 |---|---|
 | `/` | landing, mint search, "latest forecasts" board (`/api/latest`) |
 | `/t/:mint` | risk hero (probability with horizon and cohort), sizing calculator, slippage curve, graveyard (cohort survival curve), red flags (drivers), data x-ray (source and timestamp of each number), receipts (the on-chain commit behind the forecast) |
-| `/track-record` | committed batches, per head and per model hash: due, committed, skipped, resolved, Brier next to baselines, reliability diagram, the confirmatory test once it exists |
+| `/track-record` | committed batches, per head and per model hash: due, committed, skipped, resolved, Brier next to baselines, reliability diagram, the confirmatory test once it exists. On 4 Dec it shows counts only (0 resolved) |
 | `/status` | collector and committer state, active model, decision points by state, CoinGecko credit spend |
+| `/cohorts` | cohort survival curves (`/api/cohorts`); empty until a cohort has enough resolved rows |
+| `/method` | the method in the app, mirroring `docs/methodology.md` |
+| `/wallet` | paste an address (`/wallet#<address>`, `POST /api/wallet`) and see its token holdings ranked by expected loss |
+| `/og/t/<mint>.png` | share card for a token page |
+| `/api/actions/size/<mint>` | Solana Action for a capped buy (see below) |
 
-There is no `/method` route in the app yet; the methodology is `docs/methodology.md`. The wallet view (rank your
-holdings by expected loss) is not implemented (`/api/wallet/:address` answers "not implemented").
+The methodology text is `docs/methodology.md`; the binding protocol is `docs/protocol.md`.
+
+**Known flaw of the live model.** M0 is a base rate: every token in the same cell gets the same probability, and its
+loss figures are too low for pools that die quietly or by losing liquidity (they keep their last traded price, so
+they count as almost no loss). The token API returns this as a caveat and the page tells you not to use those loss
+figures. See `docs/model-card-m0.md`.
 
 ### Sizing
 
@@ -159,6 +190,8 @@ attributed to the version they were made under.
 
 ## Verify it yourself
 
+Setup: `pnpm i` once. The commands read the public batch files and Solana mainnet; no keys are needed.
+
 ```bash
 pnpm verify batch <batch_id>                       # recompute the root, check the memo, check t0 <= block_time <= t0 + 3600
 pnpm verify proof <batch_id> <pool> <h>            # inclusion proof for one forecast (h = 24, 72 or 168)
@@ -244,9 +277,9 @@ are defined and tested but not called by the engine, and spend no credits.
 
 Budgets: credits are budgeted per category (probe, collector, resolver, ui, backfill) with a hard cap
 (`CG_CREDIT_HARD_CAP` 400,000), a daily soft cap (`CG_DAILY_SOFT_CAP` 30,000), a per-minute limit and a reserve kept
-for judging. Observed collector spend on 3 Dec is about 650 credits per day; it will rise once decision points are
-predicted and resolved at full load (the pre-launch estimate in ADR 002 is about 7,100 per day, with wide
-uncertainty). Live figures are on `/status`; **TODO: record the figure at submission**.
+for judging. Observed collector spend was 3,106 credits on 3 Dec and 6,390 on 4 Dec by about 08:30 UTC (`/api/status`); it will
+rise once decision points are resolved at full load (the pre-launch estimate in ADR 002 is about 7,100 per day, with
+wide uncertainty). Live figures are on `/status`; **TODO: record the figure at submission**.
 
 ## How Solana is used
 
@@ -265,7 +298,7 @@ test are described in `docs/methodology.md`; the binding text is `docs/protocol.
 
 ## Results
 
-**TODO.** To be generated from `report.json` and the committed batches, per head and per model hash, with
+**None yet (4 Dec 2026): 0 outcomes resolved, 0 resolve batches.** To be generated from `report.json` and the committed batches, per head and per model hash, with
 baselines A, B and C shown next to the model. Until then no accuracy or calibration result is claimed anywhere.
 
 | Head | Model hash | Rows | Pools | Deaths | Brier | Brier A | Brier B | Brier C | Status |
@@ -289,11 +322,11 @@ says so, with the interval and the sample size.
   windows only begin to close around 10 Dec. A head with fewer than 100 validation pools is reported as "not yet
   evaluable".
 - **Small samples.** A metric is published as a result only with >= 200 resolved rows from >= 100 pools with >= 20
-  deaths and >= 20 survivals. Otherwise it is labelled "insufficient sample". Current sample sizes: **TODO**.
+  deaths and >= 20 survivals. Otherwise it is labelled "insufficient sample". Current sample sizes (4 Dec 2026): 0 resolved rows, so every head reads "no data".
 - **Pilot deviations.** The M0 24 h table was estimated on a pilot cohort with declared deviations from L1
   (protocol section 5): narrower activity screen, `price_ref` from the latest price at capture, no majors
   denylist, one OHLCV attempt.
-- **Out-of-sample status:** **TODO** (the confirmatory test runs on 15 Dec 00:00 UTC). If the model does not beat
+- **Out-of-sample status:** none yet, nothing is resolved (the confirmatory test runs on 15 Dec 00:00 UTC). If the model does not beat
   baseline A, this README will say so.
 - **Population.** Only pools that megafilter lists at creation, on two DEXes, with reserve >= $25,000 and >= 20
   trades in 6 h. No Raydium or Orca. Out-of-scope tokens get no probability.
@@ -305,7 +338,9 @@ says so, with the interval and the sample size.
   sides; the buy drift check can read price but not live reserve in the web Worker.
 - **Residual buy-guard risks** (ADR 008): daily caps are check-then-count, and only the owner field of token
   accounts is checked on swap accounts.
-- **Not submitted to the Dialect registry yet.** Wallet view not built.
+- **Not submitted to the Dialect registry yet.**
+- **M0 loss figures are not usable.** See "Known flaw of the live model" above and `docs/model-card-m0.md`.
+- **Wallet view** ranks holdings by the M0 expected loss, so it inherits the M0 limits above.
 - Not financial advice.
 
 ## Built during the hackathon
@@ -330,7 +365,7 @@ Cloudflare resources (D1, R2, Queues, Durable Object) and deploy steps: BUILD_SP
 
 ## Screenshots
 
-TODO: 2-4 screenshots or GIFs (token page, track record, Blink on dial.to, verifier run).
+TODO: 2-4 screenshots or GIFs (token page, track record, wallet view, verifier run).
 
 ## Credits and attribution
 
