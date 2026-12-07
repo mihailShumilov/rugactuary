@@ -99,3 +99,29 @@ Draft B (thread, 3 posts):
    > Our numbers are "Rug Actuary estimates". Data provided by CoinGecko.
 3. > Next: first 7-day outcomes on Dec 10, a trained model around Dec 9-10, and one pre-registered test on Dec 15 against
    > the base rate. Result gets posted either way. Protocol (committed on-chain): TODO (tx link).
+
+## M5 - repo public, first trained model, survival-market feed (7 Dec 2026)
+
+Tag @coingecko_api @superteam. Numbers from https://rugactuary.com/track-record on the day; check before posting.
+
+Single post:
+
+> Rug Actuary, day 6 for #LongTail: the repo is public (github.com/mihailShumilov/rugactuary, MIT) and the first
+> trained model went live, its hash committed on Solana before a single outcome was known
+> (solscan.io/tx/2MeZFYXRFSDsRLdjPKAtrZkgcdsyvCr9e4Ufg4PUG2zMUmn4pG9c3h8UPP8Cg2i5wQCDo8igMCJHH5e9d5qartKA).
+> Honest: it learned from ~400 resolved pools, so it is coarse. The pre-registered test on 15 Dec decides if it beats
+> the base rate. @coingecko_api @superteam
+
+Thread:
+
+1. > Every forecast Rug Actuary makes is a yes/no question: is this token dead at hour 24? Each one is committed on
+   > Solana before the answer exists, and each answer is committed too. That makes it a resolution feed:
+   > rugactuary.com/builders, GET /api/markets, no key.
+2. > A prediction market on token survival can settle YES / NO / void against an outcome anyone can verify with one
+   > command, and use our probability as a reference price. It is our label, verifiable rather than trustless; the
+   > page says so.
+3. > Also new: paste any Solana token, even minutes old, and get a "first look": live pool facts from
+   > @coingecko_api / GeckoTerminal, a coverage checklist and when its first committed forecast can happen. Not a
+   > forecast, and labelled as one isn't.
+4. > Model status: base-rate tables until this morning (as good as the best constant guess). Now a first trained
+   > model. Whether it beats the base rate is decided on 15 Dec by a test registered in advance; posted either way.
