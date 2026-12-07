@@ -8,6 +8,7 @@ import {
   type BatchRow,
   batchFileKey,
   type DataSource,
+  type MarketRow,
   modelKey,
   type OutcomeCountRow,
   type PoolPredictionRow,
@@ -110,6 +111,39 @@ export function fixtureSource(load: () => Promise<FixtureTables>): DataSource {
     async getPublicFile(key) {
       const body = (await load()).pack.files[key];
       return body === undefined ? null : { body, etag: null };
+    },
+
+    async marketRows({ state, h, limit, after }) {
+      const t = await load();
+      const byId = await confirmedById();
+      const outcomeOf = new Map(t.outcomes.map((o) => [o.record.prediction_id, o]));
+      const rows: Array<MarketRow & { t0: number }> = [];
+      for (const p of t.predictions) {
+        const cb = byId.get(p.record.batch);
+        if (p.status !== "committed" || !cb) continue;
+        if (h !== null && p.record.h !== h) continue;
+        const id = `${p.record.batch}:${p.record.pool}:${p.record.h}`;
+        const o = outcomeOf.get(id);
+        const rb = o ? byId.get(o.resolve_batch_id) : undefined;
+        if ((state === "resolved") !== (rb !== undefined)) continue;
+        if (after && !(p.record.t0 < after.t0 || (p.record.t0 === after.t0 && compareUtf8(id, after.id) > 0))) continue;
+        rows.push({
+          t0: p.record.t0,
+          id,
+          record_jcs: canonicalize(p.record),
+          commit_tx: cb.tx_sig,
+          commit_time: cb.block_time,
+          outcome_status: o && rb ? o.record.status : null,
+          died: o && rb && o.record.died !== null ? (o.record.died ? 1 : 0) : null,
+          death_time: o && rb ? o.record.death_time : null,
+          death_reason: o && rb ? o.record.death_reason : null,
+          resolve_batch_id: rb ? rb.batch_id : null,
+          resolve_tx: rb ? rb.tx_sig : null,
+          resolve_time: rb ? rb.block_time : null,
+        });
+      }
+      rows.sort((a, b) => b.t0 - a.t0 || compareUtf8(a.id, b.id));
+      return rows.slice(0, limit).map(({ t0: _t0, ...r }) => r);
     },
 
     async predictionsForPool(pool) {

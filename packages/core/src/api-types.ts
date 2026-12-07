@@ -488,3 +488,71 @@ export const StatusResponse = z.strictObject({
   ]),
 });
 export type StatusResponse = z.infer<typeof StatusResponse>;
+
+// ---------- Survival-market feed (GET /api/markets) ----------
+
+/**
+ * One committed forecast read as a binary market question: "is this pool's token dead (label L1) at hour `h` after
+ * `t0`?". `p_death` is our committed probability (a reference price, not a quote). `resolves_at` is the label window
+ * end e (protocol P1 §3); the outcome is final only once it sits in a confirmed resolve batch committed on Solana.
+ */
+export const MarketQuestion = z.strictObject({
+  /** Prediction id `${batch}:${pool}:${h}`: the leaf key in the commit batch and the outcome's `prediction_id`. */
+  id: z.string().min(1),
+  pool: SolanaAddress,
+  mint: SolanaAddress,
+  dex: z.string(),
+  quote: z.string(),
+  t0: UnixSeconds,
+  h: Head,
+  resolves_at: UnixSeconds,
+  p_death: z.number().min(0).max(1),
+  model_hash: Hex64,
+  commit: z.strictObject({
+    batch_id: BatchId,
+    tx_sig: z.string().nullable(),
+    block_time: UnixSeconds.nullable(),
+    /** Merkle inclusion proof of the prediction record against the committed root. */
+    proof_url: z.string(),
+  }),
+  /** Null while open (not yet in a confirmed resolve batch). */
+  outcome: z
+    .strictObject({
+      status: z.enum(["dead", "alive", "unresolvable"]),
+      died: z.boolean().nullable(),
+      death_time: UnixSeconds.nullable(),
+      death_reason: z.enum(["price", "reserve", "delisted", "inactive"]).nullable(),
+      resolve_batch_id: BatchId,
+      tx_sig: z.string().nullable(),
+      block_time: UnixSeconds.nullable(),
+      /** Public JSONL of the resolve batch (outcome records; the verifier rebuilds its Merkle root). */
+      records_url: z.string(),
+    })
+    .nullable(),
+});
+export type MarketQuestion = z.infer<typeof MarketQuestion>;
+
+export const MarketsQuery = z.strictObject({
+  state: z.enum(["open", "resolved"]).default("open"),
+  h: z.coerce.number().pipe(Head).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  /** Opaque cursor from `next_cursor`. */
+  cursor: z
+    .string()
+    .regex(/^\d+:[^\s]+$/)
+    .optional(),
+});
+export type MarketsQuery = z.infer<typeof MarketsQuery>;
+
+export const MarketsResponse = z.strictObject({
+  generated_at: UnixSeconds,
+  mode: z.enum(["live", "replay", "fixtures"]),
+  state: z.enum(["open", "resolved"]),
+  questions: z.array(MarketQuestion),
+  next_cursor: z.string().nullable(),
+  label: z.literal("Rug Actuary estimate"),
+  attribution: z.string(),
+  /** How a market settles against this feed (one paragraph, normative wording lives in docs/protocol.md). */
+  settlement: z.string(),
+});
+export type MarketsResponse = z.infer<typeof MarketsResponse>;

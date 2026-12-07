@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BatchList, ProofResponse, StatusResponse, TrackRecord } from "@rug-actuary/core";
+import { BatchList, MarketsResponse, ProofResponse, StatusResponse, TrackRecord } from "@rug-actuary/core";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { app } from "../app";
 import { memoryR2, publicFiles, seed, sqliteD1 } from "../test/sqlite-d1";
@@ -92,6 +92,55 @@ describe("routes in live mode over D1 + R2", () => {
     const res = await app.request(`/api/batches/${b?.batch_id}/proof/${r?.pool}/${r?.h}`, {}, liveEnv);
     expect(res.status).toBe(200);
     expect(ProofResponse.parse(await res.json()).root).toBe(b?.merkle_root);
+  });
+
+  it("markets feed: open and resolved questions, same over D1 and fixtures, cursor paging", async () => {
+    const get = async (q: string, env: Record<string, unknown>) =>
+      MarketsResponse.parse(await (await app.request(`/api/markets${q}`, {}, env)).json());
+    const resolved = await get("?state=resolved&limit=200", liveEnv);
+    const open = await get("?state=open&limit=200", liveEnv);
+    expect(resolved.questions.length).toBeGreaterThan(0);
+    expect(resolved.questions.every((x) => x.outcome !== null && x.outcome.records_url.endsWith(".jsonl"))).toBe(true);
+    expect(open.questions.every((x) => x.outcome === null)).toBe(true);
+    // every committed prediction appears exactly once across the two states (walk every page)
+    const all = async (state: string) => {
+      const ids: string[] = [];
+      let cursor: string | null = "";
+      while (cursor !== null) {
+        const page = await get(
+          `?state=${state}&limit=200${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
+          liveEnv,
+        );
+        ids.push(...page.questions.map((x) => x.id));
+        cursor = page.next_cursor;
+      }
+      return ids;
+    };
+    const ids = [...(await all("resolved")), ...(await all("open"))];
+    const committed = t.predictions.filter(
+      (p) =>
+        p.status === "committed" && t.batches.some((b) => b.batch_id === p.record.batch && b.status === "confirmed"),
+    );
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.length).toBe(committed.length);
+    for (const x of resolved.questions) {
+      expect(x.resolves_at).toBeGreaterThan(x.t0);
+      expect(x.outcome?.died === null).toBe(x.outcome?.status === "unresolvable");
+    }
+    // fixtures mode serves the same questions
+    const fx = await get("?state=resolved&limit=200", { MODE: "fixtures" });
+    expect(fx.questions).toEqual(resolved.questions);
+    // paging: two pages of 3 equal the first 6
+    const p1 = await get("?state=resolved&limit=3", liveEnv);
+    const p2 = await get(`?state=resolved&limit=3&cursor=${encodeURIComponent(p1.next_cursor ?? "")}`, liveEnv);
+    expect([...p1.questions, ...p2.questions].map((x) => x.id)).toEqual(
+      resolved.questions.slice(0, 6).map((x) => x.id),
+    );
+    // head filter and bad input
+    const h24 = await get("?state=resolved&h=24&limit=200", liveEnv);
+    expect(h24.questions.every((x) => x.h === 24)).toBe(true);
+    expect((await app.request("/api/markets?h=5", {}, liveEnv)).status).toBe(400);
+    expect((await app.request("/api/markets?limit=1000", {}, liveEnv)).status).toBe(400);
   });
 
   it("serves model files byte-for-byte by hash; anything else is 404", async () => {

@@ -13,9 +13,12 @@ import {
   buildBatch,
   CONFIRMATORY_ANALYSIS_AT,
   ConfirmatoryResult,
+  ESTIMATE_LABEL,
   GateUsageSnapshot,
   Head,
   loadModel,
+  MarketsQuery,
+  MarketsResponse,
   MetricsSnapshot,
   Mode,
   ModelError,
@@ -30,6 +33,7 @@ import {
   StatusResponse,
   sha256Hex,
   TrackRecord,
+  windowEnd,
 } from "@rug-actuary/core";
 import { ACTIONS_CORS_HEADERS, parseMemo } from "@rug-actuary/solana";
 import { type Context, Hono } from "hono";
@@ -382,6 +386,74 @@ app.get("/api/predictions", async (c) => {
     };
   });
   return send(c, PredictionsResponse, { pool, predictions }, CACHE.short);
+});
+
+// Survival-market feed: every committed forecast as a binary question ("dead at hour h?"), with its on-chain commit
+// and, once resolved, its committed outcome. For prediction-market builders who settle against our outcomes.
+const MARKET_SETTLEMENT =
+  "A question resolves YES when its outcome record has died = true, NO when died = false, and is void when status is " +
+  "unresolvable. Settle only on outcomes in a confirmed resolve batch: rebuild the batch's Merkle root from its public " +
+  "JSONL and check it against the RA1|resolve memo on Solana (pnpm verify outcomes <resolve_batch_id>). The label " +
+  "definition (L1) is in docs/protocol.md; p_death is a Rug Actuary estimate, not a quote.";
+
+app.get("/api/markets", async (c) => {
+  const q = parse(MarketsQuery, c.req.query(), "query");
+  let after: { t0: number; id: string } | null = null;
+  if (q.cursor) {
+    const i = q.cursor.indexOf(":");
+    after = { t0: Number(q.cursor.slice(0, i)), id: q.cursor.slice(i + 1) };
+  }
+  const rows = await sourceOf(c.env).marketRows({ state: q.state, h: q.h ?? null, limit: q.limit, after });
+  const questions = rows.map((r) => {
+    const rec = PredictionRecordSchema.safeParse(JSON.parse(r.record_jcs));
+    if (!rec.success) throw new ApiFailure(500, "schema_mismatch", "Stored record failed its schema");
+    const p = rec.data;
+    let outcome = null;
+    if (r.outcome_status !== null && r.resolve_batch_id !== null) {
+      outcome = {
+        status: r.outcome_status,
+        died: r.died === null ? null : r.died === 1,
+        death_time: r.death_time,
+        death_reason: r.death_reason,
+        resolve_batch_id: r.resolve_batch_id,
+        tx_sig: r.resolve_tx,
+        block_time: r.resolve_time,
+        records_url: `/public/batches/${r.resolve_batch_id}.jsonl`,
+      };
+    }
+    return {
+      id: r.id,
+      pool: p.pool,
+      mint: p.mint,
+      dex: p.dex,
+      quote: p.quote,
+      t0: p.t0,
+      h: p.h,
+      resolves_at: windowEnd(p.t0, p.h),
+      p_death: p.p_death,
+      model_hash: p.model,
+      commit: {
+        batch_id: p.batch,
+        tx_sig: r.commit_tx,
+        block_time: r.commit_time,
+        proof_url: `/api/batches/${p.batch}/proof/${p.pool}/${p.h}`,
+      },
+      outcome,
+    };
+  });
+  const last = questions.at(-1);
+  const body = {
+    generated_at: Math.floor(Date.now() / 1000),
+    mode: modeOf(c.env),
+    state: q.state,
+    questions,
+    next_cursor: questions.length === q.limit && last ? `${last.t0}:${last.id}` : null,
+    label: ESTIMATE_LABEL as "Rug Actuary estimate",
+    attribution: "Data provided by CoinGecko. On-chain data provided by GeckoTerminal.",
+    settlement: MARKET_SETTLEMENT,
+  };
+  c.header("access-control-allow-origin", "*");
+  return send(c, MarketsResponse, body, CACHE.short);
 });
 
 function parseStored<T>(schema: z.ZodType<T>, json: string, what: string): T {

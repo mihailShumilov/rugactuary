@@ -5,6 +5,7 @@ import {
   BatchTotalsRow,
   ConfirmatoryRow,
   type DataSource,
+  MarketRow,
   modelKey,
   OutcomeCountRow,
   PoolPredictionRow,
@@ -154,6 +155,31 @@ export function d1Source(db: D1Database, bucket: R2Bucket): DataSource {
       const obj = await bucket.get(key);
       return obj === null ? null : obj.text();
     },
+
+    marketRows: ({ state, h, limit, after }) =>
+      all(
+        db
+          .prepare(
+            `SELECT p.id, p.record_jcs, cb.tx_sig AS commit_tx, cb.block_time AS commit_time,
+                    CASE WHEN rb.batch_id IS NULL THEN NULL ELSE o.status END AS outcome_status,
+                    CASE WHEN rb.batch_id IS NULL THEN NULL ELSE o.died END AS died,
+                    CASE WHEN rb.batch_id IS NULL THEN NULL ELSE o.death_time END AS death_time,
+                    CASE WHEN rb.batch_id IS NULL THEN NULL ELSE o.death_reason END AS death_reason,
+                    rb.batch_id AS resolve_batch_id, rb.tx_sig AS resolve_tx, rb.block_time AS resolve_time
+             FROM predictions p
+             JOIN batches cb ON cb.batch_id = p.batch_id AND cb.status = 'confirmed'
+             LEFT JOIN outcomes o ON o.prediction_id = p.id
+             LEFT JOIN batches rb ON rb.batch_id = o.resolve_batch_id AND rb.status = 'confirmed'
+             WHERE p.status = 'committed'
+               AND (?1 IS NULL OR p.h = ?1)
+               AND (CASE WHEN ?2 = 'resolved' THEN rb.batch_id IS NOT NULL ELSE rb.batch_id IS NULL END)
+               AND (?3 IS NULL OR p.t0 < ?3 OR (p.t0 = ?3 AND p.id > ?4))
+             ORDER BY p.t0 DESC, p.id ASC
+             LIMIT ?5`,
+          )
+          .bind(h, state, after?.t0 ?? null, after?.id ?? "", limit),
+        MarketRow,
+      ),
 
     async getModelJson(hash) {
       const obj = await bucket.get(modelKey(hash));

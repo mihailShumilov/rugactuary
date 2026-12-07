@@ -41,6 +41,24 @@ export const PoolPredictionRow = z.object({
 });
 export type PoolPredictionRow = z.infer<typeof PoolPredictionRow>;
 
+/** A committed prediction with its commit batch and (when confirmed) its outcome: one survival-market question. */
+export const MarketRow = z.object({
+  id: z.string(),
+  record_jcs: z.string(),
+  commit_tx: z.string().nullable(),
+  commit_time: Int.nullable(),
+  /** Outcome columns (null while open or when the resolve batch is not confirmed). */
+  outcome_status: z.enum(["dead", "alive", "unresolvable"]).nullable(),
+  died: z.number().int().nullable(),
+  death_time: Int.nullable(),
+  death_reason: z.enum(["price", "reserve", "delisted", "inactive"]).nullable(),
+  resolve_batch_id: z.string().nullable(),
+  resolve_tx: z.string().nullable(),
+  resolve_time: Int.nullable(),
+});
+export type MarketRow = z.infer<typeof MarketRow>;
+export type MarketCursor = { t0: number; id: string };
+
 export const PredictionCountRow = z.object({
   h: Head,
   model_hash: Hex64,
@@ -85,6 +103,13 @@ export interface DataSource {
   getPublicFile(key: string): Promise<PublicFile | null>;
   /** Committed predictions of a pool with their commit tx, newest t0 first. */
   predictionsForPool(pool: string): Promise<PoolPredictionRow[]>;
+  /** Committed predictions in confirmed commit batches, newest t0 first; resolved = outcome in a confirmed resolve batch. */
+  marketRows(q: {
+    state: "open" | "resolved";
+    h: 24 | 72 | 168 | null;
+    limit: number;
+    after: MarketCursor | null;
+  }): Promise<MarketRow[]>;
   predictionCounts(): Promise<PredictionCountRow[]>;
   /** Outcomes of committed predictions that are in a confirmed resolve batch. */
   outcomeCounts(): Promise<OutcomeCountRow[]>;
