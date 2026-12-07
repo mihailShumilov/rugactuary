@@ -25,6 +25,19 @@ in `docs/release/submission-answers.md`. State plainly what the live model is on
 | 2:15-2:50 | Table from `report.json`: Brier for the model, baseline A (base rate), B and C (GT Score), per head, with n and intervals (TODO(10-13 Dec)). The confirmatory test (15 Dec 00:00 UTC) result verbatim if already run (TODO). Terminal: `pnpm verify batch <id>` ending OK (TODO: real id; a 3 Dec sample is in the README). | "Here is how it compares with the base rate and with GT Score, with sample sizes. [If it loses: It does not beat the base rate yet; here is the interval.] The one test we registered in advance said: TODO. Anyone can verify every committed forecast with one command." |
 | 2:50-3:00 | Logo, https://rugactuary.com, README path, footer attribution. | "Rug Actuary. The probability, the price of being wrong, and the most you should put in." |
 
+## Variant for the Solana "Perps and Prediction Markets" submission (record by 8 Dec, ≤ 3 min)
+
+Same footage, re-ordered around settlement. Numbers from https://rugactuary.com/track-record on the day.
+
+| Time | Screen | Voice-over |
+|---|---|---|
+| 0:00-0:20 | `/` board, then Solscan: one `RA1\|commit` memo and one `RA1\|resolve` memo. | "Most new Solana tokens die within a day or two. Rug Actuary publishes the probability that a token is dead at hour 24, 72 or day 7, and commits every forecast to Solana before the outcome exists." |
+| 0:20-1:05 | `/t/<mint>`: probability per horizon, max-size calculator (or the "sizing comes with the trained model" state), receipt card with the commit tx and Merkle proof. | "Each forecast is a yes/no question with a committed price. The receipt links to the Solana transaction and the proof of this exact record." |
+| 1:05-1:50 | `/builders`: toggle open / resolved, one resolved row with its outcome, resolve tx and records link; the settlement rule; copy `pnpm verify outcomes <id>`; terminal shows it ending OK. | "That makes the outcomes a resolution feed for prediction markets on token survival: YES if it died, NO if it lived, void if it could not be resolved. Every outcome sits in a Merkle batch committed on Solana, and one command checks it. It is our published label, verifiable rather than trustless, and the page says so." |
+| 1:50-2:20 | `/api/markets` JSON in the browser; `/blink/<mint>` card. | "The feed is an open API, no key. And the same forecast drives a Solana Action that builds a size-capped swap you sign in your own wallet." |
+| 2:20-2:50 | `/track-record` 24 h cell: n, deaths, Brier, AUC. | "Honest status: the live model is still a base-rate table. On about a thousand resolved 24-hour questions it is as good as the best constant guess and barely ranks tokens. A trained model is pre-registered to replace it, and we will publish whether it beats the base rate." |
+| 2:50-3:00 | Logo, rugactuary.com, github.com/mihailShumilov/rugactuary, attribution. | "Rug Actuary: the odds a token dies, settled on Solana." |
+
 ## Branches
 
 - No outcomes resolved on recording day (as on 4 Dec: 0 resolved, `no_data` on every head): open with the protocol and
