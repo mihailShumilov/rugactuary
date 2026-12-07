@@ -21,7 +21,7 @@
     "MODE": "live",
     "COMMITTER_ADDRESS": "Bbjw92wJBskZK3obt5FyELXvGa9uiWwiSoj8Jfi2ytMN",
     "PUBLIC_BASE_URL": "https://rugactuary.com",
-    "MODEL_HASH": "8d82a06770da9b090d4d0a5e517c76b94b9c4bd147c47cd16276c7a72091249f"
+    "MODEL_HASH": "3df0c0342c7e55c71ddf92ad957316278951b4affc08345bbef6b4dd1aa86124"
   },
   "routes": [
     { "pattern": "rugactuary.com", "custom_domain": true },

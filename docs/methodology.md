@@ -96,8 +96,7 @@ values are explicit NaN. The full table with definitions is protocol section 4.
 **M0 (cold start) is baseline A**, frozen and hashed before the protocol commit. Its 24 h table comes from a pilot
 cohort with declared deviations from L1 (protocol section 5). Its 72 h and 7-day heads are copies of the 24 h table
 and are placeholders, not estimates; a descriptive megafilter-based 72 h run is stored in the model card and is not
-used (about 98% of its rows died, mostly by inactivity, in a population far below the $25,000 scope). M0 was frozen on 3 Dec (about 20:05 UTC). M0.1 is
-pre-specified for 6 Dec 16:00 UTC at the latest: the 72 h table is built from resolved pilot 72 h labels. A first trained model (LightGBM, optional logistic baseline B) is targeted for roughly 5 to 10 Dec and does not
+used (about 98% of its rows died, mostly by inactivity, in a population far below the $25,000 scope). M0 was frozen on 3 Dec (about 20:05 UTC). M0.1 (`3df0c0342c7e…`, 72 h table built from resolved pilot 72 h labels) replaced M0 for new records on 7 Dec 2026, one day late: the protocol set 6 Dec 16:00 UTC. Its `RA1|model` memo confirmed at 06:04:30 UTC on 7 Dec (slot 478478582, [tx](https://solscan.io/tx/4hgboArusjQWNWtG5qPuVDFP8nLLDLfGeG5mebyy39zNdfFfLBDxLj3hK9Sb6PtaAJnWRDRNGmNu8fcqU4eYhnEq)). The delay is a declared deviation, recorded in the hashed model card (`card.m01`, docs/decisions/data/m0.1/): the inputs depend only on windows closed before the cutoff, labels were fetched on 7 Dec, LGD and survivor loss are M0's unchanged. 819 records in 57 batches were committed under M0 between 6 Dec 16:00 UTC and the memo; they stay attributed to M0. A first trained model (LightGBM, optional logistic baseline B) is targeted for roughly 5 to 10 Dec and does not
 exist yet. Every model
 hash ever committed is listed in the report, including replaced ones.
 

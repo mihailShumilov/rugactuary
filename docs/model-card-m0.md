@@ -111,7 +111,6 @@ TODO (from `report.json`, after 10-13 Dec): resolved counts and Brier for M0 per
 
 ## 8. Maintenance
 
-- M0.1 (72 h table from resolved pilot labels) is pre-specified for 6 Dec 2026 16:00 UTC at the latest, if M0 is still
-  the active hash. A trained model replaces M0 for new records under a new hash and a new `RA1|model` memo. M0's
+- M0.1 (`3df0c0342c7e…`) replaced M0 for new records on 7 Dec 2026, one day late: the protocol set 6 Dec 16:00 UTC. Its `RA1|model` memo confirmed at 06:04:30 UTC on 7 Dec (slot 478478582, [tx](https://solscan.io/tx/4hgboArusjQWNWtG5qPuVDFP8nLLDLfGeG5mebyy39zNdfFfLBDxLj3hK9Sb6PtaAJnWRDRNGmNu8fcqU4eYhnEq)). The delay is a declared deviation, recorded in the hashed model card (`card.m01`, docs/decisions/data/m0.1/): the inputs depend only on windows closed before the cutoff, labels were fetched on 7 Dec, LGD and survivor loss are M0's unchanged. 819 records in 57 batches were committed under M0 between 6 Dec 16:00 UTC and the memo; they stay attributed to M0. Model card: docs/decisions/data/m0.1/model-card.md. A trained model replaces M0 for new records under a new hash and a new `RA1|model` memo. M0's
   records stay attributed to M0 and are reported like any other hash.
 - Issues: TODO (repository link once public).

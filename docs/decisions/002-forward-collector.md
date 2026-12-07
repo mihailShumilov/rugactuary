@@ -192,6 +192,19 @@ before use.
 
 ## Operations log
 
+### 6–7 Dec 2026: M0.1 committed one day late
+
+M0.1 was pre-specified for 6 Dec 16:00 UTC (protocol §5) and was not built then (operator oversight). It was built on
+7 Dec from inputs that depend only on windows closed before the cutoff (pilot cohort; end-of-window reserve
+observations written by the engine cron, latest 6 Dec 13:00 UTC; OHLCV fetched on 7 Dec with `before_timestamp = e`,
+one attempt per row, 508 credits). The 24 h table uses all 254 pilot rows (M0's 36 labels kept as labelled on
+3 Dec; a relabel of them agreed 36/36 and was discarded). LGD and survivor loss are copied from M0
+(`--losses-from`, "Nothing else changes"). model-critic: FIX-THEN-SHIP, then SHIP. Hash `3df0c0342c7e…`; memo
+`RA1|model|3df0c034…|8d82a06770da` confirmed 7 Dec 06:04:30 UTC, slot 478478582, tx
+`4hgboArusjQWNWtG5qPuVDFP8nLLDLfGeG5mebyy39zNdfFfLBDxLj3hK9Sb6PtaAJnWRDRNGmNu8fcqU4eYhnEq`. 819 records (57 batches) were committed under M0 between the cutoff and the memo; they stay attributed to M0.
+`MODEL_HASH` switched in engine and web right after the memo. Full deviation text: `card.m01` in
+docs/decisions/data/m0.1/model.json. Lesson: date-bound protocol steps get a calendar reminder, not memory.
+
 ### 4 Dec 2026: tokenInfo schema rejected tokens with no `launchpad_details`
 
 - **What:** the `TokenInfo` response schema declared `launchpad_details: z.unknown()`. In zod 4 a bare

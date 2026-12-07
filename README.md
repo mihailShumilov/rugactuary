@@ -183,7 +183,7 @@ forecast.
   pool bootstrap and the commit-day bootstrap. "Beats baseline A" means the upper bound is below 0. Everything
   else is descriptive.
 - **M0** is the frozen base-rate predictor (baseline A), built from a pilot cohort and frozen on 3 Dec (about
-  20:05 UTC). **M0.1** (72 h table from resolved pilot labels) is pre-specified for 6 Dec 16:00 UTC at the latest.
+  20:05 UTC). **M0.1** (`3df0c0342c7e…`, 72 h table from the pilot 72 h labels, 7-day head a copy of it) replaced M0 for new records on 7 Dec 2026, one day late: the protocol set 6 Dec 16:00 UTC. Its `RA1|model` memo confirmed at 06:04:30 UTC on 7 Dec (slot 478478582, [tx](https://solscan.io/tx/4hgboArusjQWNWtG5qPuVDFP8nLLDLfGeG5mebyy39zNdfFfLBDxLj3hK9Sb6PtaAJnWRDRNGmNu8fcqU4eYhnEq)). The delay is a declared deviation, recorded in the hashed model card (`card.m01`, docs/decisions/data/m0.1/): the inputs depend only on windows closed before the cutoff, labels were fetched on 7 Dec, LGD and survivor loss are M0's unchanged. 819 records in 57 batches were committed under M0 between 6 Dec 16:00 UTC and the memo; they stay attributed to M0.
   The first trained model is targeted for roughly 5 to 10 Dec; it is not trained yet.
 - A guard (ADR 009) stops the active model from reverting to a rates model, or a trained head from reverting to
   baseline A, before the analysis time; every committed `model.json` must verify or the result is reported as a
