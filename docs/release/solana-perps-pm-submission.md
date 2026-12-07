@@ -47,7 +47,8 @@ Where it stands, honestly: the live model is still a base-rate table (the same p
 cell), frozen before the first forecast. On 918 resolved 24-hour forecasts (879 scored, 802 deaths) its Brier
 score is 0.081 (95% CI 0.063–0.100) and its AUC is 0.55: it is calibrated to the base rate but barely ranks
 tokens, as a base rate should. A trained model is pre-registered to replace it; if it does not beat the base
-rate on the forward record, the site will say so.
+rate on the forward record, the site will say so. On 7 Dec the pre-specified M0.1 rate table replaced it (one day
+late; the delay is disclosed in the protocol report).
 
 Why Solana: the receipts are Solana memos (cheap enough to commit every 15 minutes), the capped buy is a Solana
 Action signed in the user's own wallet, and the long tail being priced lives on Solana DEXs.
@@ -72,8 +73,6 @@ Data provided by CoinGecko. On-chain data provided by GeckoTerminal. Rug Actuary
 ## Before submitting (owner)
 
 - [ ] Fill a fresh mint into the two example links (home page → any token) and open both.
-- [ ] Decide on GitHub: public clean copy (docs/release/checklist.md, public repo plan) or omit the link.
-- [ ] Pitch video (optional but strongly recommended): record from docs/release/video-script.md, ≤ 3 min.
+- [ ] Pitch video (optional but strongly recommended): record the "Solana" variant in docs/release/video-script.md, ≤ 3 min.
 - [ ] Re-check the track-record numbers in the description against https://rugactuary.com/track-record.
-- [ ] If M0.1 is live by then, add: "On 7 Dec the pre-specified M0.1 rate table replaced it (one day late; the
-      delay is disclosed in the protocol report)."
+- [ ] Open https://rugactuary.com/builders and check the resolved list is not empty.
