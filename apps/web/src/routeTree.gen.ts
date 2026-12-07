@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as BuildersRouteImport } from './routes/builders'
 import { Route as CohortsRouteImport } from './routes/cohorts'
 import { Route as MethodRouteImport } from './routes/method'
 import { Route as StatusRouteImport } from './routes/status'
@@ -23,6 +24,11 @@ import { Route as WSplatRouteImport } from './routes/w.$'
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BuildersRoute = BuildersRouteImport.update({
+  id: '/builders',
+  path: '/builders',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CohortsRoute = CohortsRouteImport.update({
@@ -73,6 +79,7 @@ const WSplatRoute = WSplatRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/builders': typeof BuildersRoute
   '/cohorts': typeof CohortsRoute
   '/method': typeof MethodRoute
   '/status': typeof StatusRoute
@@ -85,6 +92,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/builders': typeof BuildersRoute
   '/cohorts': typeof CohortsRoute
   '/method': typeof MethodRoute
   '/status': typeof StatusRoute
@@ -98,6 +106,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/builders': typeof BuildersRoute
   '/cohorts': typeof CohortsRoute
   '/method': typeof MethodRoute
   '/status': typeof StatusRoute
@@ -112,6 +121,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/builders'
     | '/cohorts'
     | '/method'
     | '/status'
@@ -124,6 +134,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/builders'
     | '/cohorts'
     | '/method'
     | '/status'
@@ -136,6 +147,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/builders'
     | '/cohorts'
     | '/method'
     | '/status'
@@ -149,6 +161,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  BuildersRoute: typeof BuildersRoute
   CohortsRoute: typeof CohortsRoute
   MethodRoute: typeof MethodRoute
   StatusRoute: typeof StatusRoute
@@ -167,6 +180,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/builders': {
+      id: '/builders'
+      path: '/builders'
+      fullPath: '/builders'
+      preLoaderRoute: typeof BuildersRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/cohorts': {
@@ -237,6 +257,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  BuildersRoute: BuildersRoute,
   CohortsRoute: CohortsRoute,
   MethodRoute: MethodRoute,
   StatusRoute: StatusRoute,

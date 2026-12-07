@@ -59,6 +59,9 @@ function RootLayout() {
             <Link to="/method" className={`${NAV_LINK} max-sm:hidden`}>
               Method
             </Link>
+            <Link to="/builders" className={`${NAV_LINK} max-sm:hidden`}>
+              Builders
+            </Link>
             <Link to="/status" className={`${NAV_LINK} max-sm:hidden`}>
               Status
             </Link>
@@ -77,6 +80,9 @@ function RootLayout() {
             </Link>
             <Link to="/method" className={NAV_LINK}>
               Method
+            </Link>
+            <Link to="/builders" className={NAV_LINK}>
+              Builders
             </Link>
             <Link to="/status" className={NAV_LINK}>
               Status
