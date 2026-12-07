@@ -438,4 +438,4 @@ TODO: verifier run screenshot and demo video link.
 Data provided by [CoinGecko](https://www.coingecko.com/en/api). On-chain data provided by GeckoTerminal.
 Probabilities and sizing are **Rug Actuary estimates**, not CoinGecko data. Not financial advice.
 
-License: MIT. The repository is public (mirror `rugactuary`).
+License: [MIT](LICENSE). Copyright (c) 2026 Mihail Shumilov.
