@@ -18,6 +18,21 @@ export function formatPctInt(p: number): string {
   return `${Math.round(Math.min(1, Math.max(0, p)) * 100)}%`;
 }
 
+/** Above this a death probability is shown as "≥ 98%" (and below 1 − this as "≤ 2%"). */
+export const P_DEATH_DISPLAY_EDGE = 0.98;
+
+/**
+ * A death probability for display. Near 0 or 1 the committed value (clipped to [0.001, 0.999]) is more precise than the
+ * evidence behind it (e.g. M1's top isotonic block: 0 survivors in 184 calibration rows supports about ≥ 98%), so the
+ * edges are shown as bounds. The committed number itself is unchanged (API, receipts).
+ */
+export function formatPDeath(p: number): string {
+  if (!Number.isFinite(p)) return "—";
+  if (p >= P_DEATH_DISPLAY_EDGE) return `≥${Math.round(P_DEATH_DISPLAY_EDGE * 100)}%`;
+  if (p <= 1 - P_DEATH_DISPLAY_EDGE) return `≤${Math.round((1 - P_DEATH_DISPLAY_EDGE) * 100)}%`;
+  return formatPctInt(p);
+}
+
 /** Tables: one decimal. */
 export function formatPct1(p: number): string {
   if (!Number.isFinite(p)) return "—";

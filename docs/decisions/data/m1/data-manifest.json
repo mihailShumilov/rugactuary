@@ -1,0 +1,10 @@
+{
+ "format": "rug-actuary-rows/v1",
+ "created_at": 1796614912,
+ "key": "datasets/F1/L1/2026-12-07.jsonl.gz",
+ "sha256_jsonl": "e504cda831952cf9747364b99b7743db56006b6f4e623b0b18e676b777715968",
+ "rows": 914,
+ "source": "forward",
+ "skipped": {},
+ "note": "resolved forward prediction records (protocol P1 §6 training input)"
+}

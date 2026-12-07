@@ -23,7 +23,7 @@ from rugml.calibrate import fit_isotonic, sigmoid
 from rugml.dataset import F1_FEATURES, HEADS_H, load_rows, xy
 from rugml.lgbm import MainConfig, booster_raw, fit_main, lgbm_raw, load_config, trim_dump
 from rugml.logistic import fit_logistic, logistic_raw, logistic_raw_sklearn
-from rugml.splits import Cuts, fold, propose_cuts
+from rugml.splits import Cuts, cuts_a4_latest, fold, propose_cuts
 
 MIN_TRAIN_ROWS, MIN_TRAIN_CLASS, MIN_CAL_ROWS, MIN_CAL_CLASS = 100, 10, 50, 5
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
@@ -181,6 +181,12 @@ def add_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--data", type=Path, required=True, help="rows JSONL (rug-actuary-rows/v1)")
     p.add_argument("--out", type=Path, required=True, help="fitted.json path")
     p.add_argument("--cuts", type=Path, help="JSON {T_a, T_cut, T_end}; default: propose from pool quantiles")
+    p.add_argument(
+        "--cut-rule",
+        choices=["a4-latest"],
+        help="mechanical cut rule (ADR 010) instead of --cuts; recorded in the card",
+    )
+    p.add_argument("--validation-pools", type=int, default=0, help="a4-latest: minimum validation pools (0 = none)")
     p.add_argument("--config", type=Path, default=CONFIG_DIR / "main-f1.json")
     p.add_argument("--monotone", type=Path, default=CONFIG_DIR / "monotone-f1.json")
     p.add_argument("--synthetic", action="store_true", help="mark the card as synthetic data")
@@ -188,9 +194,14 @@ def add_args(p: argparse.ArgumentParser) -> None:
 
 def run(args: argparse.Namespace) -> int:
     df = load_rows(args.data)  # refuses backfill rows: ADR 007 rows are descriptive only, never training data
+    rule: dict[str, object] | None = None
+    if args.cuts and args.cut_rule:
+        raise SystemExit("give --cuts or --cut-rule, not both")
     if args.cuts:
         cj = json.loads(args.cuts.read_text())
         cuts = Cuts(int(cj["T_a"]), int(cj["T_cut"]), int(cj["T_end"]))
+    elif args.cut_rule == "a4-latest":
+        cuts, rule = cuts_a4_latest(df, min_validation_pools=args.validation_pools)
     else:
         cuts = propose_cuts(df)
     cfg = load_config(args.config, args.monotone)
@@ -203,6 +214,8 @@ def run(args: argparse.Namespace) -> int:
     }
     meta["backfill_rows"] = df.filter(pl.col("source") == "backfill").height  # always 0; export refuses > 0
     fitted = train(df, cuts, cfg, rationale, meta)
+    if rule is not None:
+        fitted["card"]["splits"]["cut_rule"] = rule
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(fitted, allow_nan=False) + "\n")
     print(

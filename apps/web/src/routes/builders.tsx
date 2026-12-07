@@ -1,4 +1,4 @@
-import { ESTIMATE_LABEL, type MarketQuestion, shortAddress } from "@rug-actuary/core";
+import { ESTIMATE_LABEL, formatPDeath, type MarketQuestion, shortAddress } from "@rug-actuary/core";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -26,7 +26,7 @@ const HEAD_LABEL: Record<number, string> = { 24: "24 h", 72: "72 h", 168: "7 d" 
 const VERIFY_CMD = "pnpm verify outcomes <resolve_batch_id>";
 const LINK = "inline-flex min-h-11 items-center text-link underline underline-offset-2";
 
-const pct = (p: number) => `${(p * 100).toFixed(1)}%`;
+const pct = formatPDeath;
 const utc = (t: number) => `${fmtUtcShort(t)} UTC`;
 const iso = (t: number) => new Date(t * 1000).toISOString();
 

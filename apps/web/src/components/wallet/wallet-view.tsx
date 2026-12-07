@@ -1,4 +1,4 @@
-import { formatUsd, HEAD_LABEL, type WalletResponse, type WalletRow } from "@rug-actuary/core";
+import { formatPDeath, formatUsd, HEAD_LABEL, type WalletResponse, type WalletRow } from "@rug-actuary/core";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { AddressChip, Card, CardTitle, EstimateTag, ModeBanner, Sticker } from "@/components/token/ui";
@@ -29,7 +29,7 @@ function riskCell(p: number) {
   return { word, text };
 }
 
-const pct = (p: number) => `${Math.round(p * 100)}%`;
+const pct = formatPDeath;
 const usd = (v: number | null) => (v === null ? "—" : formatUsd(v));
 const symbolOf = (r: WalletRow) => r.symbol ?? "unknown";
 

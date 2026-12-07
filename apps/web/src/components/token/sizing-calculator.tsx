@@ -2,6 +2,7 @@ import {
   ESTIMATE_LABEL,
   formatFeePct,
   formatPctInt,
+  formatPDeath,
   formatUsd,
   MAX_BUDGET_USD,
   MAX_ESTIMATE_AGE_S,
@@ -27,7 +28,7 @@ type Avail = Extract<SizingView, { available: true }>;
 
 function shareUrl(report: OkReport): string {
   const h = report.heads.find((x) => x.h === report.primary_h);
-  const pct = h ? `${Math.round(h.p_death * 100)}%` : "?";
+  const pct = h ? formatPDeath(h.p_death) : "?";
   const text = `${pct} chance this token is ${h?.end_state ?? "dead"} (Rug Actuary estimate, not financial advice)`;
   return `https://x.com/intent/post?text=${encodeURIComponent(text)}&url=${encodeURIComponent(`${window.location.origin}/t/${report.mint}`)}`;
 }

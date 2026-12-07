@@ -41,7 +41,12 @@ def check_no_backfill(fitted: dict[str, Any]) -> None:
 
 
 def build_model(
-    fitted: dict[str, Any], losses: dict[str, Any], model_id: str, trained_at: str, kind: str = "lightgbm"
+    fitted: dict[str, Any],
+    losses: dict[str, Any],
+    model_id: str,
+    trained_at: str,
+    kind: str = "lightgbm",
+    notes: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     check_no_backfill(fitted)
     loss_head = losses.get("card", {}).get("head")
@@ -83,6 +88,7 @@ def build_model(
             "model_id": model_id,
             "kind": kind,
             "losses": {"note": losses.get("note", ""), **losses.get("card", {})},
+            **({"notes": notes} if notes else {}),
         },
     }
     canonicalize(body)  # raises on any non-JSON value before hashing
@@ -102,12 +108,16 @@ def add_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--model-id", required=True)
     p.add_argument("--trained-at", required=True, help="ISO-8601 time written into model.json")
     p.add_argument("--kind", choices=["lightgbm", "logistic"], default="lightgbm")
+    p.add_argument("--notes", type=Path, help="JSON object copied into card.notes (covered by model_hash)")
     p.add_argument("--out", type=Path, required=True)
 
 
 def run(args: argparse.Namespace) -> int:
     fitted = json.loads(args.fitted.read_text())
-    model = build_model(fitted, json.loads(args.loss.read_text()), args.model_id, args.trained_at, args.kind)
+    notes = json.loads(args.notes.read_text()) if args.notes else None
+    if notes is not None and not isinstance(notes, dict):
+        raise ExportError("--notes must be a JSON object")
+    model = build_model(fitted, json.loads(args.loss.read_text()), args.model_id, args.trained_at, args.kind, notes)
     write_model(model, args.out)
     print(json.dumps({"out": str(args.out), "model_hash": model["model_hash"]}))
     return 0

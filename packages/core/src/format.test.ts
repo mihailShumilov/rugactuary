@@ -1,6 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { formatFeePct, formatPct1, formatPctInt, formatUsd, shortAddress } from "./format";
+import { formatFeePct, formatPct1, formatPctInt, formatPDeath, formatUsd, shortAddress } from "./format";
 
 describe("formatUsd", () => {
   it.each([
@@ -23,6 +23,13 @@ describe("percent", () => {
   it("hero is an integer percent clamped to [0,100]", () => {
     expect(formatPctInt(0.741)).toBe("74%");
     expect(formatPctInt(1.2)).toBe("100%");
+    expect(formatPDeath(0.999)).toBe("≥98%");
+    expect(formatPDeath(0.98)).toBe("≥98%");
+    expect(formatPDeath(0.833)).toBe("83%");
+    expect(formatPDeath(0.2)).toBe("20%");
+    expect(formatPDeath(0.02)).toBe("≤2%");
+    expect(formatPDeath(0.001)).toBe("≤2%");
+    expect(formatPDeath(Number.NaN)).toBe("—");
     expect(formatPctInt(-0.1)).toBe("0%");
   });
   it("tables use one decimal", () => expect(formatPct1(0.7412)).toBe("74.1%"));

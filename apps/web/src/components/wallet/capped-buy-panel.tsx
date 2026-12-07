@@ -4,7 +4,7 @@
  * → the user presses the capped CTA → wallet signs → send via /api/rpc → poll status.
  * Same-origin only (/api/buy/build, /api/rpc), so it runs under the strict CSP (connect-src 'self', no inline styles).
  */
-import { formatPctInt, formatUsd, formatUsdCents, shortAddress } from "@rug-actuary/core";
+import { formatPDeath, formatUsd, formatUsdCents, shortAddress } from "@rug-actuary/core";
 import { useAction } from "@solana/react";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -174,7 +174,7 @@ export default function CappedBuyPanel({
                     {s.avg_loss_usd === null ? "" : ` (limit ${formatUsdCents(s.avg_loss_usd)})`}
                   </dd>
                   <dt className="text-muted">P(death), loss head</dt>
-                  <dd className="font-mono">{formatPctInt(s.p_death)}</dd>
+                  <dd className="font-mono">{formatPDeath(s.p_death)}</dd>
                   <dt className="text-muted">slippage bound</dt>
                   <dd className="font-mono">{(s.slippage_bps / 100).toFixed(1)}%</dd>
                   <dt className="text-muted">fee payer</dt>

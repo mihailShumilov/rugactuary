@@ -1,4 +1,4 @@
-import { ESTIMATE_LABEL, formatPctInt } from "@rug-actuary/core";
+import { ESTIMATE_LABEL, formatPDeath } from "@rug-actuary/core";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
@@ -65,9 +65,9 @@ export function SampleHero() {
         </div>
         <p className="mt-4 text-base text-on-ink/80">chance it's dead at hour {head.h}</p>
         <p className="holo-text font-extrabold leading-[0.85] tracking-[-0.06em] tabular-nums text-[112px] sm:text-[128px]">
-          <span aria-hidden>{formatPctInt(head.p)}</span>
+          <span aria-hidden>{formatPDeath(head.p)}</span>
           <span className="sr-only">
-            {formatPctInt(head.p)} chance it is dead at hour {head.h} (sample), {risk.word}
+            {formatPDeath(head.p)} chance it is dead at hour {head.h} (sample), {risk.word}
           </span>
         </p>
         <div className="mt-3 rotate-1 rounded-md border-2 border-sticker-ink bg-sticker-pink p-4 text-ink">

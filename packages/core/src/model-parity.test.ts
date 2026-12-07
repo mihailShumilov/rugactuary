@@ -27,6 +27,10 @@ type Golden = {
 const fixture = (name: string): unknown =>
   JSON.parse(readFileSync(new URL(`../fixtures/${name}`, import.meta.url), "utf8"));
 const golden = fixture("golden-synthetic.json") as Golden;
+/** The real M1 model and its golden vectors (docs/decisions/data/m1, from ml/ on resolved forward rows). */
+const m1 = (name: string): unknown =>
+  JSON.parse(readFileSync(new URL(`../../../docs/decisions/data/m1/${name}`, import.meta.url), "utf8"));
+const goldenM1 = m1("golden.json") as Golden;
 const vec = (f: Record<string, number | null>) => F1_FEATURES.map((n) => f[n] ?? Number.NaN);
 
 describe("golden parity with ml/ (synthetic fixture)", () => {
@@ -39,8 +43,11 @@ describe("golden parity with ml/ (synthetic fixture)", () => {
     expect(kinds).toEqual(new Set([true, false]));
   });
 
-  it("reproduces raw, calibrated and record probabilities", async () => {
-    const model = await loadModel(fixture("model-synthetic.json"), golden.model_hash);
+  it.each([
+    ["synthetic", golden, () => fixture("model-synthetic.json"), 600],
+    ["M1 (committed data)", goldenM1, () => m1("model.json"), 150],
+  ] as const)("reproduces raw, calibrated and record probabilities: %s", async (_name, golden, load, minCompared) => {
+    const model = await loadModel(load(), golden.model_hash);
     expect(model.kind).toBe("lightgbm");
     if (model.kind !== "lightgbm") return;
     const worst = { raw: 0, pRaw: 0, pCal: 0, p: 0 };
@@ -72,7 +79,7 @@ describe("golden parity with ml/ (synthetic fixture)", () => {
         else worst.p = Math.max(worst.p, Math.abs((r.pB ?? -1) - g.p_b));
       }
     }
-    expect(compared).toBeGreaterThan(600);
+    expect(compared).toBeGreaterThan(minCompared);
     expect(worst.raw).toBeLessThanOrEqual(golden.tolerance.raw);
     expect(worst.pRaw).toBeLessThanOrEqual(golden.tolerance.raw);
     expect(worst.pCal).toBeLessThanOrEqual(golden.tolerance.calibrated);

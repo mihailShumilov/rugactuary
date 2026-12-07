@@ -1,4 +1,4 @@
-import { ESTIMATE_LABEL, formatPct1, formatPctInt, formatUsd, NOT_VALIDATED_NOTE } from "@rug-actuary/core";
+import { ESTIMATE_LABEL, formatPct1, formatPDeath, formatUsd, NOT_VALIDATED_NOTE } from "@rug-actuary/core";
 import { useEffect, useRef, useState } from "react";
 import type { OkReport } from "@/lib/token-api";
 import { cn } from "@/lib/utils";
@@ -87,13 +87,13 @@ export function RiskHero({ report, xray }: { report: OkReport; xray: boolean }) 
           <p className="holo-text grid font-extrabold leading-[0.85] tracking-[-0.06em] tabular-nums text-[112px] sm:text-[140px] md:text-[160px]">
             {/* The final value is an invisible sizer, so the count-up never changes the box. */}
             <span aria-hidden className="invisible col-start-1 row-start-1">
-              {formatPctInt(p)}
+              {formatPDeath(p)}
             </span>
             <span aria-hidden className="col-start-1 row-start-1">
-              {formatPctInt(counted)}
+              {formatPDeath(counted)}
             </span>
             <span className="sr-only">
-              {formatPctInt(p)} chance it is {head.end_state}, {riskWord}
+              {formatPDeath(p)} chance it is {head.end_state}, {riskWord}
             </span>
           </p>
           {s.available ? (

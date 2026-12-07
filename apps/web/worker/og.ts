@@ -12,7 +12,7 @@ import resvgWasm from "@resvg/resvg-wasm/index_bg.wasm";
 import {
   DEFAULT_MAX_LOSS_USD,
   ESTIMATE_LABEL,
-  formatPctInt,
+  formatPDeath,
   formatUsd,
   HEAD_LABEL,
   LatestResponse,
@@ -94,7 +94,7 @@ export function tokenCard(report: TokenReport): CardModel {
   return {
     kicker: `${ESTIMATE_LABEL.toLowerCase()} · ${model}`,
     title,
-    big: head ? formatPctInt(head.p_death) : null,
+    big: head ? formatPDeath(head.p_death) : null,
     bigCaption: head
       ? `chance it is ${HEAD_LABEL[head.h]}${head.placeholder ? " (placeholder head)" : ""}`
       : "no forecast",

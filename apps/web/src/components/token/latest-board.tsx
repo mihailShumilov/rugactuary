@@ -1,4 +1,4 @@
-import { ESTIMATE_LABEL, formatPctInt, type LatestRow, shortAddress } from "@rug-actuary/core";
+import { ESTIMATE_LABEL, formatPDeath, type LatestRow, shortAddress } from "@rug-actuary/core";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
@@ -39,7 +39,7 @@ function Row({ r }: { r: LatestRow }) {
         {r.p_death !== null && placeholder ? (
           <span>
             <span className="font-mono text-2xl font-extrabold tabular-nums">
-              {formatPctInt(r.p_death)}
+              {formatPDeath(r.p_death)}
               <span className="sr-only"> base-rate placeholder, not a {r.h} h estimate</span>
             </span>{" "}
             <span aria-hidden className="text-sm text-muted">
@@ -54,7 +54,7 @@ function Row({ r }: { r: LatestRow }) {
         ) : r.p_death !== null && risk ? (
           <span>
             <span className="font-mono text-2xl font-extrabold tabular-nums">
-              {formatPctInt(r.p_death)}
+              {formatPDeath(r.p_death)}
               <span className="sr-only"> chance it is dead at hour {r.h}</span>
             </span>{" "}
             <span aria-hidden className="text-sm text-muted">

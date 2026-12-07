@@ -8,7 +8,7 @@ import pytest
 
 from rugml.baseline_a import fit_rates, rate_for
 from rugml.dataset import F1_FEATURES, SchemaMismatch, rows_to_frame, window_end
-from rugml.splits import Cuts, SplitError, assign_folds, inner_holdout, propose_cuts
+from rugml.splits import Cuts, SplitError, assign_folds, cuts_a4_latest, inner_holdout, propose_cuts
 from rugml.synth import generate
 
 FEATURES_TS = Path(__file__).resolve().parents[2] / "packages" / "core" / "src" / "features.ts"
@@ -70,6 +70,35 @@ def test_folds_follow_protocol_6(rows: list[dict[str, Any]]) -> None:
     assert not (pools[0] & pools[1] or pools[0] & pools[2] or pools[1] & pools[2])
     with pytest.raises(SplitError):
         Cuts(10, 10, 5)
+
+
+def _fold_counts(df: pl.DataFrame, cuts: Cuts, name: str) -> tuple[int, int]:
+    r = assign_folds(df.filter((pl.col("h") == 24) & pl.col("y").is_not_null()), cuts).filter(pl.col("fold") == name)
+    d = int(r["y"].sum() or 0)
+    return r.height, min(d, r.height - d)
+
+
+@pytest.mark.parametrize("val_pools", [0, 20])
+def test_cuts_a4_latest_is_the_latest_qualifying_hour(rows: list[dict[str, Any]], val_pools: int) -> None:
+    df = rows_to_frame(rows)
+    mins = (100, 10, 50, 5)
+    cuts, rule = cuts_a4_latest(df, min_validation_pools=val_pools, mins=mins)
+    assert rule["rule"] == "a4-latest (ADR 010)"
+    assert cuts.T_a % 3600 == 0 and cuts.T_cut % 3600 == 0 and cuts.T_end % 3600 == 0
+    if val_pools == 0:
+        assert cuts.T_cut == cuts.T_end
+    else:
+        r24 = df.filter((pl.col("h") == 24) & pl.col("y").is_not_null())
+        v = r24.filter((pl.col("pool_created_at") >= cuts.T_cut) & (pl.col("e") <= cuts.T_end))
+        assert v["pool"].n_unique() >= val_pools
+    tr, cal = _fold_counts(df, cuts, "train"), _fold_counts(df, cuts, "calibration")
+    assert tr[0] >= 100 and tr[1] >= 10 and cal[0] >= 50 and cal[1] >= 5
+    later = Cuts(cuts.T_a + 3600, cuts.T_cut, cuts.T_end) if cuts.T_a + 3600 < cuts.T_cut else None
+    if later is not None:  # one hour later no longer qualifies
+        tr2, cal2 = _fold_counts(df, later, "train"), _fold_counts(df, later, "calibration")
+        assert not (tr2[0] >= 100 and tr2[1] >= 10 and cal2[0] >= 50 and cal2[1] >= 5)
+    with pytest.raises(SplitError):
+        cuts_a4_latest(df, mins=(10**6, 10, 50, 5))
 
 
 def test_inner_holdout_is_pool_grouped_and_later(rows: list[dict[str, Any]]) -> None:

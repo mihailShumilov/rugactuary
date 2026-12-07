@@ -12,7 +12,7 @@
  * - Shared HTTP schemas for `POST /api/buy/build` live here (both the Worker and the SPA import them).
  */
 import { z } from "zod";
-import { formatPctInt, formatUsd } from "./format";
+import { formatPctInt, formatPDeath, formatUsd } from "./format";
 import type { HeadH } from "./records";
 import {
   constantProductSlippage,
@@ -169,7 +169,7 @@ export function decideBuy(quote: BuyQuote, limits: BuyLimits): BuyDecision {
       code: "too_risky",
       p: pred.p,
       h: pred.h,
-      message: `${headLabel(pred.h)} is ${formatPctInt(pred.p)}. at or above ${formatPctInt(BUY_P_DEATH_BLOCK)} no buy is offered.`,
+      message: `${headLabel(pred.h)} is ${formatPDeath(pred.p)}. at or above ${formatPctInt(BUY_P_DEATH_BLOCK)} no buy is offered.`,
     };
   if (quote.sizingBlock !== null)
     return {
@@ -331,7 +331,7 @@ export function limitsText(d: Pick<BuySizing, "maxLossUsd" | "avgLossUsd">): str
 /** Blink / summary line: P, S*, EL and Tail with the estimate label (BUILD_SPEC §10.1, BUILD_SPEC §16.2 rule 6). */
 export function buySummary(d: Extract<BuyDecision, { ok: true }>): string {
   return (
-    `${headLabel(d.h)} ${formatPctInt(d.p)} · max size for ${limitsText(d)}: ${formatUsdCents(d.sStar)} · ` +
+    `${headLabel(d.h)} ${formatPDeath(d.p)} · max size for ${limitsText(d)}: ${formatUsdCents(d.sStar)} · ` +
     `expected loss ${formatUsdCents(d.el)} · in a bad death (90th pct) ≈ ${formatUsdCents(d.tail)}`
   );
 }

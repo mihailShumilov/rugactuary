@@ -67,6 +67,70 @@ def propose_cuts(df: pl.DataFrame, validation_frac: float = 0.3, calibration_fra
     return Cuts(T_a=t_a, T_cut=t_cut, T_end=max(t_end, t_cut))
 
 
+HOUR_S = 3600
+
+
+def _meets(r: pl.DataFrame, min_rows: int, min_class: int) -> bool:
+    n, d = r.height, int(r["y"].sum() or 0)
+    return n >= min_rows and min(d, n - d) >= min_class
+
+
+def cuts_a4_latest(
+    df: pl.DataFrame,
+    head: int = 24,
+    min_validation_pools: int = 0,
+    mins: tuple[int, int, int, int] = (100, 10, 50, 5),
+) -> tuple[Cuts, dict[str, object]]:
+    """Mechanical cut rule `a4-latest` (ADR 010), on resolved rows of `head` only, using fold class counts (never
+    model scores):
+
+    1. T_end = the latest window end e among resolved rows (whole hour).
+    2. T_cut = T_end if `min_validation_pools` is 0; otherwise the latest whole hour such that the validation fold
+       (pools created at or after T_cut, e ≤ T_end) holds at least that many pools.
+    3. T_a = the latest whole hour < T_cut such that the train fold meets (min train rows, min per class) and the
+       calibration fold meets (min calibration rows, min per class): ADR 004 A4.
+
+    Returns the cuts and a record of the rule for the model card. Raises SplitError if no T_a qualifies."""
+    r = df.filter((pl.col("h") == head) & pl.col("y").is_not_null())
+    if r.is_empty():
+        raise SplitError(f"no resolved {head} h rows")
+    t_end = int(r["e"].max()) // HOUR_S * HOUR_S  # type: ignore[arg-type]
+    t_cut = t_end
+    if min_validation_pools > 0:
+        while True:
+            v = r.filter((pl.col("pool_created_at") >= t_cut) & (pl.col("e") <= t_end))
+            if v["pool"].n_unique() >= min_validation_pools:
+                break
+            t_cut -= HOUR_S
+            if t_cut <= int(r["pool_created_at"].min()):  # type: ignore[arg-type]
+                raise SplitError(f"no T_cut leaves {min_validation_pools} validation pools")
+    tr_rows, tr_cls, cal_rows, cal_cls = mins
+    t_first = int(r["pool_created_at"].min())  # type: ignore[arg-type]
+    t_a = t_cut - HOUR_S
+    while t_a > t_first:
+        c, e = pl.col("pool_created_at"), pl.col("e")
+        tr = r.filter((c < t_a) & (e <= t_a))
+        cal = r.filter((c >= t_a) & (c < t_cut) & (e <= t_cut))
+        if _meets(tr, tr_rows, tr_cls) and _meets(cal, cal_rows, cal_cls):
+            cuts = Cuts(T_a=t_a, T_cut=t_cut, T_end=t_end)
+            return cuts, {
+                "rule": "a4-latest (ADR 010)",
+                "head": head,
+                "min_validation_pools": min_validation_pools,
+                "a4_minimums": {
+                    "train": tr_rows,
+                    "train_per_class": tr_cls,
+                    "calibration": cal_rows,
+                    "calibration_per_class": cal_cls,
+                },
+                "text": "T_end = latest resolved window end (whole hour); T_cut = T_end, or the latest whole hour "
+                "leaving min_validation_pools validation pools; T_a = the latest whole hour < T_cut whose train and "
+                "calibration folds of this head meet the ADR 004 A4 minimums. Uses fold class counts only.",
+            }
+        t_a -= HOUR_S
+    raise SplitError("no T_a meets the A4 minimums")
+
+
 def inner_holdout(train: pl.DataFrame, frac: float = 0.2) -> tuple[pl.DataFrame, pl.DataFrame]:
     """Pool-grouped, time-ordered inner split of the TRAIN fold (protocol §5), on resolved rows only: the
     latest-created `frac` of its pools are the early-stopping hold-out. Inner-train rows are purged to

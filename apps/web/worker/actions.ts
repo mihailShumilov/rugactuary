@@ -21,7 +21,7 @@ import {
   buySummary,
   decideBuy,
   ESTIMATE_LABEL,
-  formatPctInt,
+  formatPDeath,
   headLabel,
   NOT_ADVICE,
   NOT_VALIDATED_NOTE,
@@ -88,7 +88,7 @@ export const BLINK_POST_MAX_BYTES = 4 * 1024;
 
 function headline(d: BuyDecision): string | null {
   if (d.ok) return `${buySummary(d)}.`;
-  return d.p === null || d.h === null ? null : `${headLabel(d.h)} ${formatPctInt(d.p)}.`;
+  return d.p === null || d.h === null ? null : `${headLabel(d.h)} ${formatPDeath(d.p)}.`;
 }
 
 /** GET metadata from a quote. Pure given the decisions; exported for tests. */
