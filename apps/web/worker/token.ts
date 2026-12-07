@@ -25,6 +25,7 @@ import {
   type HeadView,
   isEstimateStale,
   isScopeDex,
+  isTooRisky,
   kaplanMeier,
   kmObservationsFromHeads,
   LatestResponse,
@@ -58,6 +59,7 @@ import {
   type TokenDataSource,
   TokenMode,
   TokenReport,
+  tooRiskyMessage,
 } from "@rug-actuary/core";
 import { type Context, Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
@@ -317,6 +319,7 @@ function sizingOf(ctx: Ok, limits: Limits, asOf: number): SizingView {
       binding: res.binding,
       age_s: Math.max(0, asOf - inputs.t0),
       stale: isEstimateStale(inputs.t0, asOf),
+      buy_block: isTooRisky(inputs.p) ? tooRiskyMessage(head, inputs.p) : null,
       head,
       s_star: res.sStar,
       el_at_s_star: res.elAtSStar,
@@ -620,7 +623,8 @@ async function buildReport(
     };
   });
 
-  // Receipt.
+  // Receipt: proves the head the page leads with (primary_h), not always the protocol's 72 h head.
+  const shownHead = displayHead(heads, lossHead);
   const batch = await source.batch(first.batch_id);
   const receipt: Receipt = {
     batch_id: first.batch_id,
@@ -629,8 +633,8 @@ async function buildReport(
     block_time: batch?.block_time ?? null,
     merkle_root: batch?.merkle_root ?? null,
     public_url: batch?.public_url ?? (batch && live ? `${base}/${batchFileKey(first.batch_id)}` : null),
-    proof_url: `${base}/api/batches/${first.batch_id}/proof/${addr}`,
-    verify_command: `pnpm verify proof ${first.batch_id} ${addr} ${PRIMARY_HEAD} --base-url ${base}${committer ? ` --committer ${committer}` : ""}`,
+    proof_url: `${base}/api/batches/${first.batch_id}/proof/${addr}/${shownHead}`,
+    verify_command: `pnpm verify proof ${first.batch_id} ${addr} ${shownHead} --base-url ${base}${committer ? ` --committer ${committer}` : ""}`,
   };
 
   const note =
@@ -645,7 +649,7 @@ async function buildReport(
     reserve_t0: rec72.reserve_t0,
     price_t0: rec72.price_t0,
     heads,
-    primary_h: displayHead(heads, lossHead),
+    primary_h: shownHead,
     model: { hash: ctx.model.model_hash, kind: ctx.model.kind, loss_head: lossHead, note },
     losses: {
       lgd: pred.lgd,

@@ -52,3 +52,13 @@ describe("shortAddress", () => {
   });
   it("leaves short strings alone", () => expect(shortAddress("abc")).toBe("abc"));
 });
+
+describe("formatHours", () => {
+  it("rounds to one decimal and drops .0", async () => {
+    const { formatHours } = await import("./format");
+    expect(formatHours(11.211388888888889)).toBe("11.2");
+    expect(formatHours(24)).toBe("24");
+    expect(formatHours(72.0000001)).toBe("72");
+    expect(formatHours(Number.NaN)).toBe("—");
+  });
+});

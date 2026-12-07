@@ -199,7 +199,7 @@ export function SizingCalculator({ report, xray }: { report: OkReport; xray: boo
             <p className="text-lg font-extrabold leading-snug" data-testid="sizing-lead">
               expected loss <span className="whitespace-nowrap font-mono">≈ {usd2(s.el_at_s_star)}</span> of your{" "}
               {usd2(s.tail_limit_usd)}
-              {headP === null ? "" : ` · ${formatPctInt(headP)} death odds within ${s.head} h`}
+              {headP === null ? "" : ` · ${formatPDeath(headP)} death odds within ${s.head} h`}
             </p>
             <p className="mt-1 text-xs text-muted">{ESTIMATE_LABEL}. the odds drive this number, not the size.</p>
             <dl className="mt-4 grid gap-4 sm:grid-cols-3">
@@ -260,6 +260,15 @@ export function SizingCalculator({ report, xray }: { report: OkReport; xray: boo
                 <Button type="button" disabled title="The estimate is stale, so no capped buy">
                   ape (capped), estimate is stale
                 </Button>
+              ) : s.buy_block !== null ? (
+                <div>
+                  <Button type="button" disabled title={s.buy_block}>
+                    ape (capped), not offered
+                  </Button>
+                  <p className="mt-2 text-sm" data-testid="buy-block">
+                    {s.buy_block}
+                  </p>
+                </div>
               ) : s.s_star > 0 ? (
                 <CappedBuy
                   mint={report.mint}

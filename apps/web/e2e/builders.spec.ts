@@ -58,4 +58,25 @@ test.describe("/builders (fixtures mode)", () => {
     await expect(page.getByRole("alert")).toContainText("Could not load the questions");
     await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
   });
+
+  test("reading note, settlement example, pool-age filter and offset per row", async ({ page }) => {
+    await page.goto("/builders");
+    await expect(page.getByRole("heading", { name: "how to read these" })).toBeVisible();
+    await expect(page.getByText(/not a cumulative/)).toBeVisible();
+    await expect(page.getByRole("link", { name: /settle-market\.ts/ })).toHaveAttribute(
+      "href",
+      "https://github.com/mihailShumilov/rugactuary/blob/main/examples/settle-market.ts",
+    );
+    await expect(page.getByRole("figure", { name: "settlement script command" })).toContainText(
+      "pnpm exec tsx examples/settle-market.ts --limit 5",
+    );
+    await expect(page.locator("[data-question]:visible").first()).toBeVisible();
+    const urls: string[] = [];
+    page.on("request", (r) => urls.push(r.url()));
+    await page.getByRole("button", { name: "≥ 24 h", exact: true }).click();
+    await expect(page.getByRole("button", { name: "≥ 24 h", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(() => urls.some((u) => u.includes("min_offset_h=24"))).toBe(true);
+    await page.getByRole("button", { name: "resolved", exact: true }).click();
+    await expect(page.getByTestId("inactive-share")).toBeVisible();
+  });
 });

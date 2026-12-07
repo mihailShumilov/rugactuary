@@ -20,7 +20,7 @@ test.describe("home: latest forecasts board (fixtures mode)", () => {
     const board = page.getByRole("region", { name: "latest forecasts" });
     await expect(board.getByRole("link")).toHaveCount(4);
     // The SampleHero stays above the board
-    const sample = await page.getByText("sample numbers, not a live token").boundingBox();
+    const sample = await page.getByText("example numbers, not a live token").boundingBox();
     const boardBox = await board.boundingBox();
     expect(sample?.y ?? 0).toBeLessThan(boardBox?.y ?? 0);
 

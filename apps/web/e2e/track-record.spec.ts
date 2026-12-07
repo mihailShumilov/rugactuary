@@ -95,4 +95,33 @@ test.describe("/track-record (fixtures mode)", () => {
     expect(proof.status()).toBe(200);
     expect((await proof.json()).root).toBe(batch.merkle_root);
   });
+
+  test("few distinct stated probabilities: a table with Wilson intervals replaces the stacked diagram", async ({
+    page,
+  }) => {
+    await page.route("**/api/track-record", async (r) => {
+      const res = await r.fetch();
+      const body = await res.json();
+      const stack = (node: unknown): void => {
+        if (Array.isArray(node)) {
+          node.forEach(stack);
+          return;
+        }
+        if (node && typeof node === "object") {
+          const o = node as Record<string, unknown>;
+          if (Array.isArray(o.reliability))
+            o.reliability = [0, 1, 2, 3].map(() => ({ n: 100, mean_p: 0.6, mean_y: 0.5, lo: null, hi: null }));
+          Object.values(o).forEach(stack);
+        }
+      };
+      stack(body);
+      await r.fulfill({ response: res, json: body });
+    });
+    await page.goto("/track-record");
+    const table = page.getByTestId("reliability-table").first();
+    await expect(table).toBeVisible();
+    await expect(table).toContainText("Wilson 95% interval");
+    await expect(table).toContainText(/a constant at the observed rate scores Brier 0\.250/);
+    await expect(page.getByText("perfect calibration")).toHaveCount(0);
+  });
 });

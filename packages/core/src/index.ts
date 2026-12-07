@@ -2,6 +2,7 @@ export * from "./api-types";
 export * from "./backfill";
 export * from "./batch";
 export * from "./buy";
+export * from "./calibration";
 export * from "./cohorts";
 export * from "./confirmatory";
 export * from "./dataset";

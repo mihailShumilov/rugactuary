@@ -6,12 +6,12 @@ import { CopyCommand } from "@/components/copy-command";
 import { Card, CardTitle, EstimateTag, ModeBanner, Sticker, Takeaway } from "@/components/token/ui";
 import { Button } from "@/components/ui/button";
 import { fmtUtcShort } from "@/lib/format";
-import { type MarketHead, type MarketState, marketsQuery } from "@/lib/markets-api";
+import { type MarketHead, type MarketMinOffset, type MarketState, marketsQuery } from "@/lib/markets-api";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/builders")({
   loader: ({ context }) => {
-    void context.queryClient.prefetchInfiniteQuery(marketsQuery("open", null));
+    void context.queryClient.prefetchInfiniteQuery(marketsQuery("open", null, null));
   },
   component: BuildersPage,
 });
@@ -22,6 +22,13 @@ const HEADS: { value: MarketHead; label: string }[] = [
   { value: 72, label: "72 h" },
   { value: 168, label: "7 d" },
 ];
+const AGES: { value: MarketMinOffset; label: string }[] = [
+  { value: null, label: "all" },
+  { value: 6, label: "≥ 6 h" },
+  { value: 24, label: "≥ 24 h" },
+];
+const SETTLE_EXAMPLE = "https://github.com/mihailShumilov/rugactuary/blob/main/examples/settle-market.ts";
+const SETTLE_CMD = "pnpm exec tsx examples/settle-market.ts --limit 5";
 const HEAD_LABEL: Record<number, string> = { 24: "24 h", 72: "72 h", 168: "7 d" };
 const VERIFY_CMD = "pnpm verify outcomes <resolve_batch_id>";
 const LINK = "inline-flex min-h-11 items-center text-link underline underline-offset-2";
@@ -43,7 +50,8 @@ function outcomeWord(o: NonNullable<MarketQuestion["outcome"]>): string {
 function BuildersPage() {
   const [state, setState] = useState<MarketState>("open");
   const [head, setHead] = useState<MarketHead>(null);
-  const q = useInfiniteQuery(marketsQuery(state, head));
+  const [minAge, setMinAge] = useState<MarketMinOffset>(null);
+  const q = useInfiniteQuery(marketsQuery(state, head, minAge));
   const first = q.data?.pages[0];
   const questions = q.data?.pages.flatMap((p) => p.questions) ?? [];
   const mode = first?.mode ?? "live";
@@ -95,6 +103,16 @@ function BuildersPage() {
           <div className="mt-3 max-w-3xl">
             <CopyCommand command={VERIFY_CMD} label="verify command" />
           </div>
+          <h3 className="mt-4 text-sm font-bold">or run a settlement consumer</h3>
+          <p className="mt-1 max-w-3xl text-sm">
+            <a className={LINK} href={SETTLE_EXAMPLE} target="_blank" rel="noreferrer">
+              settle-market.ts<span className="sr-only"> on GitHub, opens in a new tab</span>
+            </a>
+            : a 100-line settlement script that verifies every outcome on-chain.
+          </p>
+          <div className="mt-2 max-w-3xl">
+            <CopyCommand command={SETTLE_CMD} label="settlement script command" />
+          </div>
         </Card>
 
         <section aria-labelledby="feed-title" className="mt-8">
@@ -122,7 +140,13 @@ function BuildersPage() {
               onChange={setHead}
               options={HEADS.map((h) => ({ value: h.value, label: h.label }))}
             />
+            <Toggle label="Pool age at forecast" value={minAge} onChange={setMinAge} options={AGES} />
           </div>
+          <p className="mt-2 max-w-3xl text-xs text-muted">
+            Questions asked when the pool was 24 h old or more are far less one-sided than the ones asked in its first
+            hours, which is where most p ≥ 0.98 forecasts come from.
+          </p>
+          <ReadingNote questions={questions} state={state} />
 
           <div className="mt-4" aria-live="polite" aria-busy={q.isPending}>
             {q.isPending && <FeedSkeleton />}
@@ -191,6 +215,34 @@ function BuildersPage() {
   );
 }
 
+/** How to read the feed, plus the share of resolved YES outcomes on this page that are "went quiet" (computed here). */
+function ReadingNote({ questions, state }: { questions: MarketQuestion[]; state: MarketState }) {
+  const yes = questions.filter((m) => m.outcome?.status === "dead");
+  const quiet = yes.filter((m) => m.outcome?.death_reason === "inactive").length;
+  return (
+    <aside
+      aria-label="How to read these"
+      className="mt-3 max-w-3xl rounded-md border-2 border-dashed border-border p-3"
+    >
+      <h3 className="text-sm font-bold">how to read these</h3>
+      <ul className="mt-1 list-disc space-y-1 pl-5 text-sm">
+        <li>
+          &ldquo;Dead at hour H&rdquo; is the token&apos;s state at hour H under label L1, not a cumulative &ldquo;died
+          by H&rdquo;. A pool can look dead at one hour and alive at the next.
+        </li>
+        <li>The inactivity window differs by horizon, so p(24 h) can be above p(72 h) for the same token.</li>
+        {state === "resolved" ? (
+          <li data-testid="inactive-share">
+            {yes.length === 0
+              ? "No resolved YES outcome on this page yet, so no inactivity share."
+              : `Of ${yes.length} resolved YES outcome${yes.length === 1 ? "" : "s"} on this page, ${quiet} (${Math.round((quiet / yes.length) * 100)}%) died by inactivity (went quiet), n = ${yes.length}.`}
+          </li>
+        ) : null}
+      </ul>
+    </aside>
+  );
+}
+
 function Toggle<T extends string | number | null>({
   label,
   value,
@@ -206,7 +258,7 @@ function Toggle<T extends string | number | null>({
     <fieldset className="m-0 flex min-w-0 items-center gap-2 border-0 p-0">
       <legend className="sr-only">{label}</legend>
       <span aria-hidden className="text-sm text-muted">
-        {label === "Horizon" ? "horizon" : "state"}
+        {label === "Horizon" ? "horizon" : label === "Pool age at forecast" ? "pool age" : "state"}
       </span>
       <div className="flex gap-2">
         {options.map((o) => (
@@ -253,6 +305,8 @@ function Feed({ questions, mode, state }: { questions: MarketQuestion[]; mode: s
               </span>
             </div>
             <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+              <dt className="text-muted">asked</dt>
+              <dd>at hour {m.offset_h}</dd>
               <dt className="text-muted">resolves</dt>
               <dd>
                 <time dateTime={iso(m.resolves_at)}>{utc(m.resolves_at)}</time>
@@ -291,6 +345,9 @@ function Feed({ questions, mode, state }: { questions: MarketQuestion[]; mode: s
                 Dead by
               </th>
               <th scope="col" className="px-3 py-2 font-normal">
+                Asked at hour
+              </th>
+              <th scope="col" className="px-3 py-2 font-normal">
                 Resolves at (UTC)
               </th>
               <th scope="col" className="px-3 py-2 font-normal">
@@ -313,6 +370,7 @@ function Feed({ questions, mode, state }: { questions: MarketQuestion[]; mode: s
                   <TokenLink m={m} />
                 </th>
                 <td className="px-3 py-2 font-mono">{HEAD_LABEL[m.h]}</td>
+                <td className="px-3 py-2 font-mono">{m.offset_h}</td>
                 <td className="px-3 py-2 font-mono">
                   <time dateTime={iso(m.resolves_at)}>{fmtUtcShort(m.resolves_at)}</time>
                 </td>

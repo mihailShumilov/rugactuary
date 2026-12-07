@@ -50,7 +50,7 @@ export function CommitReceipt({ report }: { report: OkReport }) {
           "not served in demo data"
         ) : (
           <a className="underline underline-offset-2" href={r.proof_url}>
-            proof for this pool
+            proof for the {report.primary_h} h forecast
           </a>
         ),
     },

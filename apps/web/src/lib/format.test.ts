@@ -14,9 +14,14 @@ describe("track-record formatting", () => {
 
   it("the reliability takeaway is computed from the bins", () => {
     const bin = (p: number, y: number) => ({ n: 10, mean_p: p, mean_y: y, lo: null, hi: null });
-    expect(reliabilityTakeaway([bin(0.1, 0.05), bin(0.5, 0.4), bin(0.9, 0.95)], 0.0667)).toBe(
-      "On average the stated probability was 6.7 percentage points from the observed death rate; the stated probability was above the observed death rate in 2 of 3 bins.",
+    const five = [bin(0.1, 0.05), bin(0.3, 0.2), bin(0.5, 0.4), bin(0.7, 0.75), bin(0.9, 0.95)];
+    expect(reliabilityTakeaway(five, 0.0667)).toBe(
+      "On average the stated probability was 6.7 percentage points from the observed death rate; the stated probability was above the observed death rate in 3 of 5 bins.",
     );
-    expect(reliabilityTakeaway([bin(0.1, 0.2), bin(0.5, 0.4)], 0.1)).toMatch(/as many bins as it was below/);
+    // fewer than 5 distinct stated values: counted per stated value, equal bins merged
+    expect(reliabilityTakeaway([bin(0.1, 0.2), bin(0.5, 0.4)], 0.1)).toMatch(/as many stated values as it was below/);
+    expect(reliabilityTakeaway([bin(0.99, 0.5), bin(0.99, 0.5), bin(0.99, 0.5)], 0.49)).toMatch(
+      /in 1 of 1 stated values/,
+    );
   });
 });

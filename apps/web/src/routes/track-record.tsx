@@ -1,6 +1,8 @@
 import {
   type BatchSummary,
   confirmatoryHeadLabel,
+  distinctStated,
+  MIN_DISTINCT_FOR_DIAGRAM,
   MIN_SAMPLE,
   skipShortLabel,
   type TrackRecord,
@@ -13,7 +15,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { ExternalLink } from "lucide-react";
 import type { ReactNode } from "react";
 import { CopyCommand } from "@/components/copy-command";
-import { ReliabilityDiagram, reliabilityTakeaway } from "@/components/reliability-diagram";
+import { Reliability, reliabilityTakeaway } from "@/components/reliability-diagram";
 import { Roadmap } from "@/components/token/roadmap";
 import { ModeBanner } from "@/components/token/ui";
 import { Button } from "@/components/ui/button";
@@ -364,10 +366,12 @@ function HeadSection({ head }: { head: TrackRecordHead }) {
             </div>
             <div>
               <p className="text-sm">{reliabilityTakeaway(m.reliability, m.ece)}</p>
-              <p className="mt-1 text-xs text-muted">
-                Points on the dashed diagonal mean the stated probability matched how often pools were {head.label}.
-              </p>
-              <ReliabilityDiagram
+              {distinctStated(m.reliability) >= MIN_DISTINCT_FOR_DIAGRAM ? (
+                <p className="mt-1 text-xs text-muted">
+                  Points on the dashed diagonal mean the stated probability matched how often pools were {head.label}.
+                </p>
+              ) : null}
+              <Reliability
                 bins={m.reliability}
                 caption={`Reliability diagram, P(${head.label}), pooled over model hashes, ${m.n} resolved forecasts`}
               />

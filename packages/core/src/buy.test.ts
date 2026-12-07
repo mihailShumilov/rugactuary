@@ -9,9 +9,11 @@ import {
   buySummary,
   capAmount,
   decideBuy,
+  isTooRisky,
   lamportsToUsd,
   MARKET_DRIFT_MIN_RATIO,
   marketDrift,
+  tooRiskyMessage,
   usdToLamports,
 } from "./buy";
 import { constantProductSlippage, expectedLoss, MAX_ESTIMATE_AGE_S, tailLoss } from "./sizing";
@@ -236,5 +238,13 @@ describe("BuyBuildRequest", () => {
     expect(BuyBuildRequest.safeParse({ ...ok, avg_loss_usd: "10" }).success).toBe(false);
     // The old field name is gone (strict), so an old client fails loudly instead of being sized differently.
     expect(BuyBuildRequest.safeParse({ mint: MINT, account: MINT, budget_usd: 25 }).success).toBe(false);
+  });
+});
+
+describe("shared too-risky rule (page and Blink)", () => {
+  it("blocks at and above BUY_P_DEATH_BLOCK with the same text decideBuy returns", () => {
+    expect(isTooRisky(BUY_P_DEATH_BLOCK)).toBe(true);
+    expect(isTooRisky(BUY_P_DEATH_BLOCK - 0.001)).toBe(false);
+    expect(tooRiskyMessage(24, 1)).toBe("P(dead at hour 24) is ≥98%. at or above 95% no buy is offered.");
   });
 });

@@ -1,4 +1,4 @@
-import { formatPctInt, MIN_COHORT_N, SURVIVAL_CAPTION } from "@rug-actuary/core";
+import { formatHours, formatPctInt, MIN_COHORT_N, SURVIVAL_CAPTION } from "@rug-actuary/core";
 import type { ReactNode } from "react";
 import type { OkReport } from "@/lib/token-api";
 import { Card, CardTitle, Takeaway } from "./ui";
@@ -193,7 +193,7 @@ export default function SurvivalCurve({
           <tbody>
             {steps.map((s) => (
               <tr key={s.t_h}>
-                <th scope="row">{s.t_h}</th>
+                <th scope="row">{formatHours(s.t_h)}</th>
                 <td>{formatPctInt(s.survival)}</td>
                 <td>{formatPctInt(s.lower)}</td>
                 <td>{formatPctInt(s.upper)}</td>

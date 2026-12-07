@@ -409,6 +409,8 @@ export const SizingView = z.discriminatedUnion("available", [
     /** now − t0 (s). Past MAX_ESTIMATE_AGE_S the sizing is stale: shown for reference, no capped buy (ADR 008). */
     age_s: z.number(),
     stale: z.boolean(),
+    /** Why no capped buy is offered although a size exists (P(death) at or above the Blink's block); null otherwise. */
+    buy_block: z.string().nullable(),
     /** Head whose p feeds EL (the model's loss_head, ADR 004 rule S1). */
     head: Head,
     s_star: z.number(),
@@ -463,7 +465,7 @@ export const Receipt = z.strictObject({
   block_time: UnixSeconds.nullable(),
   merkle_root: Hex64.nullable(),
   public_url: z.string().nullable(),
-  /** All committed heads of this pool in the batch: `/api/batches/:id/proof/:pool`. */
+  /** The proof of the head the page leads with (primary_h): `/api/batches/:id/proof/:pool/:h`. */
   proof_url: z.string(),
   verify_command: z.string(),
 });

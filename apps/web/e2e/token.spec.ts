@@ -156,3 +156,18 @@ test("an invalid address has no copy or explorer buttons and the not-seen card s
   await expect(page.getByRole("button", { name: "Copy address" })).toBeVisible();
   await expect(page.getByText(/what we cover: PumpSwap and Meteora DAMM v2 pools/)).toBeVisible();
 });
+
+test("no capped buy when the Blink would refuse (P(death) at or above 95%): the page says why", async ({ page }) => {
+  const reason = "P(dead at hour 72) is ≥98%. at or above 95% no buy is offered.";
+  await page.route(`**/api/token/${demo.trained}`, async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    body.sizing.buy_block = reason;
+    await route.fulfill({ response: res, json: body });
+  });
+  await page.goto(`/t/${demo.trained}`);
+  const sizing = page.getByRole("region", { name: "how much should I ape?" });
+  await expect(sizing.getByTestId("buy-block")).toHaveText(reason);
+  await expect(sizing.getByRole("button", { name: /ape \(capped\), not offered/ })).toBeDisabled();
+  await expect(sizing.getByRole("button", { name: /^ape \$[\d,.]+ \(capped\)$/ })).toHaveCount(0);
+});

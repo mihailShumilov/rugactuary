@@ -42,6 +42,10 @@ describe("/api/token/:mint (fixtures)", () => {
     expect(r.drivers.items.length).toBeLessThanOrEqual(4);
     expect(r.receipt.batch_id).toMatch(/^c-/);
     expect(r.receipt.verify_command).toContain("pnpm verify proof");
+    // The receipt proves the head the page leads with, and the buy rule is the Blink's (null below 95%).
+    expect(r.receipt.verify_command).toContain(` ${r.primary_h} --base-url`);
+    expect(r.receipt.proof_url).toMatch(new RegExp(`/${r.primary_h}$`));
+    expect(r.sizing.buy_block).toBeNull();
     expect(r.sources.map((s: { provider: string }) => s.provider)).toContain("CoinGecko");
   });
 

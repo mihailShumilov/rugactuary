@@ -128,6 +128,14 @@ export type BuyDecision =
 /** "P(dead at hour 72)" for the loss head. */
 export const headLabel = (h: HeadH) => `P(${HEAD_END_STATE[h]})`;
 
+/** True when P(death) is high enough that no buy is offered anywhere (Blink and page share this rule). */
+export const isTooRisky = (p: number): boolean => p >= BUY_P_DEATH_BLOCK;
+
+/** The one refusal text for `isTooRisky`, shown by the Blink and by the token page. */
+export function tooRiskyMessage(h: HeadH, p: number): string {
+  return `${headLabel(h)} is ${formatPDeath(p)}. at or above ${formatPctInt(BUY_P_DEATH_BLOCK)} no buy is offered.`;
+}
+
 /** S*(T, B), EL(S*) and Tail(S*) for a quote, or why no capped buy is offered. */
 export function decideBuy(quote: BuyQuote, limits: BuyLimits): BuyDecision {
   const t = BudgetUsd.safeParse(limits.maxLossUsd);
@@ -163,14 +171,8 @@ export function decideBuy(quote: BuyQuote, limits: BuyLimits): BuyDecision {
       h: pred.h,
       message: staleMessage(quote.asOf - pred.t0),
     };
-  if (pred.p >= BUY_P_DEATH_BLOCK)
-    return {
-      ok: false,
-      code: "too_risky",
-      p: pred.p,
-      h: pred.h,
-      message: `${headLabel(pred.h)} is ${formatPDeath(pred.p)}. at or above ${formatPctInt(BUY_P_DEATH_BLOCK)} no buy is offered.`,
-    };
+  if (isTooRisky(pred.p))
+    return { ok: false, code: "too_risky", p: pred.p, h: pred.h, message: tooRiskyMessage(pred.h, pred.p) };
   if (quote.sizingBlock !== null)
     return {
       ok: false,

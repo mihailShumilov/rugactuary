@@ -54,3 +54,10 @@ export function shortAddress(address: string, head = 4, tail = 4): string {
 function trim1(x: number): string {
   return (Math.round(x * 10) / 10).toFixed(1).replace(/\.0$/, "");
 }
+
+/** Hours for tables: whole when whole, else one decimal (11.211388888888889 -> 11.2). */
+export function formatHours(h: number): string {
+  if (!Number.isFinite(h)) return "—";
+  const r = Math.round(h * 10) / 10;
+  return Number.isInteger(r) ? String(r) : r.toFixed(1);
+}
