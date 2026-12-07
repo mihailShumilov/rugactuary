@@ -94,6 +94,17 @@ describe("routes in live mode over D1 + R2", () => {
     expect(ProofResponse.parse(await res.json()).root).toBe(b?.merkle_root);
   });
 
+  it("serves model files byte-for-byte by hash; anything else is 404", async () => {
+    const [hash, model] = Object.entries(t.pack.models)[0] ?? [];
+    const res = await app.request(`/public/models/${hash}.json`, {}, liveEnv);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe(JSON.stringify(model));
+    expect(res.headers.get("access-control-allow-origin")).toBe("*");
+    expect((await app.request(`/public/models/${"0".repeat(64)}.json`, {}, liveEnv)).status).toBe(404);
+    expect((await app.request("/public/models/../batches/x.json", {}, liveEnv)).status).toBe(404);
+    expect((await app.request(`/public/models/${hash?.toUpperCase()}.json`, {}, liveEnv)).status).toBe(404);
+  });
+
   it("streams public files from R2 with an etag", async () => {
     const b = t.batches.find((x) => x.kind === "resolve");
     const res = await app.request(`/public/batches/${b?.batch_id}.jsonl`, {}, liveEnv);

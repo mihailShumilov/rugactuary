@@ -617,6 +617,23 @@ app.route("/", rpcProxyRoutes());
 app.all("/api/*", (c) => c.json({ error: { code: "not_found", message: "Unknown API route" } }, 404));
 
 // ---------- PUBLIC bucket passthrough (BUILD_SPEC §9.3, §12) ----------
+const ModelFileName = /^([0-9a-f]{64})\.json$/;
+
+// Model files named by their model_hash (the hash in every record and RA1|model memo): served byte-for-byte so
+// anyone can recompute the hash. Only files we uploaded exist under public/models/; unknown hashes are 404.
+app.get("/public/models/:file", async (c) => {
+  c.header("access-control-allow-origin", "*");
+  const m = ModelFileName.exec(c.req.param("file"));
+  if (!m?.[1]) throw new ApiFailure(404, "not_found", "Not found");
+  const hash = m[1];
+  return edgeCached(c, async () => {
+    const text = await sourceOf(c.env).getModelJson(hash);
+    if (text === null) throw new ApiFailure(404, "not_found", "Not found");
+    c.header("content-type", "application/json; charset=utf-8");
+    c.header("cache-control", CACHE.immutable);
+    return c.body(text);
+  });
+});
 const PublicFileName = /^(.+)\.(jsonl|tx\.json)$/;
 
 app.get("/public/batches/:file", async (c) => {
