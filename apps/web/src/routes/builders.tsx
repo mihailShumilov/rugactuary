@@ -231,7 +231,7 @@ function FeedSkeleton() {
     <div role="status" aria-label="Loading questions" className="space-y-3">
       {Array.from({ length: 4 }, (_, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: static placeholder rows
-        <div key={i} className="h-28 animate-pulse rounded-md border-2 border-border bg-surface-2 md:h-14" />
+        <div key={i} className="h-36 animate-pulse rounded-md border-2 border-border bg-surface-2 md:h-14" />
       ))}
     </div>
   );
@@ -246,7 +246,9 @@ function Feed({ questions, mode, state }: { questions: MarketQuestion[]; mode: s
           <li key={m.id} data-question className="rounded-md border-2 border-border bg-surface p-3">
             <div className="flex items-center justify-between gap-2">
               <TokenLink m={m} />
-              <span className="font-mono text-xs text-muted">dead by {HEAD_LABEL[m.h]}?</span>
+              <span className="shrink-0 whitespace-nowrap font-mono text-xs text-muted">
+                dead by {HEAD_LABEL[m.h]}?
+              </span>
             </div>
             <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
               <dt className="text-muted">resolves</dt>

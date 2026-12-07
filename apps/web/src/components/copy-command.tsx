@@ -17,7 +17,13 @@ export function CopyCommand({ command, label }: { command: string; label: string
   return (
     <figure aria-label={label} className="flex items-start gap-2 rounded-md border bg-surface-2 p-3">
       <code className="min-w-0 flex-1 font-mono text-xs break-all">{command}</code>
-      <Button variant="ghost" size="icon-sm" onClick={copy} aria-label={copied ? "Copied" : `Copy ${label}`}>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className="min-h-11 min-w-11"
+        onClick={copy}
+        aria-label={copied ? "Copied" : `Copy ${label}`}
+      >
         {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
       </Button>
       <span className="sr-only" aria-live="polite">

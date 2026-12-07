@@ -393,8 +393,8 @@ app.get("/api/predictions", async (c) => {
 const MARKET_SETTLEMENT =
   "A question resolves YES when its outcome record has died = true, NO when died = false, and is void when status is " +
   "unresolvable. Settle only on outcomes in a confirmed resolve batch: rebuild the batch's Merkle root from its public " +
-  "JSONL and check it against the RA1|resolve memo on Solana (pnpm verify outcomes <resolve_batch_id>). The label " +
-  "definition (L1) is in docs/protocol.md; p_death is a Rug Actuary estimate, not a quote.";
+  "JSONL and check it against the RA1|resolve memo on Solana (the open-source verifier does this in one command). " +
+  "The label definition (L1) is on https://rugactuary.com/method; p_death is a Rug Actuary estimate, not a quote.";
 
 app.get("/api/markets", async (c) => {
   const q = parse(MarketsQuery, c.req.query(), "query");
