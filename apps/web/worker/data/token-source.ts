@@ -106,6 +106,8 @@ export interface TokenSource {
   /** Raw `public/models/<hash>.json`. */
   modelJson(hash: string): Promise<string | null>;
   resolved(): Promise<ResolvedRow[]>;
+  /** Resolved (dead or alive) committed records of head `h` made at decision point `offsetH`: count and dead. */
+  resolvedCount(offsetH: number, h: number): Promise<{ n: number; dead: number }>;
   driverRows(head: number): Promise<DriverRow[]>;
 }
 
@@ -258,6 +260,19 @@ export function d1TokenSource(db: D1Database, bucket: R2Bucket): TokenSource {
         rows.map((r) => ({ ...r, died: r.died === 1 })),
       );
     },
+    async resolvedCount(offsetH, h) {
+      const r = await first(
+        z.object({ n: Int, dead: Int }),
+        `SELECT COUNT(*) AS n, COALESCE(SUM(o.died), 0) AS dead
+         FROM predictions p
+         JOIN outcomes o ON o.prediction_id = p.id AND o.status IN ('dead', 'alive')
+         JOIN batches b ON b.batch_id = p.batch_id AND b.kind = 'commit' AND b.status = 'confirmed'
+         WHERE p.status = 'committed' AND p.offset_h = ? AND p.h = ?`,
+        offsetH,
+        h,
+      );
+      return { n: r?.n ?? 0, dead: r?.dead ?? 0 };
+    },
     async driverRows(head) {
       const rows = await all(
         z.object({
@@ -346,6 +361,10 @@ export function packTokenSource(pack: TokenPack): TokenSource {
     batch: async (id) => pack.batches.find((b) => b.batch_id === id) ?? null,
     modelJson: async (hash) => (pack.models[hash] ? JSON.stringify(pack.models[hash]) : null),
     resolved: async () => pack.resolved,
+    async resolvedCount(offsetH, h) {
+      const rows = pack.resolved.filter((r) => r.offset_h === offsetH && r.h === h);
+      return { n: rows.length, dead: rows.filter((r) => r.died).length };
+    },
     driverRows: async () => pack.driver_rows,
   };
 }

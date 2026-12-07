@@ -45,6 +45,7 @@ import { clientIp } from "./buy-service";
 import { d1Source } from "./data/d1-source";
 import { fixtureSource, loadFixtureTables } from "./data/fixture-source";
 import { type BatchRow, batchFileKey, type DataSource, manifestKey, validationReportKey } from "./data/source";
+import { firstLookApp } from "./first-look";
 import { allowedByLimiter } from "./guards";
 import { rpcProxyRoutes } from "./rpc-proxy";
 import { type TokenBindings, tokenApp, trackedMints } from "./token";
@@ -619,6 +620,8 @@ app.get("/api/status", async (c) => {
   );
 });
 
+// First look for tokens without a forecast (not committed): /api/token/:mint/first-look (worker/first-look.ts).
+app.route("/", firstLookApp);
 // Token screen: /api/token/:mint, /api/token/:mint/size, /api/cohorts, /t/* (worker/token.ts).
 app.route("/", tokenApp);
 // ---------- OG images (BUILD_SPEC §11): same data as the token / latest APIs, 10 min cache ----------

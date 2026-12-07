@@ -56,7 +56,7 @@ export async function allowedByLimiter(env: GuardEnv, limiter: RateLimit | undef
   }
 }
 
-export type DailyKind = "rpc" | "build" | "build_attempt" | "build_ip";
+export type DailyKind = "rpc" | "build" | "build_attempt" | "build_ip" | "first_look_ip";
 
 /**
  * Daily caps. `rpc`, `build` (successful, simulated builds) and `build_attempt` (every request that reaches the
@@ -68,6 +68,8 @@ export const DAILY_CAPS: Record<DailyKind, number> = {
   build: 2_000,
   build_attempt: 10_000,
   build_ip: 50,
+  /** First looks that miss the edge cache, per client per day (each costs a CoinGecko credit; security review 7 Dec). */
+  first_look_ip: 40,
 };
 /** Per-client rows are pruned after this many days. */
 export const DAILY_USAGE_RETENTION_DAYS = 7;
@@ -81,7 +83,12 @@ const dayOf = (nowS: number) => new Date(nowS * 1000).toISOString().slice(0, 10)
  * cannot be reversed by hashing the IPv4 space; changes daily; the IP itself is never stored. Returns null when the
  * secret is absent or too short: the caller then skips the per-client sub-cap and relies on the global caps only.
  */
-export async function clientDailyKey(secret: string | undefined, ip: string, nowS: number): Promise<string | null> {
+export async function clientDailyKey(
+  secret: string | undefined,
+  ip: string,
+  nowS: number,
+  kind: "build_ip" | "first_look_ip" = "build_ip",
+): Promise<string | null> {
   if (!secret || secret.length < IP_HASH_SECRET_MIN_LENGTH) return null;
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, [
@@ -89,10 +96,13 @@ export async function clientDailyKey(secret: string | undefined, ip: string, now
   ]);
   const mac = await crypto.subtle.sign("HMAC", key, enc.encode(`${dayOf(nowS)}|${ip}`));
   const hex = [...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, "0")).join("");
-  return `build_ip:${hex.slice(0, 16)}`;
+  return `${kind}:${hex.slice(0, 16)}`;
 }
 
-const capOf = (key: string): number => DAILY_CAPS[(key.startsWith("build_ip:") ? "build_ip" : key) as DailyKind];
+const capOf = (key: string): number => {
+  const i = key.indexOf(":");
+  return DAILY_CAPS[(i === -1 ? key : key.slice(0, i)) as DailyKind];
+};
 
 /** Read-only check: today's count for `key` is below its cap. False when the counter is unavailable. */
 export async function dailyBudgetLeft(env: GuardEnv, key: string, nowS: number): Promise<boolean> {

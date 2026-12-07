@@ -4,11 +4,13 @@ import { lazy, Suspense, useState } from "react";
 import { CommitReceipt } from "@/components/token/commit-receipt";
 import { DataXray } from "@/components/token/data-xray";
 import { DriverList } from "@/components/token/driver-list";
+import { FirstLook, isNoFirstLook } from "@/components/token/first-look";
 import { MintSearch } from "@/components/token/mint-search";
 import { RiskHero } from "@/components/token/risk-hero";
 import { SizingCalculator } from "@/components/token/sizing-calculator";
 import { AddressChip, Card, ModeBanner, Sticker } from "@/components/token/ui";
 import { Button } from "@/components/ui/button";
+import { firstLookQuery } from "@/lib/first-look-api";
 import { MINT_RE } from "@/lib/mint";
 import { ApiError, type OkReport, tokenQuery } from "@/lib/token-api";
 
@@ -37,22 +39,81 @@ function PageSkeleton() {
 function Notice({ title, children, tone }: { title: string; children: React.ReactNode; tone?: "alert" }) {
   return (
     <div className="min-h-[80dvh]">
-      <Card shadow="pink" role={tone === "alert" ? "alert" : undefined} className="max-w-3xl">
-        <Sticker>{title}</Sticker>
-        <div className="mt-4 space-y-3 text-base">{children}</div>
-        <div className="mt-6 border-t-2 border-dashed border-border pt-4">
-          <MintSearch />
-        </div>
-        <p className="mt-4 text-sm text-muted">
-          what we cover: PumpSwap and Meteora DAMM v2 pools, reserve of at least $25,000 ·{" "}
-          <Link to="/track-record" className="text-link underline underline-offset-2">
-            track record
-          </Link>
-        </p>
-      </Card>
+      <NoticeCard title={title} tone={tone} className="max-w-3xl">
+        {children}
+      </NoticeCard>
     </div>
   );
 }
+
+function NoticeCard({
+  title,
+  children,
+  tone,
+  className,
+}: {
+  title: string;
+  children: React.ReactNode;
+  tone?: "alert" | undefined;
+  className?: string;
+}) {
+  return (
+    <Card shadow="pink" role={tone === "alert" ? "alert" : undefined} className={className ?? ""}>
+      <Sticker>{title}</Sticker>
+      <div className="mt-4 space-y-3 text-base">{children}</div>
+      <div className="mt-6 border-t-2 border-dashed border-border pt-4">
+        <MintSearch />
+      </div>
+      <p className="mt-4 text-sm text-muted">
+        what we cover: PumpSwap and Meteora DAMM v2 pools, quoted in SOL, USDC or a tokenized stock, reserve of at least
+        $25,000, 20+ trades in 6 h, forecast at 1, 6, 24 and 72 h after pool creation ·{" "}
+        <Link to="/track-record" className="text-link underline underline-offset-2">
+          track record
+        </Link>
+      </p>
+    </Card>
+  );
+}
+
+/**
+ * No forecast (yet): the live first look (not committed) next to why there is no number. When CoinGecko has no pool
+ * for the token either, or the site is in replay mode, only the notice.
+ */
+function NoForecastYet({ mint, title, message }: { mint: string; title: string; message: string }) {
+  const fl = useQuery(firstLookQuery(mint));
+  const brandNew = (
+    <p className="text-sm text-muted">
+      brand new? we take the first snapshot at hour 1, if the pool is in scope and our collector picked it up.
+    </p>
+  );
+  if (fl.isError && isNoFirstLook(fl.error))
+    return (
+      <Notice title={title}>
+        <p>{message}</p>
+        {fl.error instanceof ApiError && fl.error.code === "not_found" ? (
+          <p className="text-sm text-muted">CoinGecko lists no Solana pool for this token yet either.</p>
+        ) : null}
+        {brandNew}
+      </Notice>
+    );
+  return (
+    <div className="grid min-h-[80dvh] items-start gap-6 md:gap-8 lg:grid-cols-12">
+      <div className="lg:col-span-7">
+        <FirstLook mint={mint} />
+      </div>
+      {/* Notice first on mobile: the first-look card below it changes height as it loads (no layout shift). */}
+      <div className="order-first lg:order-none lg:col-span-5">
+        <NoticeCard title={title}>
+          <p>{message}</p>
+          {brandNew}
+        </NoticeCard>
+      </div>
+    </div>
+  );
+}
+
+/** A pool younger than the first decision point (1 h) gets the first look. */
+const beforeFirstPoint = (createdAt: number) => Date.now() / 1000 - createdAt < 3600;
 
 function TokenPage() {
   const { mint } = Route.useParams();
@@ -87,12 +148,7 @@ function TokenPage() {
           <PageSkeleton />
         ) : q.isError ? (
           q.error instanceof ApiError && q.error.code === "unknown_token" ? (
-            <Notice title="never seen this one">
-              <p>{q.error.message}</p>
-              <p className="text-sm text-muted">
-                If the token is brand new, check back after its first hour: that's when we take the first snapshot.
-              </p>
-            </Notice>
+            <NoForecastYet mint={mint} title="never seen this one" message={q.error.message} />
           ) : q.error instanceof ApiError && q.error.status === 400 ? (
             <Notice title="bad address">
               <p>{q.error.message}</p>
@@ -110,6 +166,8 @@ function TokenPage() {
             <p>{q.data.text}.</p>
             <p className="text-sm text-muted">We show no number for tokens outside the model's scope.</p>
           </Notice>
+        ) : q.data.status === "no_forecast" && beforeFirstPoint(q.data.pool.created_at) ? (
+          <NoForecastYet mint={mint} title="no forecast yet" message={q.data.text} />
         ) : q.data.status === "no_forecast" ? (
           <Notice title="no forecast yet">
             <p>{q.data.text}</p>

@@ -5,13 +5,14 @@ import { CG_CATEGORIES, type CgCategory } from "@rug-actuary/coingecko";
  * Share of CG_RPM_LIMIT a category may use (its own token bucket, checked in addition to the global one). The
  * backfill is capped at half the rate so the forward collector and resolver always keep the other half (ADR 007).
  */
-export const CATEGORY_RPM_SHARE: Partial<Record<CgCategory, number>> = { backfill: 0.5, ui: 0.1 };
+export const CATEGORY_RPM_SHARE: Partial<Record<CgCategory, number>> = { backfill: 0.5, ui: 0.1, ui_first_look: 0.05 };
 
 /**
  * Daily credit caps the gate always applies (callers cannot forget them). `ui` = public, user-triggered calls (wallet
  * view): a burst of distinct lookups stops here instead of eating the collector's budget (security review, 4 Dec).
+ * `ui_first_look` = first looks at untracked tokens (7 Dec): its own cap, so random mints cannot starve the wallet view.
  */
-export const CATEGORY_DAY_CAP: Partial<Record<CgCategory, number>> = { ui: 2000 };
+export const CATEGORY_DAY_CAP: Partial<Record<CgCategory, number>> = { ui: 2000, ui_first_look: 600 };
 
 export type AcquireResult = { ok: true } | { ok: false; retryAfterMs: number } | { ok: false; budgetExceeded: string };
 

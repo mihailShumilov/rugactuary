@@ -326,6 +326,104 @@ describe("token API over D1", () => {
   });
 });
 
+describe("first-look base rate over D1", () => {
+  it("counts resolved 24 h records committed at hour 1 (confirmed commits only)", async () => {
+    const { resetFirstLookMemo } = await import("./first-look");
+    resetFirstLookMemo();
+    const { db, raw } = sqliteD1();
+    const ins = (table: string, row: Record<string, SQLInputValue>) => {
+      const cols = Object.keys(row);
+      raw
+        .prepare(`INSERT INTO ${table} (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`)
+        .run(...Object.values(row));
+    };
+    ins("batches", {
+      batch_id: "b1",
+      kind: "commit",
+      created_at: 1,
+      n: 1,
+      memo: "m",
+      status: "confirmed",
+      block_time: 1,
+    });
+    ins("batches", { batch_id: "b2", kind: "commit", created_at: 1, n: 1, memo: "m", status: "pending" });
+    // 3 hour-1 24 h records (2 dead), one 72 h record, one hour-6 record, one in an unconfirmed batch, one unresolved
+    const rows: Array<[string, string, number, number, string | null, number]> = [
+      ["a", "b1", 1, 24, "dead", 1],
+      ["b", "b1", 1, 24, "dead", 1],
+      ["c", "b1", 1, 24, "alive", 0],
+      ["d", "b1", 1, 72, "dead", 1],
+      ["e", "b1", 6, 24, "dead", 1],
+      ["f", "b2", 1, 24, "dead", 1],
+      ["g", "b1", 1, 24, null, 0],
+    ];
+    for (const [id, batch, off, h, status, died] of rows) {
+      ins("predictions", {
+        id,
+        batch_id: batch,
+        pool_address: `p${id}`,
+        t0: 1,
+        offset_h: off,
+        h,
+        status: "committed",
+        model_hash: "0".repeat(64),
+        feature_version: "F1",
+        label_version: "L1",
+        p_death: 0.4,
+        el_frac: 0,
+        lgd: 0,
+        price_t0: 1,
+        reserve_t0: 1,
+        record_jcs: "{}",
+        leaf_hash: "00",
+      });
+      if (status)
+        ins("outcomes", {
+          prediction_id: id,
+          label_version: "L1",
+          h,
+          status,
+          died,
+          death_time: null,
+          resolved_at: 2,
+          resolve_batch_id: "r",
+        });
+    }
+    const engine = {
+      firstLook: async () => ({
+        ok: true,
+        fetched_at: 1,
+        pools: [
+          {
+            address: "2RYivmd6dVWV446RGksBMFWX4CJgonkUWeZd5s3k1nFc",
+            dex: "pumpswap",
+            quote_mint: null,
+            quote_symbol: null,
+            created_at: Math.floor(Date.now() / 1000) - 600,
+            reserve_usd: null,
+            price_usd: null,
+            tx_h1: null,
+            tx_h6: null,
+            vol_h1_usd: null,
+            vol_h6_usd: null,
+          },
+        ],
+      }),
+    };
+    const allow = { limit: async () => ({ success: true }) };
+    const res = await app.request(
+      "/api/token/9D45aLoVt6eVoRq7119kKp28Msg7AQh8E7T7VRZJpump/first-look",
+      {},
+      { MODE: "live", DB: db, PUBLIC: bucket(), ENGINE: engine, WALLET_LIMITER: allow, API_LIMITER: allow },
+    );
+    expect(res.status).toBe(200);
+    // biome-ignore lint/suspicious/noExplicitAny: untyped JSON body in a test
+    const body: any = await res.json();
+    expect(body.base_rate).toMatchObject({ n: 3, dead: 2, rate: null });
+    resetFirstLookMemo();
+  });
+});
+
 describe("wallet limiter key", () => {
   it("keeps IPv4 and groups IPv6 by /64", async () => {
     const { limiterKeyOf } = await import("./wallet");

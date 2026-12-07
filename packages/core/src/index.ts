@@ -7,6 +7,7 @@ export * from "./confirmatory";
 export * from "./dataset";
 export * from "./evaluation";
 export * from "./features";
+export * from "./first-look";
 export * from "./format";
 export * from "./hash";
 export * from "./jcs";

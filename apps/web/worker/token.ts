@@ -110,7 +110,7 @@ const BudgetParam = BudgetUsd;
 
 let packSource: Promise<TokenSource> | null = null;
 
-async function sourceOf(env: TokenBindings): Promise<TokenSource> {
+export async function sourceOf(env: TokenBindings): Promise<TokenSource> {
   if (env.MODE === "fixtures") {
     packSource ??= import("../../../fixtures/web/token-pack.json").then((m) =>
       packTokenSource(TokenPack.parse(m.default)),
@@ -692,7 +692,7 @@ tokenApp.get("/api/token/:mint", async (c) => {
     throw new ApiFailure(
       404,
       "unknown_token",
-      "We have not seen this token. Rug Actuary only covers new PumpSwap and Meteora pools it discovered itself.",
+      "We have not forecast this token. Rug Actuary only forecasts pools its collector discovered: new PumpSwap and Meteora DAMM v2 pools, quoted in SOL, USDC or a tokenized stock, with a reserve of at least $25,000 and 20+ trades in 6 h, at 1, 6, 24 and 72 h after pool creation.",
     );
   const now = nowS();
   let body: unknown;

@@ -18,6 +18,12 @@ describe("per-client daily key and read-only check (n2, p2)", () => {
     const day = 1_796_284_800;
     const k1 = await clientDailyKey(SECRET, "203.0.113.7", day);
     expect(k1).toMatch(/^build_ip:[0-9a-f]{16}$/);
+    const f1 = await clientDailyKey(SECRET, "203.0.113.7", day, "first_look_ip");
+    expect(f1).toMatch(/^first_look_ip:[0-9a-f]{16}$/);
+    expect(f1?.slice(-16)).toBe(k1?.slice(-16)); // same HMAC, separate counter
+    const db = fakeD1();
+    db.counts.set(`2026-12-03|${f1}`, DAILY_CAPS.first_look_ip);
+    expect(await consumeDailyBudget({ MODE: "live", DB: db }, f1 ?? "", day)).toBe(false);
     expect(k1).not.toContain("203");
     expect(await clientDailyKey(SECRET, "203.0.113.7", day + 86_400)).not.toBe(k1);
     expect(await clientDailyKey(`${SECRET}x`, "203.0.113.7", day)).not.toBe(k1);
