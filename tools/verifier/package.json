@@ -3,6 +3,10 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./verify": "./src/verify.ts",
+    "./program": "./src/program.ts"
+  },
   "bin": {
     "rug-actuary-verify": "./src/cli.ts"
   },

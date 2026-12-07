@@ -23,6 +23,7 @@
     "deploy:engine": "pnpm --filter @rug-actuary/engine run deploy",
     "deploy:web": "pnpm --filter @rug-actuary/web run deploy",
     "verify": "pnpm --filter @rug-actuary/verifier start",
+    "settle:example": "tsx examples/settle-market.ts",
     "fixtures:record": "tsx fixtures/scripts/record.ts",
     "fixtures:token": "tsx fixtures/scripts/gen-token.ts",
     "fixtures:web": "tsx fixtures/scripts/gen-web.ts && biome format --write fixtures/web/pack.json",
