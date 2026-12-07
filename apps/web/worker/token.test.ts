@@ -131,7 +131,7 @@ describe("/api/latest", () => {
     expect(forecasts.map((x) => x.mint).sort()).toEqual([demo.trained, demo.baserate].sort());
     expect(r.rows.slice(0, forecasts.length).every((x) => x.p_death !== null)).toBe(true);
     for (const f of forecasts) {
-      expect(f).toMatchObject({ h: 72, batch_status: "confirmed", note: null });
+      expect(f).toMatchObject({ batch_status: "confirmed", note: null });
       expect(f.model_short).toMatch(/^[0-9a-f]{12}$/);
     }
     for (const n of r.rows.filter((x) => x.p_death === null)) {
@@ -139,9 +139,10 @@ describe("/api/latest", () => {
       expect(n.note).toBeTruthy();
     }
     expect(r.totals.committed_forecasts).toBe(pack.committed.length);
-    // The rates model copies its 24 h table into 72 h: flagged, so the board shows no risk word for it.
-    expect(r.rows.find((x) => x.mint === demo.baserate)?.placeholder).toContain("copy of the 24 h");
-    expect(r.rows.find((x) => x.mint === demo.trained)?.placeholder).toBeNull();
+    // The rates model copies its 24 h table into 72 h (a placeholder): the board leads with the same commit's real
+    // 24 h estimate instead (displayHead); a model with a real 72 h head stays on 72 h.
+    expect(r.rows.find((x) => x.mint === demo.baserate)).toMatchObject({ h: 24, placeholder: null });
+    expect(r.rows.find((x) => x.mint === demo.trained)).toMatchObject({ h: 72, placeholder: null });
   });
   it("takes no query parameters", async () => {
     expect((await get("/api/latest?limit=500")).status).toBe(400);

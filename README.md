@@ -9,11 +9,11 @@ Entry for **Long Tail** (CoinGecko API x Superteam), Trading & Financial Markets
 - Demo with synthetic, labelled fixtures: <https://rug-actuary-web-fixtures.mschumilow.workers.dev>
 - Protocol, methodology, model cards: `docs/protocol.md`, `docs/methodology.md`, `docs/model-card-template.md`
 
-> Status: work in progress, last updated 4 Dec 2026. Items marked **TODO** need real numbers or links from the live
+> Status: work in progress, last updated 7 Dec 2026. Items marked **TODO** need real numbers or links from the live
 > system. Nothing in this file is a result unless it cites a source (`report.json`, a committed batch, or a
-> transaction). **No accuracy or calibration result exists yet and none is claimed.** The live model is M0, a frozen
-> base-rate table; the first trained model is expected around 9 to 10 Dec and the first 7-day outcomes resolve from
-> 10 Dec.
+> transaction). **No accuracy or calibration result exists yet and none is claimed.** The live model is M1 (since 7 Dec), the
+> first trained model, for the 24 h head; its 72 h and 7-day heads are base-rate placeholders. The first 7-day outcomes
+> resolve from 10 Dec.
 
 ### Live numbers (read from the public API on 4 Dec 2026, about 08:30 UTC)
 
@@ -184,7 +184,7 @@ forecast.
   else is descriptive.
 - **M0** is the frozen base-rate predictor (baseline A), built from a pilot cohort and frozen on 3 Dec (about
   20:05 UTC). **M0.1** (`3df0c0342c7e…`, 72 h table from the pilot 72 h labels, 7-day head a copy of it) replaced M0 for new records on 7 Dec 2026, one day late: the protocol set 6 Dec 16:00 UTC. Its `RA1|model` memo confirmed at 06:04:30 UTC on 7 Dec (slot 478478582, [tx](https://solscan.io/tx/4hgboArusjQWNWtG5qPuVDFP8nLLDLfGeG5mebyy39zNdfFfLBDxLj3hK9Sb6PtaAJnWRDRNGmNu8fcqU4eYhnEq)). The delay is a declared deviation, recorded in the hashed model card (`card.m01`, docs/decisions/data/m0.1/): the inputs depend only on windows closed before the cutoff, labels were fetched on 7 Dec, LGD and survivor loss are M0's unchanged. 819 records in 57 batches were committed under M0 between 6 Dec 16:00 UTC and the memo; they stay attributed to M0.
-  The first trained model is targeted for roughly 5 to 10 Dec; it is not trained yet.
+  **M1** (`44d2bbbbf0ac…`, ADR 010, docs/decisions/data/m1/), the first trained model, replaced M0.1 for new records on 7 Dec 2026: LightGBM + isotonic for the 24 h head (train 202 rows, calibration 195 rows with 5 survivals, validation empty so "not yet evaluable"); its 72 h and 7-day heads are baseline A placeholders. Its `RA1|model` memo confirmed on 7 Dec (slot 478508939, [tx](https://solscan.io/tx/2MeZFYXRFSDsRLdjPKAtrZkgcdsyvCr9e4Ufg4PUG2zMUmn4pG9c3h8UPP8Cg2i5wQCDo8igMCJHH5e9d5qartKA)). Most pools get p = 0.999 (shown as ≥98%). M2 is pre-declared for 9 Dec 12:00 UTC with a validation fold; no trained 72 h head is attempted before 15 Dec, so the confirmatory test is expected to use the 24 h fallback.
 - A guard (ADR 009) stops the active model from reverting to a rates model, or a trained head from reverting to
   baseline A, before the analysis time; every committed `model.json` must verify or the result is reported as a
   protocol failure, not as "not evaluable".

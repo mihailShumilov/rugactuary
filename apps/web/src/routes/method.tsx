@@ -140,17 +140,19 @@ function MethodPage() {
 
             <Section id="models" title="models and baselines">
               <p>
-                <strong>The live model is the M0 base-rate model (baseline A):</strong> the observed death rate per
-                head, DEX and decision point, with fallbacks to broader groups when a cell has under 30 rows. It is
-                frozen and hashed, and its probability is stored in every committed forecast. Its 72 h and 7-day heads
-                are copies of the 24 h table and are placeholders, not estimates.
+                <strong>The live model is M1 (since 7 Dec):</strong> gradient-boosted trees with isotonic calibration
+                for the 24 h head, trained on resolved forward records only. Its calibration fold had just 5 surviving
+                pools, so the map has three levels and most pools get p = 0.999, shown as ≥98%. Its 72 h and 7-day heads
+                are copies of its 24 h baseline A and are placeholders, not estimates: a trained 72 h head needs more
+                days of resolved data than exist before 15 Dec. M2 is pre-declared for 9 Dec 12:00 UTC.
               </p>
               <p>
-                A trained model (gradient-boosted trees, with an optional logistic-regression baseline) comes later; it
-                does not exist yet. Baselines are A (base rate), B (logistic regression) and C (the GeckoTerminal GT
-                Score mapped to a probability). A model is only worth shipping if it beats baseline A, and{" "}
-                <strong>if it does not beat baseline A we say so</strong>, with the interval and sample size, and ship
-                the best-calibrated model, which may be baseline A itself.
+                Before M1 the live models were base-rate tables: M0 (from 3 Dec) and M0.1 (from 7 Dec morning), the
+                observed death rate per head, DEX and decision point. Every model is frozen and hashed, and its
+                probability is stored in every committed forecast. Baselines are A (base rate), B (logistic regression)
+                and C (the GeckoTerminal GT Score mapped to a probability). A model is only worth shipping if it beats
+                baseline A, and <strong>if it does not beat baseline A we say so</strong>, with the interval and sample
+                size, and ship the best-calibrated model, which may be baseline A itself.
               </p>
               <p>
                 No reverting: before the analysis time, a base-rate hash cannot be committed after a trained one. Every

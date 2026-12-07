@@ -80,6 +80,8 @@ export const LatestSourceRow = z.object({
   quote: z.string(),
   h: z.literal(72),
   p_death: z.number().nullable(),
+  /** The same commit's 24 h p_death (the board shows it when the model's 72 h head is a placeholder). */
+  p_24: z.number().nullable(),
   t0: Int,
   model_hash: Hex64.nullable(),
   batch_id: z.string().nullable(),
@@ -150,7 +152,9 @@ export function d1TokenSource(db: D1Database, bucket: R2Bucket): TokenSource {
       const rows = await all(
         LatestSourceRow,
         `SELECT pl.base_mint AS mint, pl.dex_id AS dex, pl.quote_kind AS quote, p.h, p.p_death, p.t0,
-           p.model_hash, p.batch_id, NULL AS note
+           p.model_hash, p.batch_id, NULL AS note,
+           (SELECT q.p_death FROM predictions q WHERE q.batch_id = p.batch_id AND q.pool_address = p.pool_address
+              AND q.t0 = p.t0 AND q.h = 24 AND q.status = 'committed') AS p_24
          FROM predictions p
          JOIN batches b ON b.batch_id = p.batch_id AND b.kind = 'commit' AND b.status = 'confirmed'
          JOIN pools pl ON pl.pool_address = p.pool_address AND pl.in_scope = 1
@@ -325,6 +329,11 @@ export function packTokenSource(pack: TokenPack): TokenSource {
       const rows = pack.pools
         .map((pool): LatestSourceRow => {
           const c = pack.committed.find((r) => r.pool === pool.pool_address && r.h === 72);
+          const c24 = c
+            ? pack.committed.find(
+                (r) => r.pool === pool.pool_address && r.h === 24 && r.batch_id === c.batch_id && r.t0 === c.t0,
+              )
+            : undefined;
           const point = pack.points.find((p) => p.pool === pool.pool_address);
           const note = c
             ? null
@@ -337,6 +346,7 @@ export function packTokenSource(pack: TokenPack): TokenSource {
             quote: pool.quote_kind,
             h: 72,
             p_death: c?.p_death ?? null,
+            p_24: c24?.p_death ?? null,
             t0: c?.t0 ?? pool.created_at,
             model_hash: c?.model_hash ?? null,
             batch_id: c?.batch_id ?? null,

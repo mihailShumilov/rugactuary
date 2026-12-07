@@ -104,8 +104,8 @@ export function HomeBoard() {
           {fixtures
             ? `the four demo tokens of the offline pack: two with a synthetic forecast, two showing why a token gets no number. ${t?.committed_forecasts ?? 0} synthetic forecasts in ${t?.commit_batches ?? 0} demo batches, nothing on-chain.`
             : t
-              ? `newest committed 72 h forecasts, one per token; each links to its report. ${t.committed_forecasts.toLocaleString("en-US")} forecasts committed in ${t.commit_batches.toLocaleString("en-US")} ${t.commit_batches === 1 ? "batch" : "batches"} on Solana so far.`
-              : "newest committed 72 h forecasts, one per token. Each links to its full report."}
+              ? `newest committed forecasts, one per token (72 h, or 24 h while the model's 72 h head is a placeholder); each links to its report. ${t.committed_forecasts.toLocaleString("en-US")} forecasts committed in ${t.commit_batches.toLocaleString("en-US")} ${t.commit_batches === 1 ? "batch" : "batches"} on Solana so far.`
+              : "newest committed forecasts, one per token. Each links to its full report."}
         </Takeaway>
         {q.isPending ? (
           <div role="status" aria-label="Loading latest forecasts">

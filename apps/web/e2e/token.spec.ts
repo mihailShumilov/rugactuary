@@ -66,6 +66,11 @@ test("rates model: sizing unavailable, base-rate cell instead of drivers, placeh
   const api = await (await page.request.get(`/api/token/${demo.baserate}`)).json();
   expect(api.losses.caveat).toMatch(/too low/);
   await expect(page.getByText(/Base-rate cell used/)).toBeVisible();
+  // the page leads with the real 24 h head; the 72 h placeholder is one tab away and flagged
+  await expect(
+    page.getByRole("tablist", { name: "Forecast horizon" }).getByRole("tab", { selected: true }),
+  ).toContainText("24");
+  await page.getByRole("tablist", { name: "Forecast horizon" }).getByRole("tab", { name: /72/ }).click();
   await expect(page.getByText(/placeholder head/)).toBeVisible();
   await expect(page.getByText(/Not enough lookalikes yet/)).toBeVisible();
 });
@@ -131,12 +136,14 @@ test("sizing leads with the odds-driven loss, offers average-loss presets with t
 test("a base-rate placeholder head is not given a risk word", async ({ page }) => {
   await page.goto(`/t/${demo.baserate}`);
   const hero = page.getByRole("region", { name: "Death risk" });
+  await hero.getByRole("tablist", { name: "Forecast horizon" }).getByRole("tab", { name: /72/ }).click();
   await expect(hero.getByText("base-rate placeholder").first()).toBeVisible();
   await expect(hero.getByText(/death risk/)).toHaveCount(0);
+  // the board leads with the same commit's real 24 h estimate, so it is not flagged as a placeholder
   await page.goto("/");
   const row = page.getByRole("region", { name: "latest forecasts" }).locator(`a[href="/t/${demo.baserate}"]`);
-  await expect(row.getByText("base-rate placeholder", { exact: true })).toBeVisible();
-  await expect(row.getByText(/death risk/)).toHaveCount(0);
+  await expect(row.getByText("base-rate placeholder", { exact: true })).toHaveCount(0);
+  await expect(row.getByText(/dead within 24 h/)).toBeVisible();
 });
 
 test("an invalid address has no copy or explorer buttons and the not-seen card says what is covered", async ({

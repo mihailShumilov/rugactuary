@@ -21,6 +21,7 @@ The odds a long-tail Solana token dies, and the most you should put in, written 
 - Example token page: https://rugactuary.com/t/<mint> (pick a fresh one from the home page before submitting)
 - Blink preview (our Solana Action rendered first-party): https://rugactuary.com/blink/<mint>
 - Track record (every forecast committed, then resolved): https://rugactuary.com/track-record
+- First look at any Solana token, even minutes old (live pool facts + coverage checklist): https://rugactuary.com/t/<any mint>
 - GitHub: https://github.com/mihailShumilov/rugactuary (MIT)
 - Survival-market feed for builders: https://rugactuary.com/builders and `GET https://rugactuary.com/api/markets`
 - Pitch video: TODO (script: docs/release/video-script.md)
@@ -43,12 +44,12 @@ What it does today:
   signs and refuses anything above the cap or failing simulation. A first-party Blink preview renders it.
 - A public track record with calibration, Brier, log loss and AUC, split by model hash.
 
-Where it stands, honestly: the live model is still a base-rate table (the same probability for every token in a
-cell), frozen before the first forecast. On 918 resolved 24-hour forecasts (879 scored, 802 deaths) its Brier
-score is 0.081 (95% CI 0.063–0.100) and its AUC is 0.55: it is calibrated to the base rate but barely ranks
-tokens, as a base rate should. A trained model is pre-registered to replace it; if it does not beat the base
-rate on the forward record, the site will say so. On 7 Dec the pre-specified M0.1 rate table replaced it (one day
-late; the delay is disclosed in the protocol report).
+Where it stands, honestly: until 7 Dec the live model was a base-rate table (the same probability for every token in a
+cell), frozen before the first forecast. On 918 resolved 24-hour forecasts (879 scored, 802 deaths) its Brier score
+was 0.081 (95% CI 0.063–0.100) and its AUC 0.55: calibrated to the base rate but barely ranking tokens. On 7 Dec the
+first trained model (M1, gradient-boosted trees) went live for the 24-hour question; it was trained on only about
+400 resolved records, so it is coarse (most tokens get ≥98%). Whether it beats the base rate is decided by a test
+pre-registered on-chain for 15 Dec; until then every number is descriptive, and if it does not win, the site says so.
 
 Why Solana: the receipts are Solana memos (cheap enough to commit every 15 minutes), the capped buy is a Solana
 Action signed in the user's own wallet, and the long tail being priced lives on Solana DEXs.

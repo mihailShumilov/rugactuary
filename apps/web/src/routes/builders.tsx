@@ -162,9 +162,11 @@ function BuildersPage() {
           <CardTitle id="caveats-title">honest caveats</CardTitle>
           <ul className="mt-3 max-w-3xl list-disc space-y-2 pl-5 text-sm">
             <li>
-              The live model is a base-rate table: the same probability for every pool in a cell. Its 24 h Brier score
-              is about the best constant guess and its AUC is about 0.55, so treat p(dead) as a base rate, not as
-              pool-level insight. Current numbers are on the{" "}
+              Since 7 Dec the live model is M1, a first trained model (gradient-boosted trees) for the 24 h question,
+              calibrated on only 5 surviving pools, so most pools get p ≥ 0.98. Its 72 h and 7-day answers are still
+              base-rate placeholders. Before it, base-rate tables (M0, M0.1) scored about as well as the best constant
+              guess. Whether M1 beats the base rate is decided on the forward record on 15 Dec; current numbers are on
+              the{" "}
               <Link to="/track-record" className="text-link underline underline-offset-2">
                 track record
               </Link>

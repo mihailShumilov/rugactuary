@@ -196,6 +196,21 @@ async function resolveContext(source: TokenSource, mint: string): Promise<Ctx> {
 const featureValues = (f: Record<string, number | null> | null): number[] =>
   F1_FEATURES.map((n) => f?.[n] ?? Number.NaN);
 
+/**
+ * The head the page leads with: the protocol's primary head (72 h) unless it is a placeholder (a copy of a shorter
+ * head's baseline A, e.g. M1's) while the loss head has a real estimate; then the loss head, which also feeds sizing.
+ * Display only: the confirmatory test's head order (§7) does not change.
+ */
+export function displayHead(
+  heads: ReadonlyArray<{ h: 24 | 72 | 168; placeholder: string | null }>,
+  lossHead: 24 | 72 | 168,
+): 24 | 72 | 168 {
+  const primary = heads.find((x) => x.h === PRIMARY_HEAD);
+  if (primary && primary.placeholder === null) return PRIMARY_HEAD;
+  const loss = heads.find((x) => x.h === lossHead);
+  return loss && loss.placeholder === null ? lossHead : PRIMARY_HEAD;
+}
+
 // ---------- sizing / slippage ----------
 
 type Ok = Extract<Ctx, { kind: "ok" }>;
@@ -630,7 +645,7 @@ async function buildReport(
     reserve_t0: rec72.reserve_t0,
     price_t0: rec72.price_t0,
     heads,
-    primary_h: PRIMARY_HEAD,
+    primary_h: displayHead(heads, lossHead),
     model: { hash: ctx.model.model_hash, kind: ctx.model.kind, loss_head: lossHead, note },
     losses: {
       lgd: pred.lgd,
@@ -747,19 +762,28 @@ tokenApp.get("/api/token/:mint/size", async (c) => {
   return c.json(SizeResponse.parse(body));
 });
 
-/** Home board: newest committed in-scope forecasts (72 h head), one per token. No query parameters. */
+/**
+ * Home board: newest committed in-scope forecasts, one per token: the 72 h head, or the 24 h head of the same commit
+ * when the model's 72 h head is a placeholder and its 24 h head is not (displayHead). No query parameters.
+ */
 const LATEST_ROWS = 12;
 tokenApp.get("/api/latest", async (c) => {
   if (Object.keys(c.req.query()).length > 0)
     throw new ApiFailure(400, "bad_request", "This endpoint takes no query parameters.");
   const source = await sourceOf(c.env);
   const snap = await source.latest(LATEST_ROWS);
-  const placeholders = new Map<string, string | null>();
+  const placeholders = new Map<string, { h72: string | null; lead24: boolean }>();
   for (const r of snap.rows) {
     if (r.model_hash === null || placeholders.has(r.model_hash)) continue;
     const model = await modelFor(source, r.model_hash);
-    placeholders.set(r.model_hash, model ? (cardPlaceholders(model)["72"] ?? null) : null);
+    const ph = model ? cardPlaceholders(model) : {};
+    placeholders.set(r.model_hash, { h72: ph["72"] ?? null, lead24: ph["72"] !== undefined && ph["24"] === undefined });
   }
+  const shown = (r: (typeof snap.rows)[number]) => {
+    const m = r.model_hash === null ? undefined : placeholders.get(r.model_hash);
+    if (m?.lead24 && r.p_24 !== null) return { h: 24 as const, p_death: r.p_24, placeholder: null };
+    return { h: r.h, p_death: r.p_death, placeholder: m?.h72 ?? null };
+  };
   const body = LatestResponse.safeParse({
     generated_at: nowS(),
     mode: modeOf(c),
@@ -769,14 +793,13 @@ tokenApp.get("/api/latest", async (c) => {
       symbol: null,
       dex: r.dex,
       quote: r.quote,
-      h: r.h,
-      p_death: r.p_death,
+      ...(({ h, p_death }) => ({ h, p_death }))(shown(r)),
       t0: r.t0,
       model_short: r.model_hash?.slice(0, 12) ?? null,
       batch_id: r.batch_id,
       batch_status: r.batch_id === null ? "none" : "confirmed",
       note: r.note,
-      placeholder: r.model_hash === null ? null : (placeholders.get(r.model_hash) ?? null),
+      placeholder: shown(r).placeholder,
     })),
   });
   if (!body.success) throw new ApiFailure(500, "schema_mismatch", "Response failed its schema");
