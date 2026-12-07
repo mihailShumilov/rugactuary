@@ -28,12 +28,13 @@ The odds a long-tail Solana token dies, and the most you should put in, written 
 
 ## Description (paste)
 
-Most new Solana tokens die within days. Traders size into them with no number for that risk. Rug Actuary gives
+Most new Solana tokens collapse or go quiet within days. Traders size into them with no number for that risk. Rug Actuary gives
 one: for a pool on PumpSwap or Meteora it publishes the probability the token is dead at hour 24, hour 72 and
 day 7, the expected loss next to the loss if it dies, and the largest position that keeps the loss if it dies
 under a limit you choose. Every forecast is written to Solana in a Merkle-committed memo batch every 15 minutes,
-before its outcome exists, and every outcome is resolved and committed the same way, so the track record cannot
-be edited after the fact. Each token page gives the command to check its forecast with our verifier CLI.
+before its outcome exists, and every outcome is resolved and committed the same way, so committed records cannot
+be edited after the fact (which decision points get a forecast is set by published scope rules; skips are counted
+on /status). Each token page gives the command to check its forecast with our verifier CLI.
 
 What it does today:
 - Token page: death probability per horizon, a sizing calculator, entry and exit slippage, a data x-ray of the
@@ -46,7 +47,8 @@ What it does today:
 
 Where it stands, honestly: until 7 Dec the live model was a base-rate table (the same probability for every token in a
 cell), frozen before the first forecast. On 918 resolved 24-hour forecasts (879 scored, 802 deaths) its Brier score
-was 0.081 (95% CI 0.063–0.100) and its AUC 0.55: calibrated to the base rate but barely ranking tokens. On 7 Dec the
+was 0.081 (95% CI 0.063–0.100), about what a constant at the observed death rate scores (≈0.080), and its AUC
+0.55: no skill beyond the base rate. On 7 Dec the
 first trained model (M1, gradient-boosted trees) went live for the 24-hour question; it was trained on only about
 400 resolved records, so it is coarse (most tokens get ≥98%). Whether it beats the base rate is decided by a test
 pre-registered on-chain for 15 Dec; until then every number is descriptive, and if it does not win, the site says so.
@@ -54,13 +56,16 @@ pre-registered on-chain for 15 Dec; until then every number is descriptive, and 
 Why Solana: the receipts are Solana memos (cheap enough to commit every 15 minutes), the capped buy is a Solana
 Action signed in the user's own wallet, and the long tail being priced lives on Solana DEXs.
 
-Theme: a resolution feed for prediction markets on token survival. Every forecast is a binary question
+Theme: a resolution-oracle feed for prediction markets on token survival (we do not run a market). Every forecast is a binary question
 ("is this token dead at hour 24 / 72 / day 7?") with a committed probability, and every outcome is committed on
 Solana in a Merkle batch before it can be edited. `GET /api/markets` lists open and resolved questions with the
 commit and resolve transactions and proofs, so a market can settle YES / NO / void against an outcome anyone can
 verify (`pnpm verify outcomes <batch>`), and can use our probability as a reference price. The outcome is our
 published label (L1), not an on-chain fact about the token; /builders says so. We do not run a market or perps
-ourselves.
+ourselves. Honest limits a market must price in: "dead" under L1 includes going quiet (about 83% of resolved
+24-hour deaths in the latest 200 questions were inactivity, sometimes with the price up), and questions asked in a
+pool's first hour sit near 90–99% YES; questions asked at hour 24 or later are far less one-sided
+(`?min_offset_h=24`). A settlement script that verifies each outcome on-chain is in `examples/settle-market.ts`.
 
 What was built during the hackathon: everything; the survival-market feed and /builders page were added on
 7 Dec for this track. The repository started on 2 Dec 2026; all code, the protocol,

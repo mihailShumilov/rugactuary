@@ -1,7 +1,8 @@
 # Rug Actuary
 
 Survivorship-free risk pricing for long-tail Solana tokens: the probability a pool is in a soft-dead state within a
-stated horizon, the price of being wrong, and the most you should put in.
+stated horizon, the price of being wrong, and a position size that caps what you lose if it dies (the cap is your
+choice; it does not use the probability unless you also set an average-loss limit, see Sizing).
 
 Entry for **Long Tail** (CoinGecko API x Superteam), Trading & Financial Markets track.
 
@@ -9,31 +10,34 @@ Entry for **Long Tail** (CoinGecko API x Superteam), Trading & Financial Markets
 - Demo with synthetic, labelled fixtures: <https://rug-actuary-web-fixtures.mschumilow.workers.dev>
 - Protocol, methodology, model cards: `docs/protocol.md`, `docs/methodology.md`, `docs/model-card-template.md`
 
-> Status: work in progress, last updated 7 Dec 2026. Items marked **TODO** need real numbers or links from the live
-> system. Nothing in this file is a result unless it cites a source (`report.json`, a committed batch, or a
-> transaction). **No accuracy or calibration result exists yet and none is claimed.** The live model is M1 (since 7 Dec), the
-> first trained model, for the 24 h head; its 72 h and 7-day heads are base-rate placeholders. The first 7-day outcomes
-> resolve from 10 Dec.
+> Status: work in progress, last updated 7 Dec 2026. Nothing in this file is a result unless it cites a source
+> (`report.json` via `/api/track-record`, a committed batch, or a transaction). **No claim of accuracy or
+> calibration is made.** The live model is M1 (since 7 Dec), the first trained model, for the 24 h head only; its 72 h
+> and 7-day heads are base-rate placeholders. M1 itself has no resolved outcome yet. The first 7-day outcomes resolve
+> from 10 Dec.
 
-### Live numbers (read from the public API on 4 Dec 2026, about 08:30 UTC)
+### Live numbers (read from the public API on 7 Dec 2026, 13:00 UTC)
 
-Source: `GET https://rugactuary.com/api/status`, `/api/track-record`, `/api/cohorts`. These are counts, not
-performance.
+Source: `GET https://rugactuary.com/api/status`, `/api/track-record`, `/api/latest`. These are counts, not performance.
 
 | Item | Value |
 |---|---|
-| Active model | M0 (baseline A, base rates), hash `8d82a06770da9b090d4d0a5e517c76b94b9c4bd147c47cd16276c7a72091249f` |
-| Commit batches on mainnet | 42 |
-| Committed forecast records | 240 (80 decision points x 3 heads) |
-| Resolve batches / resolved records | 0 / 0 (no outcome is known yet, so no Brier score exists) |
-| Decision points | 87 done, 16,156 pending, 17,805 skipped (out of scope or not predicted) |
-| Out of scope by reason | reserve below $25,000: 16,879; quote not wSOL/USDC: 210; activity: 70 |
-| Predictable but not committed | no model at the time: 470; job error: 164; trades budget cap: 13; late: 1 |
-| Cohort survival curves (`/api/cohorts`) | none yet (no cohort has 30 resolved rows) |
-| CoinGecko credits spent since 2 Dec | 9,637 (collector 6,390 on 4 Dec so far, 3,106 on 3 Dec) |
+| Active model | M1, hash `44d2bbbbf0ace26821294dc94bdbf27d0be55a2f4166fa057d203c6484495610` (M0 and M0.1 are listed on `/track-record`) |
+| Commit batches on mainnet | 350 |
+| Resolve batches on mainnet | 80 |
+| Committed forecast records | 4,458 (one per head: 24 h, 72 h, 7 d) |
+| Resolved records | 1,203 in total: 24 h 1,052 (965 dead, 87 alive), 72 h 151 (139 dead, 12 alive), 7 d 0 |
+| Committed per head | 24 h 1,486, 72 h 1,486, 7 d 1,486 (8 more in flight each) |
+| Decision points | 1,494 done, 22,267 pending, 75,527 skipped (out of scope or not predicted) |
+| Out of scope by reason | reserve below $25,000: 73,309; quote not wSOL/USDC: 795; activity: 712 |
+| Predictable but not committed | no model at the time: 470; job error: 164; trades budget cap: 76; late: 1 |
+| CoinGecko credits spent since 2 Dec | 49,407 in total (collector 6,918 and resolver 391 on 7 Dec so far; 12,481 collector credits on 6 Dec) |
 
-<!-- TODO: badges (CI, live site, latest commit tx) once the repo is public -->
+All 1,203 resolved records were made under M0; M0.1 and M1 have none yet.
+
+<!-- TODO: badges (CI, live site, latest commit tx) -->
 <!-- TODO: 20-second GIF of the token page -->
+<!-- TODO: demo video link (YouTube/Loom), added at submission -->
 
 ## Quick start (offline, no keys)
 
@@ -80,28 +84,58 @@ not a statement about intent, fraud or scams. All probabilities are shown as **R
 | Route | Content |
 |---|---|
 | `/` | landing, mint search, "latest forecasts" board (`/api/latest`) |
-| `/t/:mint` | risk hero (probability with horizon and cohort), sizing calculator, slippage curve, graveyard (cohort survival curve), red flags (drivers), data x-ray (source and timestamp of each number), receipts (the on-chain commit behind the forecast) |
-| `/track-record` | committed batches, per head and per model hash: due, committed, skipped, resolved, Brier next to baselines, reliability diagram, the confirmatory test once it exists. On 4 Dec it shows counts only (0 resolved) |
+| `/t/:mint` | for a token with no forecast (untracked or brand new) a "first look": live pool facts, a scope checklist and the cohort base rate, labelled "not a forecast"; for a forecast token: risk hero (probability with horizon and cohort), sizing calculator, slippage curve, graveyard (cohort survival curve), red flags (drivers), data x-ray (source and timestamp of each number), receipts (the on-chain commit behind the forecast) |
+| `/track-record` | committed batches, per head and per model hash: due, committed, skipped, resolved, Brier with interval, reliability diagram, the confirmatory test once it exists; "insufficient sample" where the protocol minimum is not met |
+| `/builders` | resolution-oracle feed: every forecast as a yes/no question with its committed outcome (`GET /api/markets`), with how to settle against it and verify it |
 | `/status` | collector and committer state, active model, decision points by state, CoinGecko credit spend |
 | `/cohorts` | cohort survival curves (`/api/cohorts`); empty until a cohort has enough resolved rows |
 | `/method` | the method in the app, mirroring `docs/methodology.md` |
 | `/wallet` | paste an address (`/wallet#<address>`, `POST /api/wallet`) and see its token holdings ranked by expected loss |
 | `/og/t/<mint>.png` | share card for a token page |
-| `/blink/<mint>` | the token's Solana Action rendered as a Blink by this site (`/blink` takes a mint) |
+| `/blink`, `/blink/<mint>` | Blink preview: the token's Solana Action rendered by this site (`/blink` takes a mint) |
 | `/api/actions/size/<mint>` | Solana Action for a capped buy (see below) |
 
 The methodology text is `docs/methodology.md`; the binding protocol is `docs/protocol.md`.
 
-**Known flaw of the live model.** M0 is a base rate: every token in the same cell gets the same probability, and its
-loss figures are too low for pools that die quietly or by losing liquidity (they keep their last traded price, so
-they count as almost no loss). The token API returns this as a caveat and the page tells you not to use those loss
-figures. See `docs/model-card-m0.md`.
+**Known flaws of the live model (M1, ADR 010, `docs/decisions/010-m1-first-trained-model.md`).** M1 replaced the M0 base rate on 7 Dec. Read
+these before using any number:
+
+- The 24 h head is LightGBM + isotonic trained on **202 rows**. Its calibration fold has **195 rows with 5
+  survivals**, so most pools get p = 0.999, shown as "at least 98%". The probability barely separates pools.
+- The 72 h and 7-day heads are baseline A placeholders (base rates copied from the 24 h pilot), not estimates.
+- The validation fold is **empty**: M1 is "not yet evaluable". No evidence yet that it does better than a base rate.
+- **M2 is pre-declared for 9 Dec 12:00 UTC**, with a validation fold. There is no rollback to a rates model before 15 Dec
+  (ADR 009). M1 may well lose the 24 h fallback test against baseline A, and we will publish that result either way.
+- Loss figures from base-rate models were too low for pools that die quietly (they keep their last traded price, so
+  they count as almost no loss); the token API returns that as a caveat. See `docs/model-card-m0.md`.
+
+### What "dead" means
+
+The label (L1, `docs/methodology.md` section 4) is: **price collapse, or reserve collapse, or inactivity**. A pool
+that goes quiet is dead even if the token still trades somewhere else, and sometimes even with the price up. In the
+latest 200 resolved 24 h questions (`GET /api/markets?state=resolved&limit=200`, read 7 Dec 2026 13:00 UTC), **189
+were deaths, and 157 of those 189 were inactivity** (`outcome.death_reason` = `inactive`), 32 were price, 11 were alive.
+Death is not loss: a pool that stops trading usually leaves you holding a token you can still sell at about the last
+price, which is why the expected loss on the site is much lower than P(dead). The tail loss is shown next to it for
+that reason. It is not a statement about intent, fraud or scams.
+
+### For builders: resolution feed
+
+`/builders` and `GET /api/markets?state=open|resolved&h=24|72|168&limit=N&cursor=...` (no key, CORS open; also
+`offset_h`, `min_offset_h`, `max_p` filters) list every forecast as a yes/no question: committed probability, the
+commit and the outcome with its resolve batch. A market settles YES when the outcome says `died`, NO when not,
+void when `unresolvable`; settle only on outcomes in a confirmed resolve batch and check it with
+`pnpm verify outcomes <resolve_batch_id>`. Outcomes are our label L1 applied to CoinGecko data, not an on-chain fact:
+verifiable, not trustless. `examples/settle-market.ts` is a working settlement consumer: for each resolved question it
+proves the committed prediction against its `RA1|commit` memo, rebuilds the resolve batch root against its
+`RA1|resolve` memo (committer address pinned), checks the commit predates the outcome, and prints YES / NO / VOID
+(`pnpm settle:example --limit 5`; see `examples/README.md`).
 
 ### Sizing
 
 Input: **"max I can lose if it dies" T** (1 to 1,000 USD) and an optional **"average loss I'm ok with" B**. The
 size is `S* = max S <= min(T, S_cap)` such that the 90th-percentile loss stays within T and, if B is set, the
-expected loss `EL(S*)` stays within B (ADR 005, revision 2). The page shows "in a bad death (90th pct) you lose"
+expected loss `EL(S*)` stays within B (ADR 005, revision 2). The cap limits what you lose if the token dies; it does not say the token will not die. The page shows "in a bad death (90th pct) you lose"
 next to the expected loss, never one without the other.
 
 To be plain about it: **with T alone, the probability does not change the size.** `S*` equals `min(T, S_cap)`
@@ -281,9 +315,8 @@ are defined and tested but not called by the engine, and spend no credits.
 
 Budgets: credits are budgeted per category (probe, collector, resolver, ui, backfill) with a hard cap
 (`CG_CREDIT_HARD_CAP` 400,000), a daily soft cap (`CG_DAILY_SOFT_CAP` 30,000), a per-minute limit and a reserve kept
-for judging. Observed collector spend was 3,106 credits on 3 Dec and 6,390 on 4 Dec by about 08:30 UTC (`/api/status`); it will
-rise once decision points are resolved at full load (the pre-launch estimate in ADR 002 is about 7,100 per day, with
-wide uncertainty). Live figures are on `/status`; **TODO: record the figure at submission**.
+for judging. Observed collector spend (`/api/status`, 7 Dec 13:00 UTC): 3,106 credits on 3 Dec, 14,612 on 4 Dec, 10,932 on 5 Dec, 12,481 on 6 Dec,
+6,918 on 7 Dec so far; 49,407 credits in total since 2 Dec (the pre-launch estimate in ADR 002 was about 7,100 per day). Live figures are on `/status`; **TODO: record the final figure at submission**.
 
 ## How Solana is used
 
@@ -302,21 +335,35 @@ test are described in `docs/methodology.md`; the binding text is `docs/protocol.
 
 ## Results
 
-**None yet (4 Dec 2026): 0 outcomes resolved, 0 resolve batches.** To be generated from `report.json` and the committed batches, per head and per model hash, with
-baselines A, B and C shown next to the model. Until then no accuracy or calibration result is claimed anywhere.
+Interim and descriptive (protocol section 7); read from `GET /api/track-record` on 7 Dec 2026, 13:00 UTC. Nothing here is
+the confirmatory test, which runs once on 15 Dec 00:00 UTC, and nothing here supports a claim that a model beats a baseline.
+"Constant at observed rate" is the Brier of predicting the cell's own observed death rate for every row,
+`d(1-d)`; it is computed after the fact from the same rows, so it is a reference a forecaster could not have
+used, not a published baseline. Brier: lower is better; 95% interval is the pool bootstrap.
 
-| Head | Model hash | Rows | Pools | Deaths | Brier | Brier A | Brier B | Brier C | Status |
+| Head | Model hash | Rows | Pools | Deaths | Brier (95% CI) | Constant at observed rate | AUC (95% CI) | ECE | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| 24 h | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| 72 h (primary) | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO |
-| 168 h | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | not yet evaluable before 15 Dec |
+| 24 h | M0 `8d82a067…` | 879 | 731 | 802 | 0.0812 (0.0635 to 0.1000); by commit day 0.0715 to 0.1626 | 0.0799 | 0.554 (0.520 to 0.577) | 0.072 | descriptive; sample minimum met |
+| 24 h | M0.1 `3df0c034…` | 0 | 0 | 0 | n/a | n/a | n/a | n/a | no data (22 committed, none resolved) |
+| 24 h | M1 `44d2bbbb…` | 0 | 0 | 0 | n/a | n/a | n/a | n/a | no data (62 committed, none resolved) |
+| 72 h | M0 `8d82a067…` | 151 resolved | 139 | 139 | not published | 0.0732 (from counts) | n/a | n/a | insufficient sample (needs 200 rows, 100 pools, 20 deaths and 20 survivals) |
+| 72 h | M0.1, M1 | 0 | 0 | 0 | n/a | n/a | n/a | n/a | no data |
+| 7 d | all | 0 | 0 | 0 | n/a | n/a | n/a | n/a | no data; first outcomes from 10 Dec |
 
-Confirmatory test (15 Dec 00:00 UTC): **TODO, not run yet.** If the model does not beat baseline A, this README
-says so, with the interval and the sample size.
+Reading it: the M0 24 h Brier interval contains the constant-at-observed-rate value, and the AUC is close to chance, as
+expected from a base-rate table (every pool in a cell gets the same p). The rows are dominated by deaths (802 of
+879, 91%), mostly inactivity (see "What dead means"), so a low Brier here mostly reflects how common death is in this
+population. The metrics rows (879) are the scored subset of the 1,052 resolved 24 h records in the counts. The 72 h row
+reports counts only because it does not meet the protocol minimum. Survivals in the 24 h row: 77. M1 and M0.1 are not
+evaluated on any outcome yet.
+
+Confirmatory test (15 Dec 00:00 UTC): **not run yet.** If the model does not beat baseline A, this README says so, with
+the interval and the sample size.
 
 ## Limitations
 
-- **M0 is a placeholder predictor.** M0 is baseline A (frozen base rates). Its 24 h head comes from a pilot cohort;
+- **M1 is trained on 202 rows and not yet validated.** See "Known flaws of the live model".
+- **M0 was a placeholder predictor.** M0 is baseline A (frozen base rates). Its 24 h head comes from a pilot cohort;
   its 72 h and 7-day heads are copies of the 24 h table and are expected, not guaranteed, to understate those rates
   (protocol section 5). The 7-day number is not an estimate of the 7-day rate until a model trained on 7-day labels
   exists.
@@ -326,11 +373,11 @@ says so, with the interval and the sample size.
   windows only begin to close around 10 Dec. A head with fewer than 100 validation pools is reported as "not yet
   evaluable".
 - **Small samples.** A metric is published as a result only with >= 200 resolved rows from >= 100 pools with >= 20
-  deaths and >= 20 survivals. Otherwise it is labelled "insufficient sample". Current sample sizes (4 Dec 2026): 0 resolved rows, so every head reads "no data".
+  deaths and >= 20 survivals. Otherwise it is labelled "insufficient sample". Current sample sizes (7 Dec 2026): 24 h M0 879 scored rows (sample met), 72 h 151 resolved (insufficient sample), 7 d none.
 - **Pilot deviations.** The M0 24 h table was estimated on a pilot cohort with declared deviations from L1
   (protocol section 5): narrower activity screen, `price_ref` from the latest price at capture, no majors
   denylist, one OHLCV attempt.
-- **Out-of-sample status:** none yet, nothing is resolved (the confirmatory test runs on 15 Dec 00:00 UTC). If the model does not beat
+- **Out-of-sample status:** nothing resolved under a trained model yet (the confirmatory test runs on 15 Dec 00:00 UTC). If the model does not beat
   baseline A, this README will say so.
 - **Population.** Only pools that megafilter lists at creation, on two DEXes, with reserve >= $25,000 and >= 20
   trades in 6 h. No Raydium or Orca. Out-of-scope tokens get no probability.
@@ -343,8 +390,8 @@ says so, with the interval and the sample size.
 - **Residual buy-guard risks** (ADR 008): daily caps are check-then-count, and only the owner field of token
   accounts is checked on swap accounts.
 - **Not submitted to the Dialect registry yet.**
-- **M0 loss figures are not usable.** See "Known flaw of the live model" above and `docs/model-card-m0.md`.
-- **Wallet view** ranks holdings by the M0 expected loss, so it inherits the M0 limits above.
+- **Base-rate loss figures are not usable.** See "Known flaws of the live model" above and `docs/model-card-m0.md`.
+- **Wallet view** ranks holdings by the M0 expected loss, so it inherits the model limits above.
 - Not financial advice.
 
 ## Built during the hackathon
@@ -369,11 +416,26 @@ Cloudflare resources (D1, R2, Queues, Durable Object) and deploy steps: BUILD_SP
 
 ## Screenshots
 
-TODO: 2-4 screenshots or GIFs (token page, track record, wallet view, verifier run).
+Taken from the app at 1440 px. Images marked synthetic come from the offline fixtures demo, which shows its
+"synthetic demo data" banner; nothing in them is real. The first one is production.
+
+![Builders page on production (live)](docs/img/builders-live-1440.png)
+*`/builders` on https://rugactuary.com (live mode).*
+
+![First look for a token with no forecast (synthetic demo)](docs/img/first-look-synthetic-1440.png)
+*`/t/<mint>` first look for an untracked or new token (synthetic fixture).*
+
+![Resolved questions feed (synthetic demo)](docs/img/builders-resolved-synthetic-1440.png)
+*`/builders`, resolved questions, API examples and caveats (synthetic fixture; the receipts column says "demo data").*
+
+![Blink preview (synthetic demo)](docs/img/blink-preview-synthetic-1440.png)
+*`/blink` preview page (synthetic fixture).*
+
+TODO: verifier run screenshot and demo video link.
 
 ## Credits and attribution
 
 Data provided by [CoinGecko](https://www.coingecko.com/en/api). On-chain data provided by GeckoTerminal.
 Probabilities and sizing are **Rug Actuary estimates**, not CoinGecko data. Not financial advice.
 
-License: [MIT](LICENSE). Copyright (c) 2026 Mihail Shumilov.
+License: MIT. The repository is public (mirror `rugactuary`).
