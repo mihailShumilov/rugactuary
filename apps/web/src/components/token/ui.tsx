@@ -188,8 +188,8 @@ export type RiskLevel = { word: string; text: string; bar: string };
 
 /**
  * Risk word for a death probability over the horizon shown next to it (24 h, 72 h or 7 d): low < 10%, elevated 10-30%,
- * high >= 30%. Always rendered beside the number and the horizon, never color alone. Documented in the design-system
- * skill; these are display bands, not model outputs, and say nothing about intent (soft death is not a scam label).
+ * high >= 30%. Always rendered beside the number and the horizon, never color alone. Documented in the design system
+ * notes; these are display bands, not model outputs, and say nothing about intent (soft death is not a scam label).
  */
 export { RISK_BANDS };
 

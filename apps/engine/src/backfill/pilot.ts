@@ -120,7 +120,7 @@ export async function pilotReport(db: D1Database, runId: string) {
   const precisions = applied.map((o) => o.precision).filter((x): x is number => x !== null);
   const precision = precisions.length ? Math.min(...precisions) : null;
 
-  // Diagnostics (model-critic minors): developer coverage and anomalous-trade share by label.
+  // Diagnostics (model review minors): developer coverage and anomalous-trade share by label.
   const devNull = await n(
     `SELECT COUNT(DISTINCT bp.pool_address) AS n FROM backfill_pools bp
      JOIN backfill_points pt ON pt.pool_address = bp.pool_address

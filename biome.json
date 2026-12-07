@@ -10,12 +10,9 @@
     "includes": [
       "**",
       "!**/*.md",
-      "!!.claude",
-      "!.mcp.json",
       "!**/routeTree.gen.ts",
       "!**/worker-configuration.d.ts",
       "!!ml",
-      "!!.agents",
       "!!**/migrations/meta",
       "!!docs",
       "!!tools/probe/scripts",

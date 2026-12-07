@@ -39,9 +39,6 @@ __pycache__/
 .vscode/*
 !.vscode/extensions.json
 
-# claude local
-.claude/settings.local.json
-
 # tanstack router cache
 .tanstack/
 

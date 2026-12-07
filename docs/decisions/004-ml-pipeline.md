@@ -1,7 +1,7 @@
 # ADR 004 — Offline ML pipeline: placeholder heads, inner hold-out, frozen configs, losses
 
 Date: 2026-12-03. Status: accepted (implementation). Basis: protocol P1 §5–§7 (which wins on any conflict),
-BUILD_SPEC §7.5–§7.8, the model-critic review of `feat/ml-pipeline` (A1–A4) and the sizing review (B2, B3).
+BUILD_SPEC §7.5–§7.8, the adversarial model review of `feat/ml-pipeline` (A1–A4) and the sizing review (B2, B3).
 
 ## Decisions
 

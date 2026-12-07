@@ -1,7 +1,7 @@
 # ADR 008 — Blink, capped in-app buy and the RPC proxy
 
 Date: 2026-12-03. Status: accepted (implementation). Basis: BUILD_SPEC §10, §12, §13, ADR 004 (rule S1), ADR 005, ADR 006 (token screen), the
-`solana-actions` skill. Versions verified on 3 Dec 2026: `@solana/kit` 8.6.0, `@solana/kit-plugin-wallet` 0.23.0,
+internal Solana Actions notes. Versions verified on 3 Dec 2026: `@solana/kit` 8.6.0, `@solana/kit-plugin-wallet` 0.23.0,
 `@solana/kit-plugin-rpc` 0.23.0, `@solana/react` 8.6.0, `@solana-program/memo` 0.16.0,
 `@solana-program/compute-budget` 0.20.0; Solana Actions spec 2.4 (`solana-developers/solana-actions`,
 `packages/actions-spec`); Jupiter Swap API v2 `/swap/v2/build` and Price API v3 (developers.jup.ag). Program ids
@@ -17,7 +17,7 @@ have no LGD_p90), when the token is out of scope, when there is no current estim
 no buy is offered."), and POST returns 422. **Staleness:** an estimate older than 6 h (`asOf − t0 >
 MAX_ESTIMATE_AGE_S`, a constant in `packages/core/src/sizing.ts`) is refused the same way (`stale_estimate`: "the
 latest Rug Actuary estimate is N h old (limit 6 h): the pool has moved since, so no capped buy."). This replaced the
-earlier `asOf − t0 ≤ h` rule (revision 3 Dec, judge review): S* is computed from reserve_t0 and p at t0, and a
+earlier `asOf − t0 ≤ h` rule (revision 3 Dec, cold rubric review): S* is computed from reserve_t0 and p at t0, and a
 long-tail pool can lose most of its reserve within hours, so a 72 h-old reserve must not size a buy now. The token
 page applies the same rule: its sizing carries `stale` and `age_s`, shows the numbers for reference with a "stale"
 notice, and offers no buy. In fixtures `asOf` is the frozen pack's `now`. Consequence: a token gets a buy only within
@@ -32,7 +32,7 @@ buttons read "$50 max loss if it dies · ape $X (capped)". S\* ≤ T always (ADR
 labelled "in a bad death (90th pct)" in the Blink description, the confirm message and the buy panel. `POST /api/buy/build` takes `max_loss_usd` and optional
 `avg_loss_usd` (strict schema: the old `budget_usd` is refused, not silently reinterpreted).
 
-**Live drift check** (model-critic, 3 Dec). S\* is sized on reserve_t0 and price_t0; the 6 h staleness rule bounds
+**Live drift check** (model review, 3 Dec). S\* is sized on reserve_t0 and price_t0; the 6 h staleness rule bounds
 their age but a long-tail pool can collapse within minutes. After Jupiter's route is validated and before any further
 RPC work, the server reads the token's mint decimals (one `getMultipleAccounts`; owner must be Token or Token-2022)
 and computes the live price the route implies: (lamports in × SOL/USD) / (tokens out). That price includes the

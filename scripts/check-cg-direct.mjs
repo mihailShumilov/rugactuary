@@ -3,15 +3,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
 const root = new URL("..", import.meta.url).pathname;
-const allowed = [
-  "packages/coingecko/",
-  "docs/",
-  "scripts/check-cg-direct.mjs",
-  ".claude/",
-  "CLAUDE.md",
-  ".env.example",
-  ".mcp.json",
-];
+const allowed = ["packages/coingecko/", "docs/", "scripts/check-cg-direct.mjs", ".env.example"];
 const skip = new Set([
   "node_modules",
   ".git",

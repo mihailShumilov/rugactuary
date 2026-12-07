@@ -113,7 +113,7 @@ export const defaultDeps: BuyDeps = {
   now: () => Math.floor(Date.now() / 1000),
 };
 
-// Jupiter free key ≈ 1 RPS: SOL price cached 30 s, builds 15 s per (mint, lamports, taker) (solana-actions skill).
+// Jupiter free key ≈ 1 RPS: SOL price cached 30 s, builds 15 s per (mint, lamports, taker) (ADR 008).
 const PRICE_TTL_MS = 30_000;
 const BUILD_TTL_MS = 15_000;
 let priceCache: { at: number; px: SolPrice } | null = null;
@@ -241,7 +241,7 @@ export async function prepareCappedBuy(
     const market = quote.market;
     if (!market) throw new BuyFailure(500, "bad_state", "no market for a sized quote.");
     const built = await buildCappedBuy({
-      // Model-critic: S* was sized on reserve_t0 / price_t0; refuse when the live route says the pool has collapsed.
+      // Model review: S* was sized on reserve_t0 / price_t0; refuse when the live route says the pool has collapsed.
       checkBuild: async (b) => {
         const decimals = await readMintDecimals(rpc, req.mint);
         if (decimals === null)

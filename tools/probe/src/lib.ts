@@ -1,5 +1,5 @@
 /**
- * Probe harness for data-scout (BUILD_SPEC §6.7). Node only, category "probe".
+ * Probe harness for the data probe (BUILD_SPEC §6.7). Node only, category "probe".
  * The API key comes from the environment (`pnpm probe` loads it with --env-file); it is never printed.
  * Every call is appended to .probe/ledger.jsonl; raw bodies go to .probe/raw/ (gitignored).
  * A credit cap across all probe sessions is enforced from the ledger (PROBE_CREDIT_CAP, default 2000).

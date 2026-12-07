@@ -376,4 +376,4 @@ TODO: 2-4 screenshots or GIFs (token page, track record, wallet view, verifier r
 Data provided by [CoinGecko](https://www.coingecko.com/en/api). On-chain data provided by GeckoTerminal.
 Probabilities and sizing are **Rug Actuary estimates**, not CoinGecko data. Not financial advice.
 
-License: TODO. No license file is committed yet; MIT is planned, pending the owner's decision.
+License: [MIT](LICENSE). Copyright (c) 2026 Mihail Shumilov.

@@ -36,7 +36,7 @@ export const CONFIRMATORY_VERIFY_DEADLINE = CONFIRMATORY_ANALYSIS_AT + 12 * 3600
 
 /** BUILD_SPEC §11.2: the label is the state at the window end. */
 /**
- * Display bands for a death probability over the horizon shown next to it (design-system skill): low < 10%,
+ * Display bands for a death probability over the horizon shown next to it (design system): low < 10%,
  * elevated 10-30%, high >= 30%. Words, not color alone; "death risk", never "rug risk" (soft death is not a scam label).
  */
 export const RISK_BANDS = { elevated: 0.1, high: 0.3 } as const;

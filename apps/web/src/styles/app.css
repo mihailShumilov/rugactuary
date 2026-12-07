@@ -7,7 +7,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
- * "Holo Sticker Drop" tokens (design-system skill). Light ("holo") is the default; dark ("ink") keeps the same token
+ * "Holo Sticker Drop" tokens (design system). Light ("holo") is the default; dark ("ink") keeps the same token
  * names and sticker language. Components use Tailwind utilities generated from these tokens only, never raw hex.
  */
 :root {

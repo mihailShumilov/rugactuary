@@ -135,7 +135,7 @@ reach reserve ≥ $25k with activity; ~10–30 trade pages per pool over 72 h (�
 | Window-end observations + re-checks (≤ 2 `poolsMulti` per tick) | ~200 |
 | **Total** | **~7,100** |
 
-Removing the activity pre-screen (model-critic B1) makes the estimate exceed the ~6.5k/day collector budget
+Removing the activity pre-screen (model review B1) makes the estimate exceed the ~6.5k/day collector budget
 (BUILD_SPEC §6.3) by ~10 %, with wide uncertainty: trade pages dominate (ADR 001 measured 6 to > 32 pages per pool
 per 72 h) and the count of reserve ≥ $25k pools that are inactive is not measured. The extra cost is limited
 because out-of-scope jobs stop after trades (no tokenInfo / liquidity). Levers if `/status` shows > 6.5k/day on
@@ -184,7 +184,7 @@ before use.
 
 ## Conflicts noticed (not edited)
 
-- `.claude/skills/rug-model/SKILL.md` still describes the old label (window `[s, s+7d]`, "zero trades in last
+- The internal model notes still describe the old label (window `[s, s+7d]`, "zero trades in last
   48 h"); protocol P1 §3 (three heads, < $100 volume over I(H)) is what the code follows.
 - BUILD_SPEC §7.3 `dev_sold_frac` "(0 if no dev buys)" vs protocol §4 "NaN if no dev buys": protocol followed.
 - BUILD_SPEC §6.6 A.3b "tokenInfo first time per mint; cached" vs protocol §4 "GT Score fetched fresh at each
@@ -199,7 +199,7 @@ M0.1 was pre-specified for 6 Dec 16:00 UTC (protocol §5) and was not built then
 observations written by the engine cron, latest 6 Dec 13:00 UTC; OHLCV fetched on 7 Dec with `before_timestamp = e`,
 one attempt per row, 508 credits). The 24 h table uses all 254 pilot rows (M0's 36 labels kept as labelled on
 3 Dec; a relabel of them agreed 36/36 and was discarded). LGD and survivor loss are copied from M0
-(`--losses-from`, "Nothing else changes"). model-critic: FIX-THEN-SHIP, then SHIP. Hash `3df0c0342c7e…`; memo
+(`--losses-from`, "Nothing else changes"). Adversarial model review: FIX-THEN-SHIP, then SHIP. Hash `3df0c0342c7e…`; memo
 `RA1|model|3df0c034…|8d82a06770da` confirmed 7 Dec 06:04:30 UTC, slot 478478582, tx
 `4hgboArusjQWNWtG5qPuVDFP8nLLDLfGeG5mebyy39zNdfFfLBDxLj3hK9Sb6PtaAJnWRDRNGmNu8fcqU4eYhnEq`. 819 records (57 batches) were committed under M0 between the cutoff and the memo; they stay attributed to M0.
 `MODEL_HASH` switched in engine and web right after the memo. Full deviation text: `card.m01` in

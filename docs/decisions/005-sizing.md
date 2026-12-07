@@ -1,6 +1,6 @@
 # ADR 005 — Sizing: expected loss over both outcomes
 
-Date: 2026-12-03. Status: accepted, revised the same day (revision 2: two limits, see the end). Basis: BUILD_SPEC §7.8–§7.10, protocol P1 §3, model-critic review of
+Date: 2026-12-03. Status: accepted, revised the same day (revision 2: two limits, see the end). Basis: BUILD_SPEC §7.8–§7.10, protocol P1 §3, adversarial model review of
 `feat/core-math`.
 
 ## Context
@@ -33,7 +33,7 @@ Tail(S) = S·[ slip_in(S) + (1 − slip_in(S))·( LGD_p90 + (1−LGD_p90)·slip_
 Properties (fast-check tests in `packages/core/src/sizing.test.ts`): EL non-decreasing in S, LGD and p; S*
 non-decreasing in B and reserve, non-increasing in p, ≤ S_cap; Tail ≥ EL (see the loss-ordering rule below).
 
-**Loss ordering is enforced, not assumed** (model-critic re-review). Cohort tables can come out with LGD < Ls⁺ or
+**Loss ordering is enforced, not assumed** (adversarial model re-review). Cohort tables can come out with LGD < Ls⁺ or
 LGD_p90 < LGD in thin cells. Sizing uses `LGD_eff = max(LGD, Ls⁺)` in EL and `LGD_p90_eff = max(LGD_p90, LGD_eff)`
 in Tail, and returns `lossesAdjusted = true` when either was raised. With this, EL is non-decreasing in p and
 Tail ≥ EL for any LGD, LGD_p90 and Ls; both are unconditional property tests.
@@ -51,14 +51,14 @@ borrowed from another model, cohort or default.
 
 ## Consequences
 
-Sizing numbers change for every token; none were published before this ADR. Model-critic must pass again before
+Sizing numbers change for every token; none were published before this ADR. The adversarial model review must pass again before
 sizing numbers appear in the UI.
 
 ## Revision 2 (3 Dec 2026): two limits, the max loss binds
 
 ### Problem
 
-A cold judge review found the input "risk budget (usd I can lose)" sized by expected loss (`EL(S) ≤ B`). With
+A cold rubric review found the input "risk budget (usd I can lose)" sized by expected loss (`EL(S) ≤ B`). With
 B = $50 and p = 0.44 (LGD 0.85, LGD_p90 0.97, Ls 0.15, reserve_t0 $40k, fee 0.25%) it suggested about $107 and
 "if it dies you lose ≈ $104": twice what the user said they could lose. The label promised a cap on the loss; the
 math capped only the average.
@@ -70,7 +70,7 @@ Two limits. The formulas for EL and Tail are unchanged (compounding slippage, `L
 - **T, "max I can lose if it dies"**, is the primary input and always binds, as a hard cap on the position:
   `S* ≤ T`. A position can lose at most what was put in, so T holds in every outcome, not only up to the 90th
   percentile. (The first draft of this revision used `Tail(S*) ≤ T` alone; with LGD_p90 = 0.97 that allowed
-  S* = $51.53 for T = $50, so a total loss would exceed T. Model-critic flagged it as a blocker.)
+  S* = $51.53 for T = $50, so a total loss would exceed T. The model review flagged it as a blocker.)
 - **B, "average loss I'm ok with"**, is optional and not set by default. When set, `EL(S*) ≤ B` too.
 
 ```
@@ -109,7 +109,7 @@ example (LGD 0.85, LGD_p90 0.97, Ls 0.15, reserve_t0 $40k, fee 0.25%, S_cap $800
 So under the default (T only), the model's p shows in the expected-loss figure and in the hero odds, not in the size.
 The UI states this next to the numbers ("your max loss sets this size: the most you can lose is what you put in, so
 the size equals your max loss whatever the odds … the odds of death show in the expected loss, not in the size") and
-always shows EL next to the bad-death loss (CLAUDE.md rule 6). Users who want p to shrink the size set B. This is a
+always shows EL next to the bad-death loss (BUILD_SPEC §16.2 rule 6). Users who want p to shrink the size set B. This is a
 deliberate trade: the number the user types is the most they can lose, and a size that "uses the model" more would
 break that promise.
 
@@ -124,5 +124,5 @@ not set; `S*(T, B) ≤ S*(T)` and `≤ S*(B)`; EL and Tail non-decreasing in S; 
 - Every displayed size changes. For the review example the size drops from $107.28 (EL rule, B $50) to $50.00 (T $50).
 - The landing page's invented sample (`sample-hero.tsx`) uses the table's first row (S\* $50.00, EL $23.16, bad death
   $48.51).
-- Model-critic reviewed the first draft (math correct; S ≤ T added as above, labels changed, live drift check added
+- The adversarial model review covered the first draft (math correct; S ≤ T added as above, labels changed, live drift check added
   in ADR 008).

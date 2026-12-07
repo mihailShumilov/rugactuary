@@ -1,6 +1,6 @@
 # ADR 007 — Backfill (M3): point-in-time rows for past pools, L1-PI labels, dataset export
 
-Date: 2026-12-03 (revised after the security and model-critic reviews the same day). Status: implemented, **not
+Date: 2026-12-03 (revised after the security and adversarial model reviews the same day). Status: implemented, **not
 run** (no CoinGecko credits spent; a live run is the human's decision). Basis: protocol P1 (which wins on any
 conflict and is not changed by this ADR), BUILD_SPEC §6.6 C / D, §7.1–§7.5, ADR 001 (survivorship, reserve
 reconstruction), ADR 002 (forward collector), ADR 003 (label code), ADR 004 (ML pipeline).

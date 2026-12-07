@@ -2,7 +2,7 @@
  * Pure assembly of a capped buy (BUILD_SPEC §10.1 step 4): Jupiter `/build` instructions → v0 message with
  *   [CU limit (ours), CU price (Jupiter's, clamped), setup…, swap, cleanup?, other…, Memo]
  * lookup tables read on-chain (checked against Jupiter's `addressesByLookupTableAddress`), blockhash from `blockhashWithMetadata`, fee payer = taker.
- * The result is UNSIGNED: the server never signs a user transaction (CLAUDE.md rule 5).
+ * The result is UNSIGNED: the server never signs a user transaction (BUILD_SPEC §16.2 rule 5).
  *
  * Jupiter's response is untrusted input and is validated before use: mints, ExactIn amount equal to our capped
  * lamports, slippage not above ours, min out within that slippage, no signer other than the taker, no tip

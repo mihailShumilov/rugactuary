@@ -328,7 +328,7 @@ export function limitsText(d: Pick<BuySizing, "maxLossUsd" | "avgLossUsd">): str
   return d.avgLossUsd === null ? t : `${t}, ${formatUsd(d.avgLossUsd)} average loss`;
 }
 
-/** Blink / summary line: P, S*, EL and Tail with the estimate label (BUILD_SPEC §10.1, CLAUDE.md rule 6). */
+/** Blink / summary line: P, S*, EL and Tail with the estimate label (BUILD_SPEC §10.1, BUILD_SPEC §16.2 rule 6). */
 export function buySummary(d: Extract<BuyDecision, { ok: true }>): string {
   return (
     `${headLabel(d.h)} ${formatPctInt(d.p)} · max size for ${limitsText(d)}: ${formatUsdCents(d.sStar)} · ` +

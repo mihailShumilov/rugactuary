@@ -1,4 +1,4 @@
-"""Model-critic fixes (ADR 004): placeholder heads, purged inner hold-out with a fallback, calibration class
+"""Model review fixes (ADR 004): placeholder heads, purged inner hold-out with a fallback, calibration class
 minimum, committed-p scoring, ledger location."""
 
 import dataclasses

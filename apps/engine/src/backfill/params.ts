@@ -135,7 +135,7 @@ export async function forwardCutoff(db: D1Database): Promise<number | null> {
  * Window checks at start (full mode): pools must still be listed by megafilter (≤ max_age_h, ADR 001 §3), old
  * enough to label, and created before the forward collector started. Slices with slice_start + 1 h > cutoff are
  * trimmed: from the cutoff on the forward table already holds the population, and sampling only the pools it
- * does not hold would bias the backfill (model-critic item 2).
+ * does not hold would bias the backfill (model review item 2).
  */
 export function planRun(p: BackfillParams, now: number, cutoff: number | null): RunPlan {
   if (p.credit_cap <= 0)

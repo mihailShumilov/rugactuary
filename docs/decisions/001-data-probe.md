@@ -1,6 +1,6 @@
 # ADR 001 — Day-1 data go/no-go probe (Milestone M1)
 
-Date: 2026-12-02. Scout: data-scout. Network `solana`. All calls via `packages/coingecko` (category `probe`); the key is never printed. Scripts: `tools/probe/scripts/m1-*.ts|py`. Derived data only is committed under `docs/decisions/data/` (no raw API bodies).
+Date: 2026-12-02. Scout: data probe. Network `solana`. All calls via `packages/coingecko` (category `probe`); the key is never printed. Scripts: `tools/probe/scripts/m1-*.ts|py`. Derived data only is committed under `docs/decisions/data/` (no raw API bodies).
 
 ## Summary
 
@@ -190,7 +190,7 @@ Concrete scope thresholds (§7.1 ⟨M1⟩ values; to put in `docs/protocol.md`):
 
 - **Plan B** accepted: forward data only, heads 24 h / 72 h / 7 d; the backfill budget (45k) moves to the forward collector (85k total).
 - Scope reserve threshold: **≥ $25,000** at t0; activity ≥ 20 trades in 6 h; age 1 h – 7 d.
-- Edits 1–12 below are applied to BUILD_SPEC.md and the coingecko-data skill; protocol.md P1 draft updated.
+- Edits 1–12 below are applied to BUILD_SPEC.md and the internal CoinGecko client notes; protocol.md P1 draft updated.
 - Follow-ups: re-query the baseline snapshot on 3 Dec and on 9–10 Dec; check that pruned pools stay fetchable via `poolsMulti`/OHLCV.
 
 ## Proposed BUILD_SPEC edits (old -> new)
@@ -206,7 +206,7 @@ Concrete scope thresholds (§7.1 ⟨M1⟩ values; to put in `docs/protocol.md`):
 9. §7.4: replace body with "Not used in v1. ADR 001 measured median abs error 83% for the trade-flow reconstruction and PumpSwap has no initial `add` liquidity event. Reserves are observed forward only. `reserve_reconstructed` is always false."; also update §7.2 `reserve_s` wording ("observed").
 10. §7.3 `reserve_growth`: "reserve_t0 / reserve at creation" -> "reserve_t0 / first observed reserve (forward: `reserve` at the 1 h snapshot)". Reserve at creation is not observable for older pools.
 11. §7.2/§6.6 B: resolver text "plus reserve reconstruction (§7.4) or the observed reserve (`poolsMulti`) at maturity" -> "observed reserve (`poolsMulti`) at maturity (check on 10 Dec whether `poolsMulti` still returns pools that megafilter has dropped; if not, label by OHLCV + trades only)".
-12. `.claude/skills/coingecko-data/SKILL.md`: `trades/range: from/to required` -> "from/to required, unix seconds".
+12. Internal CoinGecko client notes: `trades/range: from/to required` -> "from/to required, unix seconds".
 
 ## Not determined / follow-ups
 

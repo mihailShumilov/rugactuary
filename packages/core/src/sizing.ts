@@ -11,7 +11,7 @@
  *   S*      = max S ∈ [0, S_cap] with Tail(S) ≤ T and, when B is set, EL(S) ≤ B   (binary search)
  *
  * Two limits (ADR 005, revision 2): T = "max I can lose if it dies" is the primary input and always binds; B =
- * "average loss I'm ok with" is optional (null = not set). Hard constraint S ≤ T (model-critic): a position can lose
+ * "average loss I'm ok with" is optional (null = not set). Hard constraint S ≤ T (model review): a position can lose
  * at most what was put in, so "max I can lose" holds for any outcome, not only at LGD_p90. Since Tail(S) ≤ S, the
  * Tail ≤ T check is then implied; it is kept as a guard. With only T set, S* = min(T, S_cap) whatever p is: p shows
  * in EL(S*) and in the odds, not in the size.

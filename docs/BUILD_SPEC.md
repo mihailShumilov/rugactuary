@@ -1,4 +1,4 @@
-# Rug Actuary — Build Spec for Claude Code
+# Rug Actuary — Build Spec
 
 > **Survivorship-free risk pricing for long-tail Solana tokens.**
 > The probability it dies, the price of being wrong, and the most you should put in.
@@ -6,21 +6,21 @@
 Entry for **Long Tail** (CoinGecko API × Superteam, Solana), **Trading & Financial Markets** track.
 Hard deadline: **15 Dec 2026 23:59 UTC**. Internal submission target: **15 Dec, 14:00 Kyiv**.
 
-This file is the single source of truth for building the project with Claude Code. Phase 0 (§17) turns this spec into the repo scaffold, `CLAUDE.md`, agents, skills, hooks and MCP config. After Phase 0, `CLAUDE.md` + `.claude/` carry the rules. This file stays in `docs/BUILD_SPEC.md` as the reference.
+This file is the single source of truth for building the project. Phase 0 (§17) turns this spec into the repo scaffold. The engineering rules every change follows are in §16. This file stays in `docs/BUILD_SPEC.md` as the reference.
 
 ---
 
-## 0. How to use this document (for Claude Code)
+## 0. How to use this document
 
 1. Read the whole file once before writing code.
-2. Execute **Phase 0** (§17.1) exactly: create the files whose full contents are given in §16. Do not paraphrase them.
+2. Execute **Phase 0** (§17.1) exactly and follow the rules in §16.
 3. Then follow the milestones in §18 in order. Each milestone has a **Definition of Done (DoD)**. Do not start the next milestone until the DoD passes or the human explicitly says to skip.
 4. When this spec and reality disagree (an endpoint behaves differently, a package API changed), **reality wins**:
-   - verify via MCP docs servers / Context7;
+   - verify against the official docs;
    - update the relevant section of `docs/BUILD_SPEC.md`;
    - log the decision in `docs/decisions/NNN-title.md` (ADR, 10 lines max).
 5. Anything marked **[VERIFY]** was not live-tested when this spec was written. Test it before building on it.
-6. Language: code, comments, docs, commits, UI copy — **English**. The human talks to you in Russian; answer in Russian.
+6. Language: code, comments, docs, commits, UI copy — **English**.
 
 ---
 
@@ -240,9 +240,7 @@ rug-actuary/
 │  ├─ methodology.md            # public methodology & limitations
 │  ├─ model-card.md
 │  └─ decisions/                # ADRs
-├─ .claude/                     # agents, skills, hooks, settings (see §16)
 ├─ .github/workflows/           # ci.yml, deploy.yml, train-check.yml
-├─ CLAUDE.md
 ├─ README.md
 ├─ .env.example                 # documents every env var; no values
 ├─ biome.json  turbo.json  pnpm-workspace.yaml  package.json  tsconfig.base.json
@@ -536,7 +534,7 @@ backfill_progress(slice_key TEXT PK, status TEXT, pools INTEGER, updated_at INTE
 
 ### 6.7 Day-1 data go/no-go checklist (Milestone M1)
 
-The **data-scout** agent runs this with the real key and writes `docs/decisions/001-data-probe.md` with numbers.
+The data probe runs this with the real key and writes `docs/decisions/001-data-probe.md` with numbers.
 
 1. Exact DEX ids for PumpSwap and Meteora DAMM v2 (`dexesList`).
 2. Megafilter backfill reachability:
@@ -906,7 +904,7 @@ Output is human-readable and also JSON (`--json`). The README shows a one-liner 
     - `--risk-mid #F5B841` (uncertain);
     - `--risk-high #F0506E` (likely dies).
   - Interpolate in OKLCH for continuous values.
-  - Validate contrast (WCAG AA) for every text/background pair; use the `dataviz` skill palette validator.
+  - Validate contrast (WCAG AA) for every text/background pair with a palette validator.
 - **Motion:** Motion library; 150–250 ms ease-out for state changes; count-up on the hero number (respect `prefers-reduced-motion`); no infinite animations.
 - **Components:** shadcn/ui primitives — Button, Card, Tabs, Tooltip, Popover, Dialog, Sheet, Slider, Input, Badge, Table, Skeleton, Sonner toasts, Command (search).
   - Custom: `RiskHero`, `SizingCalculator`, `SlippageCurve`, `ReliabilityDiagram`, `SurvivalCurve`, `DriverList`, `DataXray`, `CommitReceipt`, `TrackRecordStrip`, `AddressChip`, `Attribution`.
@@ -995,7 +993,7 @@ On-demand cost control for `/api/token/:mint`:
 ---
 
 ## 13. Security & compliance
-- **Secrets:** Cloudflare secrets only; `.dev.vars` gitignored; `.env.example` lists names; `gitleaks` in pre-commit (lefthook) and CI; Claude Code hook blocks reading `.dev.vars`/`.env`.
+- **Secrets:** Cloudflare secrets only; `.dev.vars` gitignored; `.env.example` lists names; `gitleaks` in pre-commit (lefthook) and CI.
 - **Committer wallet:** dedicated keypair, ≤ 0.05 SOL, used only for Memo; never reused for anything else; balance alert.
 - **Input validation:** Zod on every route; base58 address check (32 bytes); budget bounds; reject unknown query params.
 - **Headers:**
@@ -1017,7 +1015,7 @@ On-demand cost control for `/api/token/:mint`:
 | Workers integration | `@cloudflare/vitest-pool-workers` (Miniflare) | queue consumer end-to-end with fixtures → D1 rows; committer builds a correct Memo tx (no send, mocked RPC); resolver labels; Actions GET/POST schema; RPC proxy allowlist |
 | ML | pytest | dataset loading, split purging (no overlap), calibration monotonic, export schema, golden generation |
 | E2E | Playwright | `/`, `/t/:mint` (fixtures mode), wallet with a mocked Wallet Standard provider, Blink GET/POST via `dial.to`-like client stub, track-record verify flow |
-| Visual | Playwright screenshots at 375 / 768 / 1440 px, dark & light | token page, landing, track record; diffs reviewed by `ui-reviewer` agent |
+| Visual | Playwright screenshots at 375 / 768 / 1440 px, dark & light | token page, landing, track record; diffs reviewed in a visual review |
 | Perf/a11y | Lighthouse CI + axe | budgets in §11.4 |
 
 Coverage target: `core` ≥ 90% lines; others ≥ 70%.
@@ -1046,58 +1044,16 @@ Coverage target: `core` ≥ 90% lines; others ≥ 70%.
 
 ---
 
-## 16. Claude Code setup (create these files verbatim in Phase 0)
+## 16. Engineering rules
 
-### 16.1 External skills & MCP servers (the human runs these once, in the repo root)
-
-```bash
-# CoinGecko: Agent Skill + live-data MCP + docs MCP (from the Long Tail Builder Kit)
-npx skills add coingecko/skills -g -y
-claude mcp add --transport http coingecko https://mcp.pro-api.coingecko.com/mcp
-claude mcp add --transport http coingecko-docs https://docs.coingecko.com/mcp
-
-# Solana Foundation: MCP + dev skill
-claude mcp add --transport http solana-mcp https://mcp.solana.com/mcp
-npx skills add https://github.com/solana-foundation/solana-dev-skill
-
-# Cloudflare: API MCP (OAuth in browser) + docs MCP + skills plugin
-claude mcp add --transport http cloudflare https://mcp.cloudflare.com/mcp
-claude mcp add --transport http cloudflare-docs https://docs.mcp.cloudflare.com/mcp
-#   then inside Claude Code:  /plugin marketplace add cloudflare/skills   (install the Workers skills it lists)
-
-# Jupiter docs MCP, Context7 (library docs), Playwright (browser for visual QA)
-claude mcp add --transport http jupiter-docs https://developers.jup.ag/mcp
-claude mcp add --transport http context7 https://mcp.context7.com/mcp
-claude mcp add playwright -- npx @playwright/mcp@latest
-```
-
-**[VERIFY]**
-- the CoinGecko MCP auth flow on first use;
-- the exact Jupiter MCP path;
-- whether the Anthropic `frontend-design` plugin is available in your Claude Code. If it is, install it; the project's `design-system` skill below takes precedence where they conflict.
-
-The same servers are also committed as project config in `.mcp.json` (§16.4) so that collaborators get them.
-
-### 16.2 `CLAUDE.md` (repo root)
-
-~~~~markdown
-# Rug Actuary — Claude Code project rules
-
-Survivorship-free risk pricing for long-tail Solana tokens. Hackathon: Long Tail (CoinGecko × Superteam), Trading track.
-Deadline 15 Dec 2026 23:59 UTC; we submit 15 Dec 14:00 Kyiv. Full spec: docs/BUILD_SPEC.md (read the relevant section before any task).
-
-## Talk & write
-- Talk to the human in Russian. Write code, comments, docs, commits, UI copy in English.
-- Before a multi-file change: state a 3–7 line plan, then do it. Ask only when a decision is irreversible or genuinely ambiguous.
-
-## Architecture map
+### 16.1 Architecture map
 - apps/engine — Cloudflare Worker: cron, queues, BackfillWorkflow, CoinGeckoGate (DO), committer, resolver.
 - apps/web — Vite+React SPA + Hono Worker: /api, /actions (Blink), /og, /api/rpc proxy.
 - packages/core — PURE TS (no I/O): features, labels, model inference, sizing, slippage, merkle, jcs, metrics, cohorts.
 - packages/coingecko — the ONLY CoinGecko client. packages/solana — memo, tx assembly, actions, verify. packages/db — Drizzle schema.
 - ml/ — Python (uv) offline training → model.json + golden.json. tools/verifier — public CLI.
 
-## Golden rules (never break)
+### 16.2 Golden rules (never break)
 1. Every CoinGecko call goes through packages/coingecko → CoinGeckoGate. No direct fetch to pro-api.coingecko.com anywhere else.
 2. No look-ahead: features use only data with timestamp ≤ t0. Current-state fields never feed a past t0. Feature code lives only in packages/core/src/features.ts.
 3. Never edit history: committed batches, protocol, label/feature versions and model hashes are immutable. Changes = new version + new on-chain memo.
@@ -1107,18 +1063,20 @@ Deadline 15 Dec 2026 23:59 UTC; we submit 15 Dec 14:00 Kyiv. Full spec: docs/BUI
 7. Attribution on every data view: "Data provided by CoinGecko" / "On-chain data provided by GeckoTerminal". Our numbers are labelled "Rug Actuary estimate".
 8. Solana: @solana/kit + kit plugins + @solana/react only. Never @solana/web3.js v1 or wallet-adapter.
 
-## Commands
-- pnpm dev            # web (Vite + Worker) on :5173, MODE from .dev.vars
-- pnpm dev:engine     # wrangler dev for engine with --test-scheduled (curl /__scheduled?cron=*/15+*+*+*+*)
-- pnpm demo           # web in MODE=fixtures, fully offline, no keys
-- pnpm test           # vitest (all packages)   | pnpm test:workers  # miniflare pool tests
-- pnpm e2e            # playwright              | pnpm lint / pnpm typecheck
-- pnpm db:generate / pnpm db:migrate:local / pnpm db:migrate:remote (ask first)
-- pnpm verify batch <id>   # verifier CLI
-- cd ml && uv run rugml {pull,train,evaluate,export,golden}
-- Deploy: pnpm deploy:engine then pnpm deploy:web (ask first; CI normally deploys)
+### 16.3 Commands
+```bash
+pnpm dev            # web (Vite + Worker) on :5173, MODE from .dev.vars
+pnpm dev:engine     # wrangler dev for engine with --test-scheduled (curl /__scheduled?cron=*/15+*+*+*+*)
+pnpm demo           # web in MODE=fixtures, fully offline, no keys
+pnpm test           # vitest (all packages)   | pnpm test:workers  # miniflare pool tests
+pnpm e2e            # playwright              | pnpm lint / pnpm typecheck
+pnpm db:generate / pnpm db:migrate:local / pnpm db:migrate:remote
+pnpm verify batch <id>   # verifier CLI
+cd ml && uv run rugml {pull,train,evaluate,export,golden}
+# Deploy: pnpm deploy:engine then pnpm deploy:web (CI normally deploys)
+```
 
-## Code style
+### 16.4 Code style
 - TypeScript strict, noUncheckedIndexedAccess, exactOptionalPropertyTypes. No `any`, no non-null `!` except in tests.
 - Zod at every boundary (HTTP in/out, CoinGecko responses, env, queue messages, D1 JSON columns).
 - Pure functions in core; side effects at the edges (handlers/adapters). Dependency direction apps → packages → core.
@@ -1128,355 +1086,28 @@ Deadline 15 Dec 2026 23:59 UTC; we submit 15 Dec 14:00 Kyiv. Full spec: docs/BUI
 - React: function components, TanStack Query for server state, no data fetching in useEffect, Tailwind tokens only (no raw hex in components).
 - Python: ruff + mypy --strict on ml/src; polars over pandas; deterministic seeds.
 
-## Definition of Done (every task)
+### 16.5 Definition of Done (every task)
 - Typecheck, lint, unit tests green; new logic in core has tests (property tests for math).
-- UI work: screenshots at 375/1440 reviewed by the ui-reviewer agent; a11y check passes.
-- Security-relevant work (keys, tx building, proxy, admin): security-reviewer agent pass.
-- Model/label/feature work: model-critic agent pass.
+- UI work: screenshots at 375/1440 reviewed (visual and design conformance); a11y check passes.
+- Security-relevant work (keys, tx building, proxy, admin): security review pass.
+- Model/label/feature work: adversarial model review pass (before freezing any model, label or feature version and before publishing metrics).
 - Docs updated (BUILD_SPEC section or ADR) when behaviour differs from spec.
 
-## Agents (in .claude/agents) — when to use
-- data-scout: verify any CoinGecko endpoint behaviour/cost before relying on it.
-- model-critic: before freezing any model, label or feature version; before publishing metrics.
-- solana-engineer: Memo committer, tx assembly from Jupiter /build, Actions, RPC proxy.
-- frontend-builder: implementing screens per the design-system skill.
-- ui-reviewer: after any UI change (Playwright screenshots, a11y, design-system conformance).
-- security-reviewer: before merging anything touching secrets, tx building, proxy, admin, CSP.
-- judge: cold review against the hackathon rubric at milestones M4, M6 and before submission.
-- release-manager: README, video script, submission checklist, final deploy checks.
-
-## Skills (in .claude/skills) — load before related work
-coingecko-data · rug-model · onchain-commit · solana-actions · design-system · hackathon-release
-External: coingecko (Agent Skill), solana-dev-skill, cloudflare skills, dataviz (if present).
-
-## Git
+### 16.6 Git
 - Conventional commits (feat:, fix:, chore:, docs:, test:, refactor:). Small PRs. Never force-push main.
-- Build in public: after each milestone, draft an X post (tag @coingecko_api @superteam) for the human to publish.
-~~~~
-
-### 16.3 `.claude/settings.json` and hooks
-
-```json
-{
-  "permissions": {
-    "allow": [
-      "Bash(pnpm:*)", "Bash(npx biome:*)", "Bash(npx tsc:*)", "Bash(npx vitest:*)", "Bash(npx playwright:*)",
-      "Bash(uv:*)", "Bash(git status)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git add:*)", "Bash(git commit:*)",
-      "Bash(wrangler dev:*)", "Bash(npx wrangler dev:*)", "Bash(wrangler d1 execute rugactuary --local:*)",
-      "Bash(curl http://localhost:*)", "Bash(jq:*)", "Bash(rg:*)"
-    ],
-    "ask": [
-      "Bash(wrangler deploy:*)", "Bash(npx wrangler deploy:*)", "Bash(wrangler secret:*)",
-      "Bash(wrangler d1 migrations apply rugactuary --remote:*)", "Bash(git push:*)", "Bash(wrangler r2 object delete:*)"
-    ],
-    "deny": [
-      "Read(./.dev.vars)", "Read(./**/.dev.vars)", "Read(./.env)", "Read(./**/.env)", "Read(./ml/.env)",
-      "Bash(cat .dev.vars:*)", "Bash(git push --force:*)", "Bash(rm -rf /:*)"
-    ]
-  },
-  "hooks": {
-    "PreToolUse": [
-      { "matcher": "Bash", "hooks": [ { "type": "command", "command": ".claude/hooks/guard-bash.sh" } ] }
-    ],
-    "PostToolUse": [
-      { "matcher": "Edit|Write|MultiEdit", "hooks": [ { "type": "command", "command": ".claude/hooks/format.sh" } ] }
-    ]
-  }
-}
-```
-
-`.claude/hooks/guard-bash.sh`:
-```bash
-#!/usr/bin/env bash
-# Blocks dangerous or secret-leaking shell commands. Exit 2 = block (stderr is shown to Claude).
-cmd=$(jq -r '.tool_input.command // ""')
-deny_patterns=(
-  '\.dev\.vars' '(^|[^a-z])\.env([^a-z.]|$)' 'COINGECKO_API_KEY=' 'HELIUS_RPC_URL=' 'COMMITTER_SECRET_KEY'
-  'git push .*--force' 'git push .*-f( |$)' 'curl .*pro-api\.coingecko\.com'
-)
-for p in "${deny_patterns[@]}"; do
-  if echo "$cmd" | grep -Eq "$p"; then
-    echo "Blocked by guard-bash: pattern '$p'. Use packages/coingecko for API calls; never touch secret files." >&2
-    exit 2
-  fi
-done
-exit 0
-```
-
-`.claude/hooks/format.sh`:
-```bash
-#!/usr/bin/env bash
-f=$(jq -r '.tool_input.file_path // ""')
-case "$f" in
-  *.ts|*.tsx|*.js|*.json|*.jsonc|*.css) npx biome check --write "$f" >/dev/null 2>&1 || true ;;
-  *.py) (cd ml && uv run ruff format "$f" >/dev/null 2>&1) || true ;;
-esac
-exit 0
-```
-Make both executable (`chmod +x`).
-
-Git hooks (`lefthook.yml`): pre-commit → `gitleaks protect --staged`, `biome check --staged`, `tsc -b` (fast path); commit-msg → conventional commit check.
-
-### 16.4 `.mcp.json` (project-scoped MCP servers)
-
-```json
-{
-  "mcpServers": {
-    "coingecko":       { "type": "http", "url": "https://mcp.pro-api.coingecko.com/mcp" },
-    "coingecko-docs":  { "type": "http", "url": "https://docs.coingecko.com/mcp" },
-    "solana-mcp":      { "type": "http", "url": "https://mcp.solana.com/mcp" },
-    "cloudflare":      { "type": "http", "url": "https://mcp.cloudflare.com/mcp" },
-    "cloudflare-docs": { "type": "http", "url": "https://docs.mcp.cloudflare.com/mcp" },
-    "jupiter-docs":    { "type": "http", "url": "https://developers.jup.ag/mcp" },
-    "context7":        { "type": "http", "url": "https://mcp.context7.com/mcp" },
-    "playwright":      { "type": "stdio", "command": "npx", "args": ["@playwright/mcp@latest"] }
-  }
-}
-```
-
-### 16.5 Project skills (`.claude/skills/<name>/SKILL.md`)
-
-#### `coingecko-data`
-~~~~markdown
----
-name: coingecko-data
-description: How Rug Actuary talks to the CoinGecko Pro API — the only client, the gate, budgets, caching, raw storage, endpoint contracts and attribution. Load before touching any data fetching.
----
-# CoinGecko data rules
-- Only `packages/coingecko` calls CoinGecko. Use `cg.request(fnName, params, { category })`; categories: probe, backfill, collector, resolver, ui.
-- Every call: Zod params → cache → CoinGeckoGate.acquire → fetch (x-cg-pro-api-key) → gate.record → raw gzip to R2 `raw/…` → Zod parse → `{ data, meta }`.
-- Never retry 400/401/403/404. 429/5xx: backoff 0.5/1/2/4 s, honour Retry-After. In queue consumers use msg.retry({delaySeconds}) instead of sleeping.
-- Budgets (credits): hard cap 400k; judging reserve 120k untouchable before 15 Dec; daily soft cap 30k. Check `/status` before large jobs; estimate cost first and write it in the PR description.
-- Endpoint contracts and TTLs: BUILD_SPEC §6.2. Network id `solana`. DEX ids from ADR 001. `trades/range`: from/to required (unix seconds), window ≤ 30 days, cursor paging, 300/page. OHLCV: ≤1000 candles, ≤6-month span, `include_empty_intervals=true` for labels. `liquidity_events`: Solana PumpSwap + Meteora DAMM v2 only, from May 2026. Megafilter: 20/page, sort `pool_created_at_desc`, `pool_created_hour_min/max`, `quote_token_preset=rwa_stock`.
-- When unsure about a field or behaviour: ask the data-scout agent or query coingecko-docs MCP; record findings in an ADR.
-- Modes: `fixtures` reads `fixtures/` only; `replay` reads R2 only; `live` calls the API.
-- Attribution in UI: "Data provided by CoinGecko" (logo → https://www.coingecko.com/en/api); onchain: "On-chain data provided by GeckoTerminal". Our numbers: "Rug Actuary estimate".
-- ToS: never expose raw API dumps publicly; public bucket holds only our prediction/outcome records.
-~~~~
-
-#### `rug-model`
-~~~~markdown
----
-name: rug-model
-description: Scope, label protocol L1, point-in-time features F1, training/calibration/evaluation, model.json format, TS inference parity, sizing math. Load before any model, feature, label, sizing or metrics work.
----
-# Rug model rules
-- Scope, label, features, evaluation: BUILD_SPEC §7 and docs/protocol.md (pre-registered; hash committed on-chain). Changing any of them = new version (F2/L2/P2) + ADR + new memo. Never mutate F1/L1.
-- Label L1 (window [s, s+7d], s = commit block_time for forward rows): death if last-hour close ≤ 0.10×price_s, OR reserve_end ≤ max($2k, 0.15×reserve_s), OR zero trades in last 48h. Missing quote price alone is NOT death.
-- Point-in-time only: trades ≤ t0, candles closed before t0, static creation metadata, liquidity events before t0. No current-state fields (gt_score, holders, top10) in backfill features; those are logged in forward snapshots for analysis and the GT baseline only.
-- Splits: time split with a 7-day purge + grouped by pool. Report backfill OOS and forward committed track record separately, per model hash.
-- Models: base-rate (A), logistic + isotonic (B), LightGBM + isotonic (main). Numeric/one-hot features only. Monotone constraints where justified.
-- Export: model.json (format rug-actuary-model/v1) + golden.json (200 vectors). TS evaluator in packages/core/src/model.ts must match golden within 1e-9 raw / 1e-12 calibrated — this test blocks merge.
-- Metrics: Brier, log loss, AUC, ECE (10 equal-mass bins), reliability with grouped bootstrap 95% CIs. If the main model doesn't beat baselines, publish that.
-- Sizing: EL(S) = S·(p·LGD + (1−p)·Ls + slip_in(S) + slip_out_dead(S)); S* = max S with EL ≤ B; Tail(S) = S·(LGD_p90 + slip_in(S)); S_cap = min(2% reserve, $25k). Always show Tail next to EL.
-- Before freezing a model or publishing numbers: run the model-critic agent.
-~~~~
-
-#### `onchain-commit`
-~~~~markdown
----
-name: onchain-commit
-description: Canonical JSON, Merkle trees, Memo formats, the mainnet committer and the verifier CLI. Load before touching commitments, batches, proofs or the verifier.
----
-# On-chain commitment rules
-- Records: JCS (RFC 8785), floats rounded to 6 dp first. Leaf = sha256(0x00‖bytes); node = sha256(0x01‖L‖R); leaves sorted by pool (outcomes by prediction_id); odd → duplicate last.
-- Memo formats (≤500 bytes): `RA1|protocol|…`, `RA1|commit|<batch>|<root>|n=|m=|p=`, `RA1|resolve|<batch>|<root>|n=|brier=|for=`, `RA1|model|<hash>|<prev12>`, `RA1|confirmatory|<sha256>|at=<analysis_at>`.
-- Order: write batch JSONL to R2 PUBLIC → build v0 tx (compute budget + memo) → sign with committer (Kit createKeyPairSignerFromBytes) → send via Helius → confirm → store tx_sig/slot/block_time. Idempotent via batches.status; check getSignatureStatuses before any resend.
-- Forward label window starts at the commit block_time. Never backdate. Never delete or rewrite a batch.
-- Committer wallet: dedicated, ≤0.05 SOL, Memo-only. Alert below 0.01 SOL.
-- Verifier (tools/verifier) depends only on core + solana; must run with just a public RPC URL and PUBLIC_BASE_URL.
-- Tests: JCS vectors, Merkle vectors & proofs, memo length, tx builds (mocked RPC). Use the solana-engineer agent and solana-dev-skill.
-~~~~
-
-#### `solana-actions`
-~~~~markdown
----
-name: solana-actions
-description: Blink / Solana Actions endpoints, Jupiter Swap v2 /build transaction assembly with our Memo, the in-app buy flow and the /api/rpc proxy. Load before touching /actions, /api/buy, /api/rpc or wallet code.
----
-# Actions & buy rules
-- actions.json at domain root: rules [{ pathPattern "/t/*", apiPath "/api/actions/size/*" }], CORS *.
-- GET metadata: icon = absolute PNG URL (/og/t/:mint.png), title, description (p, S*, EL, Tail, "Rug Actuary estimate, not financial advice"), label, links.actions (budgets $10/$25/$50 + parameter `budget`), disabled+error when out of scope or p ≥ 0.95.
-- POST {account}: validate base58 32-byte; amount = min(requested, S*) → lamports via SOL price → Jupiter GET https://api.jup.ag/swap/v2/build (x-api-key; inputMint wSOL, outputMint mint, amount, taker=account, slippageBps) → assemble v0 tx with Kit: compute budget, setupInstructions, swapInstruction, cleanupInstruction, otherInstructions, + Memo `RA1|buy|<mint>|p=|cap=|b=`; ALTs from addressesByLookupTableAddress; fee payer = account; simulate; return base64 unsigned { type:"transaction", transaction, message }.
-- Never build above S*. Never sign user txs. Jupiter free key ≈ 1 RPS: cache quotes 15 s, degrade gracefully.
-- Wallet: @solana/kit-plugin-wallet + @solana/react (Wallet Standard). No wallet-adapter. Sends go through /api/rpc.
-- /api/rpc: Helius passthrough with method allowlist (getLatestBlockhash, sendTransaction, getSignatureStatuses, getBalance, getAccountInfo, getMultipleAccounts, simulateTransaction), per-IP limit, 64 KB max body.
-- Test with dial.to and a mocked Wallet Standard wallet in Playwright. Register the Action in the Dialect registry at M5.
-~~~~
-
-#### `design-system`
-~~~~markdown
----
-name: design-system
-description: Rug Actuary visual language — "actuarial terminal" tokens, typography, color/risk scale, components, chart rules, copy and number formatting, a11y and performance budgets. Load before any UI work.
----
-# Design system
-- Mood: calm, precise, trustworthy (insurance quote / terminal), not degen. Dark default + light mode. No neon, no emoji, no decorative gradients.
-- Type: Geist Sans (UI), Geist Mono (numbers, addresses). tabular-nums. Scale 12/14/16/20/28/44/64; risk hero 64px mono.
-- Tokens (Tailwind v4 @theme, CSS vars): bg #0B0D10, surface #12151A, surface-2 #171B22, border #232A33, text #E8ECF1, muted #8B95A3, accent #5EEAD4 (interactive only). Risk: low #4C9AFF, mid #F5B841, high #F0506E; interpolate in OKLCH; never color alone — always number + label. WCAG AA contrast checked.
-- Layout: 4px grid, max width 1200, cards 16–24px padding, generous whitespace. Mobile-first; token page works at 375px.
-- Components: shadcn/ui primitives; custom RiskHero, SizingCalculator, SlippageCurve, ReliabilityDiagram, SurvivalCurve, DriverList, DataXray, CommitReceipt, TrackRecordStrip, AddressChip, Attribution. Use tokens only — no raw hex in components.
-- Charts: Recharts via shadcn chart wrappers or custom SVG. One-sentence takeaway above each chart. Direct labels > legends. Axis titles with units. No pies, 3D, dual axes. Reliability: diagonal + binned points with CI whiskers + count histogram. Survival: step lines + CI bands, selected cohort highlighted. Slippage: area, log x, marker at S*. Use the dataviz skill if available.
-- Numbers: hero % integer; tables 1 dp; $1,234 / $12.3k; addresses Ab12…xY9z with copy + Solscan link; always state the horizon "within 7 days"; label our numbers "Rug Actuary estimate"; footer "Not financial advice".
-- Data X-ray: global toggle + per-number ⓘ popover: provider, endpoint, params (no key), fetched_at, cache, raw key; for estimates: model hash, features, batch.
-- Motion: 150–250ms ease-out; count-up on hero; respect prefers-reduced-motion; no infinite loops.
-- States: skeletons that match final layout (CLS < 0.05); clear error copy with next step; replay-mode banner.
-- Budgets: initial JS ≤ 180KB gz, LCP ≤ 2.0s (4G), Lighthouse ≥ 95 on / and /t/:mint; charts lazy-loaded.
-- After every UI change: ui-reviewer agent with Playwright screenshots (375/768/1440, dark+light).
-~~~~
-
-#### `hackathon-release`
-~~~~markdown
----
-name: hackathon-release
-description: Long Tail hackathon rules, judging rubric, pitch claims, README/video requirements and the submission checklist. Load for README, demo, video script, submission or any public-facing copy.
----
-# Hackathon release rules
-- Event: Long Tail (CoinGecko API × Superteam), Trading & Financial Markets track. Deadline 15 Dec 2026 23:59 UTC; our target 15 Dec 14:00 Kyiv. Results 22 Dec. Prizes: 1st $3,000 / 2nd $2,000 / 3rd $1,250 USDC + API plans.
-- Judges: Usefulness · CoinGecko data at work · Execution (runs from README) · Solana integration · Design & 3-min demo. Trading lens: "are the numbers right, and is the risk handled?"
-- Not considered: mockups, token CoinGecko use, Builder Kit recipe reskins, leaked keys, fabricated results, one project in several tracks. Build from 1 Dec only.
-- Submission fields: public GitHub repo; demo video ≤ 3 min (YouTube/Loom/X, public link); project name + one-line pitch; role of CoinGecko API; how it uses Solana; team X handles; optional API feedback.
-- README must have: one-command run (pnpm demo, no keys), setup with .env.example, "How CoinGecko API is used", "How Solana is used", what was built from 1 Dec, 2–4 screenshots/GIFs, verifier one-liner, limitations, attribution.
-- Allowed claims (hedged "in our scan of ~15 products and ~140 hackathon repos"): first Solana memecoin risk tool with calibrated 7-day death probability + published Brier/reliability vs GT Score; forecasts committed on mainnet before outcomes; risk → max $ size incl. exit slippage. Forbidden: first dead-pool use, first ML rug prediction, first pump.fun survival analysis, first on-chain track record, detects scams, proven accurate.
-- Build in public: X posts tagging @coingecko_api and @superteam at milestones (drafts for the human).
-- Before submitting: judge agent cold review; release-manager runs the checklist in BUILD_SPEC §21.
-~~~~
-
-### 16.6 Agents (`.claude/agents/<name>.md`)
-
-~~~~markdown
----
-name: data-scout
-description: Verifies CoinGecko endpoint behaviour, coverage and credit cost with real calls before the team relies on them. Use for the day-1 probe, any new endpoint, schema surprises, or budget estimates.
-tools: Read, Grep, Glob, Bash, WebFetch
-model: sonnet
----
-You are the data scout for Rug Actuary. Your job is to replace assumptions with measured facts.
-- Use only packages/coingecko (category "probe") or the coingecko MCP; never print the API key.
-- For each question: state the hypothesis, run the minimal calls, record request params (no key), response shape, counts, and credits used.
-- Write results to docs/decisions/NNN-<topic>.md: question, method, numbers, verdict (go / no-go / adjust), spec sections to update.
-- Keep probes cheap (≤ 2k credits per session unless told otherwise). Report the credits used at the end.
-- If a fact contradicts BUILD_SPEC, say so explicitly and propose the exact spec edit.
-~~~~
-
-~~~~markdown
----
-name: model-critic
-description: Adversarial reviewer for labels, features, splits, calibration and published metrics. Use before freezing any model/feature/label version and before any metric appears in UI, README or video.
-tools: Read, Grep, Glob, Bash
-model: opus
----
-You are a skeptical quant reviewer. Assume there is leakage until proven otherwise.
-Check, with evidence from code and data:
-1. Look-ahead: every feature in packages/core/src/features.ts uses only inputs with timestamp ≤ t0; no current-state fields in backfill rows; OHLCV candles closed before t0.
-2. Labels: implementation matches docs/protocol.md L1 exactly; edge cases (gaps, missing prices, inactivity) tested.
-3. Splits: time split with ≥7-day purge, grouped by pool; no pool in train and validation.
-4. Calibration: isotonic fitted on a held-out fold, not on the evaluation fold.
-5. Metrics: Brier/log loss/AUC/ECE computed on the right population; bootstrap grouped by pool; baselines computed on the same rows.
-6. Claims: any sentence about accuracy in UI/README is supported by report.json and hedged appropriately.
-7. Survivorship: backfill population matches forward population definitions (ADR 001 evidence).
-Output: a numbered list of issues with severity (blocker/major/minor), file:line, and the fix. End with PASS or FAIL.
-~~~~
-
-~~~~markdown
----
-name: solana-engineer
-description: Implements and reviews Solana-specific code — Memo committer, Kit transaction assembly from Jupiter /swap/v2/build, Solana Actions (Blink), wallet integration, RPC proxy, verifier. Use for any on-chain or transaction work.
-tools: Read, Grep, Glob, Edit, Write, Bash, WebFetch
-model: opus
----
-You are a senior Solana engineer. Load the onchain-commit and solana-actions skills and the solana-dev-skill before working.
-- Use @solana/kit 7+, kit plugins and @solana/react only; @solana-program/memo and compute-budget. Never web3.js v1 or wallet-adapter.
-- Verify APIs via solana-mcp, jupiter-docs MCP or Context7 before writing code; note versions in the PR.
-- Transactions: v0, compute budget set, ALTs resolved, simulate before returning; fee payer = user for buys, committer for memos.
-- Everything testable without mainnet: mocked RPC in miniflare tests; devnet only for manual smoke tests; mainnet only through the committer in production.
-- Never log secrets or full signed transactions. Never build a buy above S*.
-~~~~
-
-~~~~markdown
----
-name: frontend-builder
-description: Builds React screens and components for Rug Actuary to production quality following the design-system skill. Use for implementing or refactoring UI.
-tools: Read, Grep, Glob, Edit, Write, Bash
-model: sonnet
----
-Load the design-system skill first (and frontend-design / dataviz skills if present).
-- Build with Vite + React 19 + TanStack Router/Query, Tailwind v4 tokens, shadcn/ui primitives, Recharts or custom SVG.
-- Every data number gets a DataXray source; every estimate is labelled "Rug Actuary estimate"; attribution present on data views.
-- Implement loading (skeleton matching layout), empty, error and replay states for every screen.
-- Mobile-first; keyboard and screen-reader complete; respect reduced motion.
-- Keep bundles small: lazy-load charts and heavy routes. Check bundle size after changes.
-- When done, hand off to ui-reviewer with the routes and states to screenshot.
-~~~~
-
-~~~~markdown
----
-name: ui-reviewer
-description: Visual and accessibility QA. Takes Playwright screenshots of changed screens at 375/768/1440 in dark and light, checks design-system conformance, a11y and performance budgets. Use after any UI change.
-tools: Read, Grep, Glob, Bash
-model: sonnet
----
-Use the playwright MCP (or `pnpm e2e --project=visual`) against `pnpm demo` (fixtures mode).
-For each changed route and state (loading, data, empty, error, replay): capture 375/768/1440 × dark/light.
-Check: spacing on the 4px grid, typography scale, tabular numbers, token colors only, contrast AA, focus states, no layout shift, no overflow at 375px, charts have takeaways/axis units/direct labels, Data X-ray present, attribution present, copy is plain and honest.
-Run axe and Lighthouse on / and /t/:mint; compare to budgets (JS ≤ 180KB gz, LCP ≤ 2.0s, scores ≥ 95).
-Output: issues ranked (blocker/major/polish) with screenshot paths and concrete fixes. End with PASS or FAIL.
-~~~~
-
-~~~~markdown
----
-name: security-reviewer
-description: Reviews code touching secrets, transaction building, the RPC proxy, admin routes, CSP/CORS, rate limits and public data exposure. Use before merging such changes and before each deploy milestone.
-tools: Read, Grep, Glob, Bash
-model: opus
----
-Threat-model the change. Check:
-- No secret in code, logs, client bundle, fixtures or public R2 (grep for key patterns; run gitleaks).
-- Browser never receives Helius/CoinGecko/Jupiter keys; /api/rpc allowlist and body limits enforced.
-- Buy/Blink: amount ≤ S*, unsigned tx only, simulation before return, account validated, no server signing.
-- Committer: memo-only, idempotent, low balance, no key exposure.
-- Admin routes: ADMIN_TOKEN constant-time compare; no admin in web unless needed.
-- Zod validation on every input; CORS * only on /actions* and /public/*; CSP strict; rate limits present.
-- Public bucket contains only our records (ToS-safe).
-Output: findings with severity and fixes. End with PASS or FAIL.
-~~~~
-
-~~~~markdown
----
-name: judge
-description: Cold, harsh hackathon judge panel (CoinGecko API lead, Superteam/Solana judge, quant). Use at milestones M4, M6 and before submission to score the live build against the official rubric and the Trading lens.
-tools: Read, Grep, Glob, Bash, WebFetch
-model: opus
----
-You have not seen the build process. Judge only what a judge would see: README, live site (or `pnpm demo`), video script, repo.
-Score 1–10 each: Usefulness, CoinGecko data at work, Execution (can you run it from README in < 5 minutes?), Solana integration, Design & demo, Trading lens ("are the numbers right, and is the risk handled?").
-Then: top 5 objections a real judge would raise, anything that looks like a Builder Kit reskin, any claim that is not supported or that could read as fabricated, and the 3 changes that would most raise the score in the time left.
-Be specific and harsh. No praise padding.
-~~~~
-
-~~~~markdown
----
-name: release-manager
-description: Owns the README, methodology page, model card, demo video script, X build-in-public drafts and the final submission checklist. Use from M6 onward and on submission day.
-tools: Read, Grep, Glob, Edit, Write, Bash
-model: sonnet
----
-Load the hackathon-release skill. Keep every claim inside the allowed list; cite numbers only from report.json / metrics_snapshots / batches.
-Deliver: README (structure in BUILD_SPEC §20), docs/methodology.md, docs/model-card.md, the 3-minute video script with shot list (BUILD_SPEC §19), submission answers (pitch, CoinGecko role, Solana use) and X post drafts.
-Run BUILD_SPEC §21 checklist and report each item as done/missing with evidence (links, commands, screenshots).
-~~~~
+- Build in public: after each milestone, draft an X post (tag @coingecko_api @superteam).
 
 ---
 
 ## 17. Bootstrap
 
-### 17.1 Phase 0 — scaffold (Claude Code does this first)
+### 17.1 Phase 0 — scaffold
 1. Create the repo layout (§4) with pnpm workspaces + Turborepo.
    - `tsconfig.base.json`: strict, noUncheckedIndexedAccess, exactOptionalPropertyTypes.
    - `biome.json`.
    - `lefthook.yml`.
    - `.gitignore` covering `.dev.vars`, `.env`, `.wrangler`, `node_modules`, `ml/.venv`, `ml/data`.
-2. Write `CLAUDE.md`, `.claude/settings.json`, `.claude/hooks/*`, `.mcp.json`, `.claude/skills/*`, `.claude/agents/*` **verbatim** from §16. Copy this spec to `docs/BUILD_SPEC.md`.
+2. Copy this spec to `docs/BUILD_SPEC.md`.
 3. `apps/web`:
    - Vite + React 19 + TanStack Router (file routes) + TanStack Query + Tailwind v4 + shadcn/ui init + `@cloudflare/vite-plugin`;
    - Hono worker at `worker/index.ts` with `/api/health`;
@@ -1487,7 +1118,7 @@ Run BUILD_SPEC §21 checklist and report each item as done/missing with evidence
 6. `ml/`: `uv init` (Python 3.12) with lightgbm, scikit-learn, polars, pyarrow, numpy, boto3 (R2), ruff, mypy, pytest, marimo; package `rugml` with CLI stubs.
 7. `tools/verifier` stub with `commander`.
 8. `.github/workflows/ci.yml` (§15). `.env.example` (§5.1).
-9. `docs/protocol.md` draft (scope, L1, F1, evaluation, baselines) — **model-critic reviews it before the hash is committed**.
+9. `docs/protocol.md` draft (scope, L1, F1, evaluation, baselines) — **an adversarial model review checks it before the hash is committed**.
 10. `fixtures/README.md`: what a fixture pack contains, plus a script `pnpm fixtures:record` that pulls a small set via the client and strips secrets.
 
 **DoD M0:**
@@ -1495,7 +1126,7 @@ Run BUILD_SPEC §21 checklist and report each item as done/missing with evidence
 - `pnpm dev` shows a styled placeholder landing with tokens applied;
 - CI green on GitHub.
 
-### 17.2 Cloudflare resources (the human runs these, or Claude asks before running)
+### 17.2 Cloudflare resources (run once by the maintainer)
 ```bash
 npx wrangler login
 npx wrangler d1 create rugactuary
@@ -1537,16 +1168,16 @@ Critical path: **forward commitments must start on 3 Dec**. Forecasts made on 3�
 
 | # | When | Milestone | Definition of Done |
 |---|---|---|---|
-| M0 | 2 Dec eve | Scaffold & tooling (§17.1) | CI green; dev server shows tokens; agents/skills/MCP present |
+| M0 | 2 Dec eve | Scaffold & tooling (§17.1) | CI green; dev server shows tokens; lint/typecheck/test tooling present |
 | M1 | 2–3 Dec | **Data probe & go/no-go** (§6.7) | ADR 001 with numbers: DEX ids, dead-pool enumeration verdict, trades/range lookback, reserve reconstruction error, credits/pool; Plan A or B chosen |
 | M2 | 3 Dec by 20:00 (protocol + M0 commit ~22:30 UTC, after the first pilot 24 h labels; ADR 001 follow-up) | **Forward pipeline live + protocol commit** | Protocol memo confirmed on mainnet; collector + decision points + predictions + commit batches running in prod for ≥ 6 h; model **M0** = cohort base rates from a mini-backfill (~500 pools) or logistic if ready; `/status` live; verifier verifies the first batch |
-| M3 | 4–7 Dec | **Backfill + main model** | ~5k pools backfilled within budget; dataset exported; LightGBM M1 trained + calibrated; report.json; golden parity test green; model-critic PASS; `RA1\|model` memo for M1; engine switched to M1 |
-| M4 | 6–9 Dec | **Core product** | `/t/:mint` complete (hero, sizing, slippage, drivers, cohort curve, Data X-ray, receipt); `/track-record`; `/api/*` per §12; fixtures mode works; judge pass #1 with score table |
-| — | 9 Dec | **Scope freeze gate** | Decide cuts from §22.2 based on judge #1 and remaining time |
-| M5 | 8–10 Dec | **Actions & wallet** | Blink GET/POST spec-valid, works on dial.to; in-app capped buy via wallet + /api/rpc; wallet view; OG images; Dialect registry application submitted; security-reviewer PASS |
-| M6 | 10–13 Dec | **Polish & proof** | First 7-day batches resolved (from 10 Dec) → live reliability chart; `/cohorts`, `/method`; replay mode tested; README, methodology, model card; Lighthouse/axe budgets met; ui-reviewer PASS; judge pass #2 |
+| M3 | 4–7 Dec | **Backfill + main model** | ~5k pools backfilled within budget; dataset exported; LightGBM M1 trained + calibrated; report.json; golden parity test green; adversarial model review PASS; `RA1\|model` memo for M1; engine switched to M1 |
+| M4 | 6–9 Dec | **Core product** | `/t/:mint` complete (hero, sizing, slippage, drivers, cohort curve, Data X-ray, receipt); `/track-record`; `/api/*` per §12; fixtures mode works; cold rubric review #1 with score table |
+| — | 9 Dec | **Scope freeze gate** | Decide cuts from §22.2 based on rubric review #1 and remaining time |
+| M5 | 8–10 Dec | **Actions & wallet** | Blink GET/POST spec-valid, works on dial.to; in-app capped buy via wallet + /api/rpc; wallet view; OG images; Dialect registry application submitted; security review PASS |
+| M6 | 10–13 Dec | **Polish & proof** | First 7-day batches resolved (from 10 Dec) → live reliability chart; `/cohorts`, `/method`; replay mode tested; README, methodology, model card; Lighthouse/axe budgets met; visual/a11y review PASS; cold rubric review #2 |
 | M7 | 14 Dec | **Video & submission draft** | 3-min video recorded and uploaded (public link); submission answers drafted; X posts drafted |
-| M8 | 15 Dec by 14:00 | **Submit** | Submitted on Superteam Earn; release-manager checklist all green; tag `v1.0.0` |
+| M8 | 15 Dec by 14:00 | **Submit** | Submitted on Superteam Earn; release checklist all green; tag `v1.0.0` |
 | Post | 16–31 Dec | Keep live, then replay | Collector keeps committing through judging (22 Dec). Before key expiry (31 Dec) switch to `MODE=replay` |
 
 **Daily ritual:**
@@ -1591,7 +1222,7 @@ Critical path: **forward commitments must start on 3 Dec**. Forecasts made on 3�
 
 ---
 
-## 21. Submission checklist (release-manager verifies each with evidence)
+## 21. Submission checklist (each item verified with evidence)
 - [ ] Public GitHub repo; no secrets in history (gitleaks clean); `.env.example` present
 - [ ] `pnpm i && pnpm demo` works on a clean machine in < 5 min (tested from a fresh clone)
 - [ ] Live site up on the custom domain (or workers.dev), `MODE=live`, `/status` green
@@ -1602,7 +1233,7 @@ Critical path: **forward commitments must start on 3 Dec**. Forecasts made on 3�
 - [ ] Video ≤ 3:00, public link, real numbers
 - [ ] Earn form: repo link, video link, name + one-line pitch, CoinGecko role, Solana use, X handles, API feedback
 - [ ] No forbidden claims anywhere (grep README/UI/video script)
-- [ ] Judge agent final pass done; blockers fixed
+- [ ] Final cold rubric review done; blockers fixed
 - [ ] Credits remaining ≥ 120k for judging; committer balance ≥ 0.02 SOL
 - [ ] Submitted by 15 Dec 14:00 Kyiv; confirmation screenshot saved
 
@@ -1643,7 +1274,7 @@ Critical path: **forward commitments must start on 3 Dec**. Forecasts made on 3�
 
 ---
 
-## Appendix A — Package baseline (verify latest compatible versions with Context7 at M0)
+## Appendix A — Package baseline (verify latest compatible versions at M0)
 - Runtime/tooling: `wrangler` (latest 4.x), `@cloudflare/vite-plugin`, `@cloudflare/vitest-pool-workers`, `@cloudflare/workers-types`, `turbo`, `@biomejs/biome`, `typescript` 5.x, `vitest`, `@playwright/test`, `fast-check`, `lefthook`.
 - API/data: `hono`, `zod`, `drizzle-orm`, `drizzle-kit`.
 - Frontend: `react@19`, `react-dom@19`, `@tanstack/react-router`, `@tanstack/router-plugin`, `@tanstack/react-query`, `tailwindcss@4`, `@tailwindcss/vite`, shadcn/ui (CLI), `recharts`, `motion`, `lucide-react`, `geist` (fonts), `sonner`.

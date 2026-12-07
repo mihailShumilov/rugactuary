@@ -32,7 +32,7 @@ export const OG_SQUARE = 1080;
 export type OgSize = { w: number; h: number };
 const WIDE: OgSize = { w: OG_W, h: OG_H };
 
-// Design tokens (design-system skill). Raw hex is fine here: this is an image renderer, not a component.
+// Design tokens (design system). Raw hex is fine here: this is an image renderer, not a component.
 const C = {
   bg: "#F4F0FF",
   ink: "#1B1035",

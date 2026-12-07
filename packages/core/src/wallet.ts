@@ -1,6 +1,6 @@
 /**
  * Wallet view (BUILD_SPEC §10.3): long-tail holdings of a wallet ranked by expected $ loss, with the loss if the
- * token dies next to it (CLAUDE.md rule 6). Pure: the Worker supplies the holdings (CoinGecko walletBalances via the
+ * token dies next to it (BUILD_SPEC §16.2 rule 6). Pure: the Worker supplies the holdings (CoinGecko walletBalances via the
  * engine) and one token report per holding we track.
  */
 import { z } from "zod";
