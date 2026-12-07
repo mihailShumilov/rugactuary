@@ -107,6 +107,8 @@ export interface DataSource {
   marketRows(q: {
     state: "open" | "resolved";
     h: 24 | 72 | 168 | null;
+    minOffsetH: number | null;
+    maxP: number | null;
     limit: number;
     after: MarketCursor | null;
   }): Promise<MarketRow[]>;

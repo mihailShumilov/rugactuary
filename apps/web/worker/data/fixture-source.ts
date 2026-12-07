@@ -113,7 +113,7 @@ export function fixtureSource(load: () => Promise<FixtureTables>): DataSource {
       return body === undefined ? null : { body, etag: null };
     },
 
-    async marketRows({ state, h, limit, after }) {
+    async marketRows({ state, h, minOffsetH, maxP, limit, after }) {
       const t = await load();
       const byId = await confirmedById();
       const outcomeOf = new Map(t.outcomes.map((o) => [o.record.prediction_id, o]));
@@ -122,6 +122,8 @@ export function fixtureSource(load: () => Promise<FixtureTables>): DataSource {
         const cb = byId.get(p.record.batch);
         if (p.status !== "committed" || !cb) continue;
         if (h !== null && p.record.h !== h) continue;
+        if (minOffsetH !== null && p.record.offset_h < minOffsetH) continue;
+        if (maxP !== null && p.record.p_death > maxP) continue;
         const id = `${p.record.batch}:${p.record.pool}:${p.record.h}`;
         const o = outcomeOf.get(id);
         const rb = o ? byId.get(o.resolve_batch_id) : undefined;

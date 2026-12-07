@@ -504,6 +504,8 @@ export const MarketQuestion = z.strictObject({
   dex: z.string(),
   quote: z.string(),
   t0: UnixSeconds,
+  /** Pool age at the forecast, in hours (decision point 1 | 6 | 24 | 72). */
+  offset_h: z.union([z.literal(1), z.literal(6), z.literal(24), z.literal(72)]),
   h: Head,
   resolves_at: UnixSeconds,
   p_death: z.number().min(0).max(1),
@@ -535,6 +537,13 @@ export type MarketQuestion = z.infer<typeof MarketQuestion>;
 export const MarketsQuery = z.strictObject({
   state: z.enum(["open", "resolved"]).default("open"),
   h: z.coerce.number().pipe(Head).optional(),
+  /** Only questions asked at or after this pool age (hours): older pools die far less often, so p is less extreme. */
+  min_offset_h: z.coerce
+    .number()
+    .pipe(z.union([z.literal(1), z.literal(6), z.literal(24), z.literal(72)]))
+    .optional(),
+  /** Only questions whose committed p_death is at most this. */
+  max_p: z.coerce.number().min(0).max(1).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   /** Opaque cursor from `next_cursor`. */
   cursor: z

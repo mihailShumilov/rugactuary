@@ -404,7 +404,14 @@ app.get("/api/markets", async (c) => {
     const i = q.cursor.indexOf(":");
     after = { t0: Number(q.cursor.slice(0, i)), id: q.cursor.slice(i + 1) };
   }
-  const rows = await sourceOf(c.env).marketRows({ state: q.state, h: q.h ?? null, limit: q.limit, after });
+  const rows = await sourceOf(c.env).marketRows({
+    state: q.state,
+    h: q.h ?? null,
+    minOffsetH: q.min_offset_h ?? null,
+    maxP: q.max_p ?? null,
+    limit: q.limit,
+    after,
+  });
   const questions = rows.map((r) => {
     const rec = PredictionRecordSchema.safeParse(JSON.parse(r.record_jcs));
     if (!rec.success) throw new ApiFailure(500, "schema_mismatch", "Stored record failed its schema");
@@ -429,6 +436,7 @@ app.get("/api/markets", async (c) => {
       dex: p.dex,
       quote: p.quote,
       t0: p.t0,
+      offset_h: p.offset_h,
       h: p.h,
       resolves_at: windowEnd(p.t0, p.h),
       p_death: p.p_death,

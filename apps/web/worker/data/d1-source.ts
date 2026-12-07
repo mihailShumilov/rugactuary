@@ -156,7 +156,7 @@ export function d1Source(db: D1Database, bucket: R2Bucket): DataSource {
       return obj === null ? null : obj.text();
     },
 
-    marketRows: ({ state, h, limit, after }) =>
+    marketRows: ({ state, h, minOffsetH, maxP, limit, after }) =>
       all(
         db
           .prepare(
@@ -174,10 +174,12 @@ export function d1Source(db: D1Database, bucket: R2Bucket): DataSource {
                AND (?1 IS NULL OR p.h = ?1)
                AND (CASE WHEN ?2 = 'resolved' THEN rb.batch_id IS NOT NULL ELSE rb.batch_id IS NULL END)
                AND (?3 IS NULL OR p.t0 < ?3 OR (p.t0 = ?3 AND p.id > ?4))
+               AND (?6 IS NULL OR p.offset_h >= ?6)
+               AND (?7 IS NULL OR p.p_death <= ?7)
              ORDER BY p.t0 DESC, p.id ASC
              LIMIT ?5`,
           )
-          .bind(h, state, after?.t0 ?? null, after?.id ?? "", limit),
+          .bind(h, state, after?.t0 ?? null, after?.id ?? "", limit, minOffsetH, maxP),
         MarketRow,
       ),
 

@@ -139,6 +139,13 @@ describe("routes in live mode over D1 + R2", () => {
     // head filter and bad input
     const h24 = await get("?state=resolved&h=24&limit=200", liveEnv);
     expect(h24.questions.every((x) => x.h === 24)).toBe(true);
+    const older = await get("?state=resolved&min_offset_h=6&max_p=0.9&limit=200", liveEnv);
+    expect(older.questions.every((x) => x.offset_h >= 6 && x.p_death <= 0.9)).toBe(true);
+    expect(older.questions.length).toBeGreaterThan(0);
+    expect((await get("?state=resolved&min_offset_h=6&max_p=0.9&limit=200", { MODE: "fixtures" })).questions).toEqual(
+      older.questions,
+    );
+    expect((await app.request("/api/markets?min_offset_h=5", {}, liveEnv)).status).toBe(400);
     expect((await app.request("/api/markets?h=5", {}, liveEnv)).status).toBe(400);
     expect((await app.request("/api/markets?limit=1000", {}, liveEnv)).status).toBe(400);
   });
