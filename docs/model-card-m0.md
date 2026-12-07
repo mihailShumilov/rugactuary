@@ -17,9 +17,10 @@ that file, `docs/decisions/data/m0/model.json`, `docs/protocol.md` section 5 and
 - Commit: the `RA1|protocol` memo carries the model hash:
   [`3SQB1FSC...`](https://solscan.io/tx/3SQB1FSCw7wwm48GEigbePpMBFt48FNB9dKSpmpjQFBSLNVw2SdQwWMs4rY3MqqCtf16YRseDzvMaQbv89Xy9wR8)
   (slot 477103145, 3 Dec 2026 20:21 UTC; protocol sha256 `7b0d0bd93e70b4d0d69853e20f0e8db80283d4eb52df2e9cac1deb2097c9485d`)
-- `model.json` published at `public/models/<hash>.json`: **not verified.** `https://rugactuary.com/public/models/<hash>.json`
-  returned 404 on 4 Dec 2026. The source copy is `docs/decisions/data/m0/model.json`. TODO: confirm where the public
-  copy is served or publish it.
+- `model.json` published at
+  `https://rugactuary.com/public/models/8d82a06770da9b090d4d0a5e517c76b94b9c4bd147c47cd16276c7a72091249f.json`:
+  verified on 7 Dec 2026 (recomputing `computeModelHash` over the served file gives its name). Source copy:
+  `docs/decisions/data/m0/model.json`.
 - Sizing support: **none.** There is no 90th-percentile loss table (`lgd_p90` is null), so no sizing and no buy.
 - Heads: 24 h is estimated from the pilot cohort. **72 h and 7-day (168 h) are placeholder copies of the 24 h
   table**, not estimates for those horizons.
