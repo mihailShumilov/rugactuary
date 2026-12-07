@@ -192,6 +192,14 @@ before use.
 
 ## Operations log
 
+### 7 Dec 2026: M1 (first trained model) committed
+
+M1 (ADR 010, `docs/decisions/data/m1/`), hash `44d2bbbbf0ac…`; memo `RA1|model|44d2bbbb…|3df0c0342c7e` confirmed
+7 Dec 2026 (block_time 1796629943, slot 478508939), tx
+`2MeZFYXRFSDsRLdjPKAtrZkgcdsyvCr9e4Ufg4PUG2zMUmn4pG9c3h8UPP8Cg2i5wQCDo8igMCJHH5e9d5qartKA`. `MODEL_HASH` switched in
+engine and web right after. From here until 15 Dec 00:00 UTC every new hash keeps kind ≠ rates and a trained 24 h
+head (§7). M2 is pre-declared for 9 Dec 12:00 UTC (ADR 010).
+
 ### 6–7 Dec 2026: M0.1 committed one day late
 
 M0.1 was pre-specified for 6 Dec 16:00 UTC (protocol §5) and was not built then (operator oversight). It was built on
