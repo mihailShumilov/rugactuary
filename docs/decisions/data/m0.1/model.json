@@ -1,0 +1,449 @@
+{
+ "format": "rug-actuary-model/v1",
+ "model_id": "M0.1",
+ "kind": "rates",
+ "feature_version": "F1",
+ "label_version": "L1",
+ "features": [],
+ "rates": {
+  "24": {
+   "p": 0.889764,
+   "n": 254
+  },
+  "72": {
+   "p": 0.929134,
+   "n": 254
+  },
+  "168": {
+   "p": 0.929134,
+   "n": 254
+  },
+  "24|meteora-damm-v2": {
+   "p": 1,
+   "n": 48
+  },
+  "24|meteora-damm-v2|1": {
+   "p": 1,
+   "n": 10
+  },
+  "24|meteora-damm-v2|6": {
+   "p": 1,
+   "n": 38
+  },
+  "24|pumpswap": {
+   "p": 0.864078,
+   "n": 206
+  },
+  "24|pumpswap|1": {
+   "p": 0.973451,
+   "n": 113
+  },
+  "24|pumpswap|24": {
+   "p": 0.35,
+   "n": 20
+  },
+  "24|pumpswap|6": {
+   "p": 0.936508,
+   "n": 63
+  },
+  "24|pumpswap|72": {
+   "p": 0.2,
+   "n": 10
+  },
+  "72|meteora-damm-v2": {
+   "p": 1,
+   "n": 48
+  },
+  "72|meteora-damm-v2|1": {
+   "p": 1,
+   "n": 10
+  },
+  "72|meteora-damm-v2|6": {
+   "p": 1,
+   "n": 38
+  },
+  "72|pumpswap": {
+   "p": 0.912621,
+   "n": 206
+  },
+  "72|pumpswap|1": {
+   "p": 0.982301,
+   "n": 113
+  },
+  "72|pumpswap|24": {
+   "p": 0.65,
+   "n": 20
+  },
+  "72|pumpswap|6": {
+   "p": 0.952381,
+   "n": 63
+  },
+  "72|pumpswap|72": {
+   "p": 0.4,
+   "n": 10
+  },
+  "168|meteora-damm-v2": {
+   "p": 1,
+   "n": 48
+  },
+  "168|meteora-damm-v2|1": {
+   "p": 1,
+   "n": 10
+  },
+  "168|meteora-damm-v2|6": {
+   "p": 1,
+   "n": 38
+  },
+  "168|pumpswap": {
+   "p": 0.912621,
+   "n": 206
+  },
+  "168|pumpswap|1": {
+   "p": 0.982301,
+   "n": 113
+  },
+  "168|pumpswap|24": {
+   "p": 0.65,
+   "n": 20
+  },
+  "168|pumpswap|6": {
+   "p": 0.952381,
+   "n": 63
+  },
+  "168|pumpswap|72": {
+   "p": 0.4,
+   "n": 10
+  }
+ },
+ "lgd": {
+  "by_cohort": {},
+  "default": 0.243698
+ },
+ "survivor_loss": {
+  "by_cohort": {},
+  "default": 0
+ },
+ "card": {
+  "cells": {
+   "24": {
+    "n": 254,
+    "pools": 223,
+    "deaths": 226
+   },
+   "72": {
+    "n": 254,
+    "pools": 223,
+    "deaths": 236
+   },
+   "168": {
+    "n": 254,
+    "pools": 223,
+    "deaths": 236
+   },
+   "24|meteora-damm-v2": {
+    "n": 48,
+    "pools": 39,
+    "deaths": 48
+   },
+   "24|meteora-damm-v2|1": {
+    "n": 10,
+    "pools": 10,
+    "deaths": 10
+   },
+   "24|meteora-damm-v2|6": {
+    "n": 38,
+    "pools": 38,
+    "deaths": 38
+   },
+   "24|pumpswap": {
+    "n": 206,
+    "pools": 184,
+    "deaths": 178
+   },
+   "24|pumpswap|1": {
+    "n": 113,
+    "pools": 113,
+    "deaths": 110
+   },
+   "24|pumpswap|24": {
+    "n": 20,
+    "pools": 20,
+    "deaths": 7
+   },
+   "24|pumpswap|6": {
+    "n": 63,
+    "pools": 63,
+    "deaths": 59
+   },
+   "24|pumpswap|72": {
+    "n": 10,
+    "pools": 10,
+    "deaths": 2
+   },
+   "72|meteora-damm-v2": {
+    "n": 48,
+    "pools": 39,
+    "deaths": 48
+   },
+   "72|meteora-damm-v2|1": {
+    "n": 10,
+    "pools": 10,
+    "deaths": 10
+   },
+   "72|meteora-damm-v2|6": {
+    "n": 38,
+    "pools": 38,
+    "deaths": 38
+   },
+   "72|pumpswap": {
+    "n": 206,
+    "pools": 184,
+    "deaths": 188
+   },
+   "72|pumpswap|1": {
+    "n": 113,
+    "pools": 113,
+    "deaths": 111
+   },
+   "72|pumpswap|24": {
+    "n": 20,
+    "pools": 20,
+    "deaths": 13
+   },
+   "72|pumpswap|6": {
+    "n": 63,
+    "pools": 63,
+    "deaths": 60
+   },
+   "72|pumpswap|72": {
+    "n": 10,
+    "pools": 10,
+    "deaths": 4
+   },
+   "168|meteora-damm-v2": {
+    "n": 48,
+    "pools": 39,
+    "deaths": 48
+   },
+   "168|meteora-damm-v2|1": {
+    "n": 10,
+    "pools": 10,
+    "deaths": 10
+   },
+   "168|meteora-damm-v2|6": {
+    "n": 38,
+    "pools": 38,
+    "deaths": 38
+   },
+   "168|pumpswap": {
+    "n": 206,
+    "pools": 184,
+    "deaths": 188
+   },
+   "168|pumpswap|1": {
+    "n": 113,
+    "pools": 113,
+    "deaths": 111
+   },
+   "168|pumpswap|24": {
+    "n": 20,
+    "pools": 20,
+    "deaths": 13
+   },
+   "168|pumpswap|6": {
+    "n": 63,
+    "pools": 63,
+    "deaths": 60
+   },
+   "168|pumpswap|72": {
+    "n": 10,
+    "pools": 10,
+    "deaths": 4
+   }
+  },
+  "pilot_last_wave": "2026-12-03T13:15:14.000Z",
+  "pilot_waves_used": 9,
+  "pilot_waves_captured": 9,
+  "pilot_s_window": {
+   "from": "2026-12-02T19:16:10.000Z",
+   "to": "2026-12-03T13:15:13.000Z"
+  },
+  "h24": {
+   "source": "M0 pilot cohort (m0-pilot.ts; deviations listed in that script)",
+   "labelled_at": {
+    "m0_rows": {
+     "n": 36,
+     "at": "2026-12-03T20:08:32.547Z"
+    },
+    "new_rows": {
+     "n": 218,
+     "at": "2026-12-07T05:52:16.801Z"
+    }
+   }
+  },
+  "h72": {
+   "source": "M0 pilot 72 h labels (protocol §5 M0.1)",
+   "labelled_at": "2026-12-07T05:50:10.523Z"
+  },
+  "placeholder_168h": "copy of the 72 h table (protocol §5 M0.1)",
+  "descriptive_72h_megafilter": {
+   "cells": {
+    "72": {
+     "n": 1503,
+     "pools": 772,
+     "deaths": 1475
+    },
+    "72|meteora-damm-v2": {
+     "n": 702,
+     "pools": 367,
+     "deaths": 700
+    },
+    "72|meteora-damm-v2|1": {
+     "n": 364,
+     "pools": 364,
+     "deaths": 363
+    },
+    "72|meteora-damm-v2|6": {
+     "n": 338,
+     "pools": 338,
+     "deaths": 337
+    },
+    "72|pumpswap": {
+     "n": 801,
+     "pools": 405,
+     "deaths": 775
+    },
+    "72|pumpswap|1": {
+     "n": 405,
+     "pools": 405,
+     "deaths": 396
+    },
+    "72|pumpswap|24": {
+     "n": 16,
+     "pools": 16,
+     "deaths": 7
+    },
+    "72|pumpswap|6": {
+     "n": 380,
+     "pools": 380,
+     "deaths": 372
+    }
+   },
+   "excluded": {
+    "72h_megafilter:excluded:activity": 781,
+    "72h_megafilter:pool:quote": 11
+   },
+   "sampling": {
+    "scheme": "per creation hour k in [73, 155] and DEX: megafilter page 1 (20 pools, youngest first), first `slice` pools kept; offsets with age >= 72 + o h; seeded shuffle",
+    "hours": [
+     73,
+     155
+    ],
+    "dexes": [
+     "pumpswap",
+     "meteora-damm-v2"
+    ],
+    "slice": 5,
+    "offsets": [
+     1,
+     6,
+     24,
+     72
+    ],
+    "seed": 72,
+    "min_trades_6h": 20,
+    "max_pages_per_fetch": 10,
+    "first_fetch_pages": 2
+   },
+   "estimated_at": "2026-12-02T21:10:36.000Z",
+   "stopped_by_cap": false,
+   "credits": 1877,
+   "deviations": [
+    "no reserve scope filter (reserve at t0 not observable)",
+    "label conditions 1 (price) and 3 (inactivity) only",
+    "one OHLCV attempt at estimation time",
+    "quotes wSOL/USDC only (no rwa_stock pass)",
+    "rows whose trades could not be fetched are excluded and counted"
+   ],
+   "note": "not used for any rate; trades_6h is a lower bound (early-stop paging)"
+  },
+  "scripts": [
+   "tools/probe/scripts/m0-pilot.ts",
+   "tools/probe/scripts/m0-72h.ts",
+   "tools/probe/scripts/m0-export.ts"
+  ],
+  "data": {
+   "backfill_rows": 0,
+   "files": [
+    "docs/decisions/data/m0-pilot-cohort.json",
+    "docs/decisions/data/m0.1-pilot-obs-24h.json",
+    "docs/decisions/data/m0.1-pilot-labels-24h.json",
+    "docs/decisions/data/m0-pilot-obs-72h.json",
+    "docs/decisions/data/m0-pilot-labels-72h.json",
+    "docs/decisions/data/m0-72h-labels.json",
+    "docs/decisions/data/m0/model.json",
+    "docs/decisions/data/m0.1-deviation.json"
+   ]
+  },
+  "data_sha256": {
+   "docs/decisions/data/m0-pilot-cohort.json": "fa38eccf289d733a9fbfb48d4b607f6878c7ac9d26c7d41c1201c5d63bb3a1fe",
+   "docs/decisions/data/m0.1-pilot-obs-24h.json": "593ed5cceb79b8c8f487023d07f62f6e80d0ba8e60e86f07ccc910438002502f",
+   "docs/decisions/data/m0.1-pilot-labels-24h.json": "3178fd92aec33daba8bda9c6c80527e386b677f874227e531acbf5132ebd24f5",
+   "docs/decisions/data/m0-pilot-obs-72h.json": "07848f97c9a0ad8c8314d5477a62eedadc964b21fc1b286595e087c109bfe634",
+   "docs/decisions/data/m0-pilot-labels-72h.json": "485ff8bdcd79d194c1e7c3166c934ad47e0b6795b9aed99b42229bf43781480d",
+   "docs/decisions/data/m0-72h-labels.json": "c027364654c5cbea99d41f1e74901c18eded0efb5504b270c268e33d0f8225b7",
+   "docs/decisions/data/m0/model.json": "4938c32b7498bb5d0096ec6ff0a8d043aa37098afdf916f5b2869619a1eab0ce",
+   "docs/decisions/data/m0.1-deviation.json": "bf06a14c15f55bd557212f81cf3d9994081e3e2cc49a3487c52ddf8c68fae317"
+  },
+  "excluded": {},
+  "small_head_cells": [],
+  "lgd_rows": 226,
+  "survivor_loss_rows": 28,
+  "losses_source": "lgd and survivor_loss copied verbatim from 8d82a06770da9b090d4d0a5e517c76b94b9c4bd147c47cd16276c7a72091249f (protocol §5 \"Nothing else changes\")",
+  "descriptive_only_losses": {
+   "note": "recomputed from this model's 24 h rows; NOT used",
+   "lgd": {
+    "by_cohort": {
+     "meteora-damm-v2|SOL": 0.014798,
+     "pumpswap|SOL": 0.339737
+    },
+    "default": 0.270658,
+    "n": 226
+   },
+   "survivor_loss": {
+    "by_cohort": {},
+    "default": 0.091945,
+    "n": 28
+   }
+  },
+  "m01": {
+   "due_at": "2026-12-06T16:00:00Z",
+   "built_at": "2026-12-07",
+   "replaces": "8d82a06770da9b090d4d0a5e517c76b94b9c4bd147c47cd16276c7a72091249f",
+   "deviation": "M0.1 deviation (late commit). Protocol §5 pre-specified M0.1 for 2026-12-06 16:00 UTC. It was not built or committed then (operator oversight); M0 (8d82a067…) stayed active until M0.1's RA1|model memo confirmed. M0.1 was built on 2026-12-07 from inputs that depend only on windows closed before the cutoff: the pilot cohort (unchanged), the 24 h and 72 h end-of-window reserve observations written by the engine cron within [e, e+2h] of each row (latest 2026-12-06 13:00 UTC), and OHLCV fetched on 2026-12-07 with before_timestamp = e (one attempt per row; 24 h rows 65–83 h after e, 72 h rows 17–35 h after e, later than an on-time build would have fetched them; later GeckoTerminal revisions of those candles cannot be excluded). M0's 36 24 h labels are used as labelled on 2026-12-03; a relabel of those 36 on 2026-12-07 agreed 36/36 on status and was discarded (its output file was not retained). LGD and survivor loss are M0's, unchanged. Records committed between 2026-12-06 16:00 UTC and the M0.1 memo carry M0's hash, remain attributed to M0 and are not rescored with M0.1; the report states their number. M0.1 is a rates model and is excluded from the confirmatory test (§7), so the delay does not affect it.",
+   "label_timing": {
+    "h24": {
+     "m0_rows": {
+      "n": 36,
+      "labelled_at": "2026-12-03T20:08:32.547Z"
+     },
+     "new_rows": {
+      "n": 218,
+      "labelled_at": "2026-12-07T05:52:16.801Z"
+     }
+    },
+    "h72": {
+     "n": 254,
+     "labelled_at": "2026-12-07"
+    }
+   },
+   "merge_rule": "24 h labels = M0's 36 rows verbatim + the 218 other pilot rows from the 2026-12-07 run (keyed by pool and offset_h).",
+   "notes": [
+    "Cells with rate 1.000 (24|meteora-damm-v2, 72|meteora-damm-v2, 72|meteora-damm-v2|6) are applied as 0.999 after clipping. The meteora pilot cohort is a single mechanism: 43 of its 47 inactivity deaths had zero volume while reserves stayed roughly flat.",
+    "Small cells fall back to pumpswap (0.913 at 72 h) although they disagree with it: pumpswap|24 (n=20, 13 dead at 72 h) and pumpswap|72 (n=10, 4 dead). Older pools are likely over-predicted.",
+    "Known limitation (not changed here, same as M0): LGD is price-based; pumpswap inactivity deaths with drained reserves (median reserve_end/ref 0.0) count as about 0.06 loss although the realisable loss is close to total."
+   ]
+  }
+ },
+ "model_hash": "3df0c0342c7e55c71ddf92ad957316278951b4affc08345bbef6b4dd1aa86124"
+}

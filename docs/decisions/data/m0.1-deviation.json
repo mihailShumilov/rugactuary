@@ -1,0 +1,16 @@
+{
+ "due_at": "2026-12-06T16:00:00Z",
+ "built_at": "2026-12-07",
+ "replaces": "8d82a06770da9b090d4d0a5e517c76b94b9c4bd147c47cd16276c7a72091249f",
+ "deviation": "M0.1 deviation (late commit). Protocol §5 pre-specified M0.1 for 2026-12-06 16:00 UTC. It was not built or committed then (operator oversight); M0 (8d82a067…) stayed active until M0.1's RA1|model memo confirmed. M0.1 was built on 2026-12-07 from inputs that depend only on windows closed before the cutoff: the pilot cohort (unchanged), the 24 h and 72 h end-of-window reserve observations written by the engine cron within [e, e+2h] of each row (latest 2026-12-06 13:00 UTC), and OHLCV fetched on 2026-12-07 with before_timestamp = e (one attempt per row; 24 h rows 65–83 h after e, 72 h rows 17–35 h after e, later than an on-time build would have fetched them; later GeckoTerminal revisions of those candles cannot be excluded). M0's 36 24 h labels are used as labelled on 2026-12-03; a relabel of those 36 on 2026-12-07 agreed 36/36 on status and was discarded (its output file was not retained). LGD and survivor loss are M0's, unchanged. Records committed between 2026-12-06 16:00 UTC and the M0.1 memo carry M0's hash, remain attributed to M0 and are not rescored with M0.1; the report states their number. M0.1 is a rates model and is excluded from the confirmatory test (§7), so the delay does not affect it.",
+ "label_timing": {
+  "h24": {"m0_rows": {"n": 36, "labelled_at": "2026-12-03T20:08:32.547Z"}, "new_rows": {"n": 218, "labelled_at": "2026-12-07T05:52:16.801Z"}},
+  "h72": {"n": 254, "labelled_at": "2026-12-07"}
+ },
+ "merge_rule": "24 h labels = M0's 36 rows verbatim + the 218 other pilot rows from the 2026-12-07 run (keyed by pool and offset_h).",
+ "notes": [
+  "Cells with rate 1.000 (24|meteora-damm-v2, 72|meteora-damm-v2, 72|meteora-damm-v2|6) are applied as 0.999 after clipping. The meteora pilot cohort is a single mechanism: 43 of its 47 inactivity deaths had zero volume while reserves stayed roughly flat.",
+  "Small cells fall back to pumpswap (0.913 at 72 h) although they disagree with it: pumpswap|24 (n=20, 13 dead at 72 h) and pumpswap|72 (n=10, 4 dead). Older pools are likely over-predicted.",
+  "Known limitation (not changed here, same as M0): LGD is price-based; pumpswap inactivity deaths with drained reserves (median reserve_end/ref 0.0) count as about 0.06 loss although the realisable loss is close to total."
+ ]
+}

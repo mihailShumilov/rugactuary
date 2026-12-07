@@ -44,6 +44,10 @@ const LABELS72 = has("--h72-from-pilot") ? arg("--h72-from-pilot", "") : null;
 const OBS72 = arg("--obs72", join(DATA, "m0-pilot-obs-72h.json"));
 const M01 = LABELS72 !== null;
 const OUT = arg("--out", join(DATA, M01 ? "m0.1" : "m0"));
+/** M0.1: take lgd / survivor_loss verbatim from this model.json (protocol §5 "Nothing else changes"). */
+const LOSSES_FROM = has("--losses-from") ? arg("--losses-from", "") : null;
+/** A JSON object recorded verbatim as `card.m01` (deviations, timing, merge rule); hashed with the model. */
+const DEVIATION = has("--deviation") ? arg("--deviation", "") : null;
 const MIN_N = 30;
 const HEADS = ["24", "72", "168"] as const;
 
@@ -63,7 +67,7 @@ const cohort = read(COHORT) as {
   rows: Array<{ pool: string; offset_h: number; quote: string; s: number }>;
 };
 const quoteOf = new Map(cohort.rows.map((r) => [`${r.pool}:${r.offset_h}`, r.quote]));
-type Labels = { labels: Json[]; labelled_at?: string };
+type Labels = { labels: Json[]; labelled_at?: unknown };
 const l24 = read(LABELS24) as Labels;
 read(OBS24); // provenance: 24 h pilot end observations behind the delisted labels
 const l72 = LABELS72 ? (read(LABELS72) as Labels) : null;
@@ -153,8 +157,13 @@ function lossTable(status: "dead" | "alive", fallback: number) {
   }
   return { by_cohort: by, default: rs.length ? mean(rs) : fallback, n: rs.length };
 }
-const lgd = lossTable("dead", 0.9);
-const ls = lossTable("alive", 0.1);
+const lgdComputed = lossTable("dead", 0.9);
+const lsComputed = lossTable("alive", 0.1);
+type LossJson = { by_cohort: Record<string, number>; default: number };
+const lossesFrom = LOSSES_FROM ? (read(LOSSES_FROM) as { lgd: LossJson; survivor_loss: LossJson; model_hash: string }) : null;
+const lgd = lossesFrom ? { ...lossesFrom.lgd, n: lgdComputed.n } : lgdComputed;
+const ls = lossesFrom ? { ...lossesFrom.survivor_loss, n: lsComputed.n } : lsComputed;
+const deviation = DEVIATION ? read(DEVIATION) : null;
 
 const excluded: Record<string, number> = {};
 countExcluded("24h", rows24, excluded);
@@ -185,7 +194,15 @@ if (r72) {
   };
 }
 
-const dataPaths = [COHORT, OBS24, LABELS24, ...(l72 && LABELS72 ? [OBS72, LABELS72] : []), ...(r72 ? [RATES72] : [])];
+const dataPaths = [
+  COHORT,
+  OBS24,
+  LABELS24,
+  ...(l72 && LABELS72 ? [OBS72, LABELS72] : []),
+  ...(r72 ? [RATES72] : []),
+  ...(LOSSES_FROM ? [LOSSES_FROM] : []),
+  ...(DEVIATION ? [DEVIATION] : []),
+];
 // P1 §5: the card lists the last wave USED, i.e. the latest capture wave that has a labelled 24 h row. A row belongs to
 // the latest wave captured at or before its s (+10 min for capture lag).
 const waveTs = cohort.waves.map((w) => Date.parse(w) / 1000);
@@ -232,6 +249,17 @@ const card = {
   small_head_cells: smallHeads,
   lgd_rows: lgd.n,
   survivor_loss_rows: ls.n,
+  ...(lossesFrom
+    ? {
+        losses_source: `lgd and survivor_loss copied verbatim from ${lossesFrom.model_hash} (protocol §5 "Nothing else changes")`,
+        descriptive_only_losses: {
+          note: "recomputed from this model's 24 h rows; NOT used",
+          lgd: { by_cohort: lgdComputed.by_cohort, default: lgdComputed.default, n: lgdComputed.n },
+          survivor_loss: { by_cohort: lsComputed.by_cohort, default: lsComputed.default, n: lsComputed.n },
+        },
+      }
+    : {}),
+  ...(deviation ? { m01: deviation } : {}),
 };
 
 const body: Json = {
@@ -267,13 +295,16 @@ const rowsOf = (cs: Record<string, CardCell>, h: string, inference: boolean) =>
 const headLine = (h: "72" | "168") =>
   h === "72"
     ? l72
-      ? `- 72 h head: pilot 72 h labels, labelled at ${l72.labelled_at ?? "n/a"}`
+      ? `- 72 h head: pilot 72 h labels, labelled at ${fmtAt(l72.labelled_at)}`
       : "- 72 h head: **placeholder: 24 h table** (not an estimate of the 72 h rate; expected to be too low)"
     : l72
       ? "- 168 h head: **placeholder: 72 h table** (not an estimate of the 7-day rate; expected to be too low)"
       : "- 168 h head: **placeholder: 24 h table** (not an estimate of the 7-day rate; expected to be too low)";
+const fmtAt = (v: unknown) => (typeof v === "string" ? v : v === undefined || v === null ? "n/a" : JSON.stringify(v));
 const exTable = (ex: Record<string, number>) =>
-  Object.entries(ex)
+  Object.keys(ex).length === 0
+    ? "| none (no unresolvable or other excluded rows) | 0 |"
+    : Object.entries(ex)
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([k, n]) => `| ${k} | ${n} |`)
     .join("\n");
@@ -283,13 +314,16 @@ This file renders the \`card\` object inside \`model.json\`; that object is cove
 
 - model_hash: \`${model.model_hash}\`
 - kind: rates (base rate per head × DEX × offset bucket; protocol P1 §5–§6), feature version F1, label version L1
-- 24 h head: M0 pilot, last wave used ${card.pilot_last_wave ?? "n/a"} (${card.pilot_waves_used} of ${card.pilot_waves_captured} captured waves; prediction times ${card.pilot_s_window?.from ?? "n/a"} to ${card.pilot_s_window?.to ?? "n/a"}, so the rows are strongly correlated); labelled at ${card.h24.labelled_at ?? "n/a"}
+- 24 h head: M0 pilot, last wave used ${card.pilot_last_wave ?? "n/a"} (${card.pilot_waves_used} of ${card.pilot_waves_captured} captured waves; prediction times ${card.pilot_s_window?.from ?? "n/a"} to ${card.pilot_s_window?.to ?? "n/a"}, so the rows are strongly correlated); labelled at ${fmtAt(card.h24.labelled_at)}
 ${headLine("72")}
 ${headLine("168")}
 - Cells with n < ${MIN_N} fall back (head × DEX, then head). Head cells with n < ${MIN_N}: ${
   smallHeads.length ? `**${smallHeads.join(", ")}** (used as is, \`allow_small_head_cells\`)` : "none"
 }
-- LGD default ${lgd.default} (${lgd.n} dead pilot rows); survivor loss default ${ls.default} (${ls.n} alive rows)
+- LGD default ${lgd.default}; survivor loss default ${ls.default}${
+  lossesFrom ? ` (copied verbatim from ${lossesFrom.model_hash}; protocol §5 "Nothing else changes")` : ` (${lgd.n} dead pilot rows, ${ls.n} alive rows)`
+}
+${deviation ? `\n## M0.1 deviation and notes\n\n\`\`\`json\n${JSON.stringify(deviation, null, 1)}\n\`\`\`\n` : ""}
 
 ## Exclusions
 

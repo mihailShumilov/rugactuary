@@ -1,0 +1,2341 @@
+{
+ "labelled_at": "2026-12-07T05:50:10.523Z",
+ "h": 72,
+ "inactivity_h": 24,
+ "dust_usd": 100,
+ "rates": {
+  "pumpswap|1": {
+   "n": 113,
+   "dead": 111,
+   "rate": 0.9823008849557522
+  },
+  "pumpswap|*": {
+   "n": 206,
+   "dead": 188,
+   "rate": 0.912621359223301
+  },
+  "*|*": {
+   "n": 254,
+   "dead": 236,
+   "rate": 0.9291338582677166
+  },
+  "pumpswap|6": {
+   "n": 63,
+   "dead": 60,
+   "rate": 0.9523809523809523
+  },
+  "pumpswap|72": {
+   "n": 10,
+   "dead": 4,
+   "rate": 0.4
+  },
+  "meteora-damm-v2|1": {
+   "n": 10,
+   "dead": 10,
+   "rate": 1
+  },
+  "meteora-damm-v2|*": {
+   "n": 48,
+   "dead": 48,
+   "rate": 1
+  },
+  "meteora-damm-v2|6": {
+   "n": 38,
+   "dead": 38,
+   "rate": 1
+  },
+  "pumpswap|24": {
+   "n": 20,
+   "dead": 13,
+   "rate": 0.65
+  }
+ },
+ "labels": [
+  {
+   "pool": "FtvvP5dE2Jc3vmUZdQiHVLLfYD8NWnLLHtotYGJAsHve",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.0008066443212586265,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "EvjZgV5ozutu3xVxJJxux5R6AvEoxKd2jvAQJ5s6hBPa",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.5237149534977925,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "DJKbxS6egQranL8P3AwWmR1Y8hLRfkNXFVn68MSiQwrg",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 2.187561366498438,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "HEvLbBQmMuXPDUGsKCrvw7zJe756AGNW85Hv1FmhcWr5",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.006303507622745829,
+   "tail_volume_usd": 0.5577002529138152
+  },
+  {
+   "pool": "2J7DT7C2tsKeYBJ8U6t8QiwWZGeX2QaXtQzgWToQBGZA",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0584529863805643,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "HZgsu7Y21hh3fggEK5xu92tNsY8XY1Cw98JN7K1SVjog",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.9999999999010358,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "5dpofchFiymmPYoDurgYK4e2Kc8f2GMfSEt61eBRM5Qc",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.03598561589601,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "9uwMvAnsuWKKwUq7oPmVux5aWYeN5fZkKvsSyJ91masx",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.005869785348065,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "ESaQXGyjPa25y66KCPAGtsSyPe8T6vPuUTGbun8W1ord",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 4.3158877099179134e-8,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "F8UqQXHFAZNpVQxikj1PkbwgWcoHhkUirH3VdVFF1ukv",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.0000592451158560568,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "77AMotjiZ3FRKLofQqU84tnJqhhzaruF4aWjWRWJ94Fi",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.0035687877375186004,
+   "tail_volume_usd": 3.3831128361345417
+  },
+  {
+   "pool": "HhxTPYTsoEhUd7F3PkPahY3XxVxFpkvPm17VBZnyg4dV",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.6924439199336698,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "8hpAv1zmABW6CndfNMeBMiPeGPmYsQxA1b3XThNgkqBg",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0497718728416798,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "E9qtPWCm2EQyJx9qWveXmdRZacY1Q6VkHP2c546HXfxA",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0021837375462772,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "AKtp1HRnGKLkrb4Fy3MF5NUu9t4759REh5eCjxjSfUpD",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.000009618984983249557,
+   "tail_volume_usd": 42.701943874363906
+  },
+  {
+   "pool": "FHP4A65TT2yWPAYgbAyYEtaew1GSrDGKtrSNTqxH1U1Y",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.23564079160356433,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "Bx9E4ewfZGwt6WQZsHMgRWrh54Etagif5fm2TThAaPa3",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0777103158411676,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "2DeNdPryh42fiSNpnq3Fs4UfQ1STTpWxNqUHRRv4Pt6R",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 140.89332635220208,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "G7FnCEgrSRN4eGXyiDCsNFBbwvAvkErRWu4vvokqUP8N",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.9999999999983676,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "DhsqTMRnSbhuBHKhWmxkGD1H6wtJ66tQMsbSXwW3LqWg",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0000000000108167,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "4x1bxNPMXRERf1ykph7QsT6EqSX5kN7UWz9Eo57AVjb5",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.9944833877358871,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "7MskNN9iH4aLjgGF1bNPcfDaCLKbbkfLbgLyj5AeorHV",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.9917373129625527,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "HaKvcfGu3NkUJadsuW7PKU7MpEQt2b2YTKq6ecNMsHex",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.9999999997950796,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "E55GgGuP9feoGUPKKN2ZSiZYbd2VL3ZsZpKgkjSY6xEr",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.9916653018842642,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "5xNr9kioHvBkyWsNkaVPBz6PEyVj7c3AcKDpzuKvgVuJ",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.2867864628687393,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "2zdGkWPCUBMr9Vx9JuJbMAHpjXXH1AFEoNjGAEb7F47E",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.00008928693494753202,
+   "tail_volume_usd": 7.07859850063478
+  },
+  {
+   "pool": "DwaWKLeBFpeg1mARudytp4DoZo2xzrKXnU5J89pBkhbj",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 322.58192716117117,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "EWaNBBjv76eh1vVSAZDymeaQy5qbBQ618e27FCpR445H",
+   "dex": "pumpswap",
+   "offset_h": 72,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.00001447808291498976,
+   "tail_volume_usd": 920.7725684028859
+  },
+  {
+   "pool": "5ogNiNC1Qv7cDojsGgJnPUBGDfyW1g8n177FGjpi1UQb",
+   "dex": "pumpswap",
+   "offset_h": 72,
+   "status": "alive",
+   "reason": null,
+   "end_price_ratio": 2.4672027604644304,
+   "tail_volume_usd": 931.8926068752432
+  },
+  {
+   "pool": "EHMkaA7bSQqMo4JgLD4DfpaPpZejmSTmidhWo4V87FWw",
+   "dex": "pumpswap",
+   "offset_h": 72,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.000002859293023455315,
+   "tail_volume_usd": 283861.43403999903
+  },
+  {
+   "pool": "AjZ4ST3zHquxWgrrw4Ec6fB4CSTnwFSbwo3SpGLrpE5y",
+   "dex": "pumpswap",
+   "offset_h": 72,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.000008312239556906041,
+   "tail_volume_usd": 35343.10848472522
+  },
+  {
+   "pool": "3bcUtPYnqeTdRkc9RUoNwYHfe6JDHT3Q2qXnFRitakNK",
+   "dex": "meteora-damm-v2",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.4914805024654493,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "ALovWmGFH8n6A11ht7R7ysdTGqhQ5tZ7CswLFG6zh3yb",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.024830145231577,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "JDj2M1591eQr5NbDcEHsQxVTyiUUkF3h5TXymiyi4apd",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.9757404867462236,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "58NEpw7pgP9BFg49CoTbMsS4z3Uzo4cit7xmjeg5r3YC",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0000000000168223,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "Haxb1tb7g8eUixFM7BgfvWJgTsutovTAdQWNgBLjMabN",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0210677976894698,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "EALKawraDTYTBTAaRJ6GSuxhtjWtc4aQGXV4X6zzrrbT",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.075927297220001,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "39Yfgyw6e1aKJah9GNLTen9ZTT5yGDrmsMjNoczeAvtz",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 3.8541368798088715,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "2JS4H6heJgamfNmoymvEw52m5zux1j18rjjAjWGA2JkD",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.8383162218461737,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "41kRgRntHKex6naB6fng4C2KLr7Kc2S37cewQeEMCzwD",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.08605255415185337,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "9J17xL2jqvut265E4ZXk1Cvgpto62mnzV42TFSJ9CdkX",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.00003676520630004168,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "BeMBQx7nXqy8EVb9pkGuWt8kT6HPtdQy5tpHXcfarb5i",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.648329499361857,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "GWGmZUTP3xJpg1ZWZpJzUmXRP35eqAigpwgvvEgJdxuh",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.02097992198403234,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "4jTQYVuV6Cr7RM1JYeGHLDweGhsyFSNUnJ2VyacqBSw9",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.9999999999574729,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "G54CLBqM5bFbHZs7FToNhHsde8zpFjUkf1A2U8A6RD7S",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 2.5805589773146984,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "AmqRx9Wkf37rSzskhpTkENWF7GgtREyXP9okj3qgEa4t",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0000000002648046,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "34joAtqzBMyA5vN4jAcUxGvL26GJMcn2UoDNsxZDz3VF",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.005806162334947325,
+   "tail_volume_usd": 138.43407487058653
+  },
+  {
+   "pool": "FMbbwaEtHP2raGz8nSYznnc587JWdqkn951JzcSWSY9T",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 3.6191383813358677e-7,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "4aTpQ9jmsMSD26gaenDTy43F4CDZVJExEHi9bAWgyfjV",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.9944714791105573,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "BRAVx1afrsSVVjTPKsgj6uGB2yS34hgoQKRnM55Gqa91",
+   "dex": "pumpswap",
+   "offset_h": 24,
+   "status": "alive",
+   "reason": null,
+   "end_price_ratio": 1.2815415929408251,
+   "tail_volume_usd": 6170.315012441143
+  },
+  {
+   "pool": "3r6zjzRQmwWSeZii4D2MJqcmSyFAh1w9k2VMj7x6ZS37",
+   "dex": "pumpswap",
+   "offset_h": 24,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.000008761385919214669,
+   "tail_volume_usd": 239.23358123395383
+  },
+  {
+   "pool": "DSkWF4icjrvdCQGNYzbuEPQmBXHng9hHZLfhFMoiC31V",
+   "dex": "pumpswap",
+   "offset_h": 24,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.0002461323280347815,
+   "tail_volume_usd": 293.4024723156276
+  },
+  {
+   "pool": "qde4fHiTVvUUdW96SEs39PXUZ7FDmzTTgKwnv5ZCksH",
+   "dex": "pumpswap",
+   "offset_h": 24,
+   "status": "alive",
+   "reason": null,
+   "end_price_ratio": 1.1954018136699338,
+   "tail_volume_usd": 7680.437482722258
+  },
+  {
+   "pool": "5yPXb5nMEBnBY85idN25mV4oXmnusgy8PbHBP6FdpXeM",
+   "dex": "pumpswap",
+   "offset_h": 24,
+   "status": "alive",
+   "reason": null,
+   "end_price_ratio": 0.9835907022028857,
+   "tail_volume_usd": 4327.284572866768
+  },
+  {
+   "pool": "BoMtQemcHvAWEyrP6n3zrZReN25bgbzeXXzEgQfsRCdS",
+   "dex": "pumpswap",
+   "offset_h": 24,
+   "status": "alive",
+   "reason": null,
+   "end_price_ratio": 0.375739666357919,
+   "tail_volume_usd": 22759.99871133969
+  },
+  {
+   "pool": "7teLbVHcnNWnyk2meHbc9wPkV1JS8ufobXJ414n8TL6Y",
+   "dex": "pumpswap",
+   "offset_h": 72,
+   "status": "alive",
+   "reason": null,
+   "end_price_ratio": 0.7606065609387511,
+   "tail_volume_usd": 1128.8217431793773
+  },
+  {
+   "pool": "F5hpFCGNfW2wcrmWNfdcpgzGvUP6S48KyrY3m2D1MXHc",
+   "dex": "meteora-damm-v2",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.000000000115889,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "9NfWAXteHKyY12FS9RPxaNC8dWGKaM9h9iyBu2KAMxDA",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0246010600141617,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "7yKnbrAFYNHjhmYM72j1cgvwxrSi1DahidamD5y4XPGb",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.9949446115613274,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "7XwHfcugAWNu68Lk6UNeuH7Vby6A1ixhZy2fgM6m3D8s",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.9941843737207249,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "BcCADnb7ZtUkRs87hj5Zx5bGajKRtTp2e9nGYExmaiza",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0030607286243736,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "Ac4Esnh5ehjeoHC44Rd6U6K7LcE21XSKNvEDHk7JpD6h",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0000000000347964,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "9M2FRXJuJWAPcEo65vagy9yPegzfx8WZ9HuDPcBJFUNd",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0221631070351749,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "HtsP2U9EeBkFfLpuYtdP3raxPccvFR9b3jpprgvYdKak",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.9999999999865071,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "G2asouiJyjxCUSZnyZx5rqvQab7u1TSAk15qf5f5SwEn",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.9999999999533679,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "3LKeTo72ZjkYmajm7E9mCmZ8tQaA2N9tm8fednkBijnd",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.9786622343155129,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "4LBg6bACgzuoTmVhc9i6nwU8ZyJMrzdXpe9fEoD8ekDt",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.99999999998308,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "AdjjLzzBdKkh5M3ePQJwPXvUcBGY7esswHpBPu1a6JBE",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.033136711353631,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "Fy3ESmBmfeU9C7oZnrVkbQt2K8GJk9wpEV3e7nkMeAuS",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.0000042721562359322446,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "5t61kshuLtdkYrtLYiu9xt2JTBwPuC2KdyXifibCz2zP",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.1028561756891768,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "5DaKKqa9Wcqq7ydamH1Q9EfPBAmqEzPCprvNcmTcv1ML",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.058419258984108,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "6CsqARJLRtpv5f47avFxbd8EDCbT1XpNFyYJMR2jcArq",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.000587964478637851,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "77H6gXi2BYqbsibsyxusPisrrMYyUsuU29R7Y8XY73xc",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0017899206765069,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "Co4PSjybbFFMYJZ5458UpbPWpPbxhEmaQ8RmE8jaVeDH",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.1766585660304447,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "AEoBEJVFLt8xyuptbWg5tSJEp19LwrGmyfMDiQpD3c18",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 2.728757171872733,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "2RFS6sVMbDsVfpYfnpuyxZ2wBMfEnxsBCrN1xBn8Gusy",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0000000000809808,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "3RzdGXtFLcj2okqfBEHJnPu8hkgoHJzXkZ32ubZMaSxT",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0000000000174132,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "6kSB4R6YBSqvoMV5QsMpchGTbGrGzPYyNw6H7bvbUdPt",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 3.6627809707287,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "FtvvP5dE2Jc3vmUZdQiHVLLfYD8NWnLLHtotYGJAsHve",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.0008066443212586265,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "HEvLbBQmMuXPDUGsKCrvw7zJe756AGNW85Hv1FmhcWr5",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.006621433444992425,
+   "tail_volume_usd": 0.5577002529138152
+  },
+  {
+   "pool": "HZgsu7Y21hh3fggEK5xu92tNsY8XY1Cw98JN7K1SVjog",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.9999999999010358,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "CRhhYjhhV2xoi36jyhS8dBMY79NdrmnPk6Lz7G2nLZpB",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.0001557254911088039,
+   "tail_volume_usd": 2.8597255112385387
+  },
+  {
+   "pool": "AKtp1HRnGKLkrb4Fy3MF5NUu9t4759REh5eCjxjSfUpD",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.000009833198796796701,
+   "tail_volume_usd": 2.964643814920123
+  },
+  {
+   "pool": "FHP4A65TT2yWPAYgbAyYEtaew1GSrDGKtrSNTqxH1U1Y",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.23564079160356433,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "2DeNdPryh42fiSNpnq3Fs4UfQ1STTpWxNqUHRRv4Pt6R",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 140.89332635220208,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "G7FnCEgrSRN4eGXyiDCsNFBbwvAvkErRWu4vvokqUP8N",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.9999999999983676,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "HBDiroeLKJKteWojigVMrNqMwjEWyRh7vTALa8XGvWBz",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.007402727787222,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "8FZVQu5jYrabYWYmuJWfUuAb97SftdjMyxMWxAndZdeZ",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.007691113133309851,
+   "tail_volume_usd": 7.021940016782077
+  },
+  {
+   "pool": "FdAdebwbHn6vH39LxHJWeYb8mGVtqE63rifsKFa7L79D",
+   "dex": "pumpswap",
+   "offset_h": 24,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.00004654441359698028,
+   "tail_volume_usd": 41.115877588576446
+  },
+  {
+   "pool": "5s4DkfSDqVDCumSZgqYVv3uY1njdnjXxsJ68yBt7Txwe",
+   "dex": "pumpswap",
+   "offset_h": 24,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.0002733947744567945,
+   "tail_volume_usd": 6.703059606675029
+  },
+  {
+   "pool": "EvsNVnUzckXUndTwga3bDmKygQLbYDARAjHz6DikQp6b",
+   "dex": "pumpswap",
+   "offset_h": 24,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.007126657474825113,
+   "tail_volume_usd": 62.19059032428759
+  },
+  {
+   "pool": "2vSs8S6eZfq7K5NiU3FdeAuY82K8NhvQSksTK8vUjzih",
+   "dex": "pumpswap",
+   "offset_h": 24,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.0000019192983409720663,
+   "tail_volume_usd": 191.7413046093083
+  },
+  {
+   "pool": "9RmREyrK45RUfUTRTkPWzDyykd1K9LUDf4y6j1kVh8Hu",
+   "dex": "pumpswap",
+   "offset_h": 72,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.00014168370246656919,
+   "tail_volume_usd": 102512.564904292
+  },
+  {
+   "pool": "EXrRsSSzgi6tABjX5y23SVQauuww8DN6ATnD6BEo4jet",
+   "dex": "pumpswap",
+   "offset_h": 72,
+   "status": "alive",
+   "reason": null,
+   "end_price_ratio": 1.1562229860460562,
+   "tail_volume_usd": 7372.927325752668
+  },
+  {
+   "pool": "4wZyYVK8rZqNNUEcjBkh46vAi8xp5sBknEsgjE4bc1pM",
+   "dex": "meteora-damm-v2",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0122604909169033,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "5QRj5UQeWsjidnSSTiyfu8YYiMqNrnYcMfbdTVwnc82v",
+   "dex": "meteora-damm-v2",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.950563431608167,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "DcP5W9VdDs39af46GJp7DBNAYiGLejy745Z1REeN3Qdw",
+   "dex": "meteora-damm-v2",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.000000000046965,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "9WL1rvRTLxrvTTb2EdCVBrCApxgHkAtpPSgYgFseyvL7",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.9999999998550891,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "3bcUtPYnqeTdRkc9RUoNwYHfe6JDHT3Q2qXnFRitakNK",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.4914805024654493,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "2SMJZiayW7Lcg8EhGXLPoZNsxX54FecPoc372647bwnD",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.7491614180340143,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "FNMuRyE5a4hnUPuhQS8LaRFo6kNzvfEsnUG94Aj2bArk",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.600737408299335,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "Gp5pdQiuvU1iEq77asA2TVMs5uNRWazG5UpnWwspF8eQ",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.015993251615377,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "966eiFvRpGNx87kTKzmE3e2xXvmwe2LNMCg4XaCJBdh2",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 13.503929306565196,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "G4ePmLEMWxj2YxWPSyNVG5BLBXuCxhqHnMvVVp4dkbcD",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0299771914398135,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "899ayRvfgS8u1dAfeqMjitZJhzYtfpPZCykkL8DZNag3",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "alive",
+   "reason": null,
+   "end_price_ratio": 1.4530000785282264,
+   "tail_volume_usd": 8112.149846550116
+  },
+  {
+   "pool": "3WWtShk27iaPCdAwLYnJzDDMH9XHuRfUpesNrDQq8MU8",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.134787192709906,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "EALKawraDTYTBTAaRJ6GSuxhtjWtc4aQGXV4X6zzrrbT",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0000000000413918,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "GWGmZUTP3xJpg1ZWZpJzUmXRP35eqAigpwgvvEgJdxuh",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.02097992198403234,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "4jTQYVuV6Cr7RM1JYeGHLDweGhsyFSNUnJ2VyacqBSw9",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.9999999999574729,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "7HzWcED88bkX8p1JxQ2yio8T4w245tAfpcoPwovH5Fn7",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.9945390637681457,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "FcxgjzmrywydQLCzuLu1Zisc1JUvxLH6u3qx5wTpy5rs",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0000000000136922,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "AAV2c46ew5jcWn4V3mVxZYWz17DvHV79iQAcxniwQFhX",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.00000000000643,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "3a1A4qJPdQbUro59rpg3CwjLgRXDtDx8GnAX17H7KjKm",
+   "dex": "pumpswap",
+   "offset_h": 24,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.000352776217060328,
+   "tail_volume_usd": 504.9257640395972
+  },
+  {
+   "pool": "5BB2TkYmN6xTkRiBARTWqjMGb92bVequLGZi58LZ1NAv",
+   "dex": "meteora-damm-v2",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.9999999998276847,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "E73orb9riw8Hqkicj17RvBNYCkZw31WVjLPNGeMfYuS5",
+   "dex": "meteora-damm-v2",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.9999999999247371,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "F5hpFCGNfW2wcrmWNfdcpgzGvUP6S48KyrY3m2D1MXHc",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.000000000115889,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "FfmrvNAg7MBqmBUBguukXy8yxapQyyLEnygcmnXUtE3C",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0802916824300812,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "8CMeXu1o4MP3NDp8AZmtT8g4u1E8EGnYXLrPYvs7QpuM",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.04743305850169369,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "5gVEa3T275XXG2kYwWRu5PDy9E8efyH9CnWPVSeRbyiG",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.45732449474027426,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "4EwfQ4F8WaMFWjV1n6a9KVDpHGTigDFi3TFj1RgqyTJd",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.005636273632180155,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "2NEW379HLn9mfSdQAhappxowL9y6fcCo2r8afHocD21N",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.150108676319426,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "8snBeT9o6hXS2jQLwNz8A2P14BDWzJP4K2dT5Qbnb57Z",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.131173201279064,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "9R9NK5XZWJVQxWP9s9cUfpLdiAmrrG49KHMFG3oHF4wG",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.2171758246896898,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "6usZ81aQuRYZyMv6epbSUYR8LoPJCtBPLNrmZzx5RfjD",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.0003586080959464707,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "52PSW6Q7rFHW1nnPSxtGPgMVk97mWYp3mQVM6xFACd8u",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.00238439110124675,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "7ZTZNszEF9j597huf8jxqcuj7uCDv8pjqSNMXWnBrqZh",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.00019157338188137798,
+   "tail_volume_usd": 2.9903983826428524
+  },
+  {
+   "pool": "9AauFn1xfD2aWpinBGNvHa4ivsPP8QJag2ybxsSw25cn",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.043394236978980115,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "G2AeyFXNkjWu6EcWXfYJza6hgig8HHqMkv7qStJ8fhvW",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.06891069486093492,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "FWWnVo4DtsyViUkWpZaALSdf7mCDWqPYypzH7myBppyp",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.7539857885093202,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "6CsqARJLRtpv5f47avFxbd8EDCbT1XpNFyYJMR2jcArq",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0952825109909263,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "AEoBEJVFLt8xyuptbWg5tSJEp19LwrGmyfMDiQpD3c18",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.9920012287854001,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "2RFS6sVMbDsVfpYfnpuyxZ2wBMfEnxsBCrN1xBn8Gusy",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0000000000809808,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "3RzdGXtFLcj2okqfBEHJnPu8hkgoHJzXkZ32ubZMaSxT",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0000000000174132,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "W3asrHPCX3SUNcnivbsydkkGqUFpztq7Cs8RhuBxjfu",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0000000000839597,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "FaFhyyduMvu6F7S7o2UNtmbwWUW1CjHD1TYznLoy8bpe",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0000000000791192,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "3TJjoWdAknmBGMAkuY4KfJNEV8guqqcVeZf6o65MyuBK",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0000000000038776,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "3meCitwtFrtQPFeqSpqiCWZbtHZSyfXMGqrBHcHTLDau",
+   "dex": "pumpswap",
+   "offset_h": 24,
+   "status": "alive",
+   "reason": null,
+   "end_price_ratio": 2.7614394837452325,
+   "tail_volume_usd": 94222.55767567952
+  },
+  {
+   "pool": "9E2gtUSmZDuVGLVcbsHr2MMxhgxjxmCJBYKxUuemUZNo",
+   "dex": "pumpswap",
+   "offset_h": 24,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.00018935224716960415,
+   "tail_volume_usd": 2.7334082362287155
+  },
+  {
+   "pool": "4xhLMdWLPbwpjRhrCxz2XhjGzWMTFtqNzQNLPKYVRahX",
+   "dex": "pumpswap",
+   "offset_h": 72,
+   "status": "alive",
+   "reason": null,
+   "end_price_ratio": 1.0686736605594567,
+   "tail_volume_usd": 13662.054355819833
+  },
+  {
+   "pool": "4wZyYVK8rZqNNUEcjBkh46vAi8xp5sBknEsgjE4bc1pM",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0122604909169033,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "5QRj5UQeWsjidnSSTiyfu8YYiMqNrnYcMfbdTVwnc82v",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.950563431608167,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "DcP5W9VdDs39af46GJp7DBNAYiGLejy745Z1REeN3Qdw",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.000000000046965,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "3idzfBkiRToJ5jbKG7Vj81WWeQXHwDojTQkv1fFSMjW9",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0000000001414777,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "BZN8tuda3UtkdMk6v1osnRkkpqo5pihAwciEBUdhCvDn",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0000000000259397,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "8Ct8vhfoeWz569bf2AxKCmDiieqriyrqoGn5BJvCpPyt",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0047021510014922,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "BR3jyMHZ5aMna7VedEAXfr9puFoMHvPm2EVWCawErE6s",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.00996905502767537,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "Cq2xtf6UZSHjfa5R8PVFJvntDPJEwdThzmKEXipBDmHM",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.595912284303558,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "2hjyzUjx8WbJcZ9iX83sUoQ6ZmomnpPaCGMaXcH62JAv",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0932870281295364,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "7a4ntXrBeR9vFT2PGQscKbfsaAbr5D1sb5JNUmCLWxsf",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0720908863561605,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "6xN3yGLpBhND7wzHFaFS21TihaJLGGk5WtuhVny9MWqo",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.014783900580235357,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "7eWsD38FWKd3pjZdwdxL7zZE3Uk576WFcArixkZ291vd",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.6374558962818064,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "BMWM5Gy8qvy6hbUYPZfLbBrxNoe5HAdbXSmHmqnmtAh3",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.6724439372051998,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "6er2nYrr3tgEwYELd5wcEoxt184ow3MyAK5J3kqG69F4",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.31954931549580945,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "CQUM4yc7LKACzukBryMfdgPmsmBsfc73MUSRV2p2RmPJ",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.0957930505612413,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "265wJcpxnq3TU1zZRvkKJBLryeP4JyKhYLHgY2ZLo75c",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.6686531121598098,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "DTa2dU78o4giffvDbNBavcQcBto9a5roAwiY5d8USDuo",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.0011767150078687489,
+   "tail_volume_usd": 76.60641728546346
+  },
+  {
+   "pool": "E9ukhzYnrumRE19KcLmJ1jutXCPkyu6n6Pdw5u5KXa9D",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0066875762302931,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "GmYVZdX9LvjcHUyBewAjJH3vzXtWuHE2arzBWoHDjaqF",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.9997198446612102,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "3RmdxKBiVTj76sUQ49vdTYX9zzo1uyVPsWNgioiwrfQD",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.0000028720605870207543,
+   "tail_volume_usd": 7.8873767110283595
+  },
+  {
+   "pool": "9FQtFpHUzz3jqr6fRax3zkLUmBPcwM3C3fFSCheFxKyA",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.44052206044946274,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "2SMJZiayW7Lcg8EhGXLPoZNsxX54FecPoc372647bwnD",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.9978056560927892,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "899ayRvfgS8u1dAfeqMjitZJhzYtfpPZCykkL8DZNag3",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "alive",
+   "reason": null,
+   "end_price_ratio": 1.5107910084423268,
+   "tail_volume_usd": 8375.580001957675
+  },
+  {
+   "pool": "Ekk8EbBdA29ZmN44j8Hc1adTaXTxBj1EnZxbC5TJX6yZ",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.000006110846192281152,
+   "tail_volume_usd": 17.582127649051568
+  },
+  {
+   "pool": "5p8BQktMdBdqAmNkLuVhSzi8MM7gao6eK9mS4i3i8ifU",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0000000002180847,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "utwuwBAAcQwoSz9HtNnv2ckKNCTa7DkbHSc1nKzryrF",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0058109650046732,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "3WrPUvMPvLj2Y36aRGtYADYwioqJjZ9TYp9fgkFPUUBF",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.000000000165124,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "BX46tros75c1U3yJTWMbiMA5PhxmC2W9wwycCPaJ89oR",
+   "dex": "pumpswap",
+   "offset_h": 24,
+   "status": "alive",
+   "reason": null,
+   "end_price_ratio": 2.159688353728596,
+   "tail_volume_usd": 108228.80464623794
+  },
+  {
+   "pool": "HamZRCweCFxQ9ur6V7md5WohKHZkrbUmCVYtdpfwAaZS",
+   "dex": "pumpswap",
+   "offset_h": 24,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.000009429411028616783,
+   "tail_volume_usd": 4.931751651244799
+  },
+  {
+   "pool": "uGJxymSRLaYrFMk2PKM4x9Q2oCFmYt3cKaQDvtcjwBU",
+   "dex": "pumpswap",
+   "offset_h": 24,
+   "status": "alive",
+   "reason": null,
+   "end_price_ratio": 0.18401144748997242,
+   "tail_volume_usd": 95658.45646005364
+  },
+  {
+   "pool": "6y3jSHmoFugmb4oWMTjv7WxytoQ1gfLmKSU6zgy7qVSZ",
+   "dex": "pumpswap",
+   "offset_h": 72,
+   "status": "alive",
+   "reason": null,
+   "end_price_ratio": 1.1699157695927629,
+   "tail_volume_usd": 173871.19302212563
+  },
+  {
+   "pool": "CeXBdgzmxgB2S2FFF7QxoYK3GJ2CDLe88Sms4fQe99Ho",
+   "dex": "meteora-damm-v2",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0000047351155226,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "5BB2TkYmN6xTkRiBARTWqjMGb92bVequLGZi58LZ1NAv",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.9999999998276847,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "E73orb9riw8Hqkicj17RvBNYCkZw31WVjLPNGeMfYuS5",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.9999999999247371,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "4oeRkZmtAnjshFYCMRymhXQJ24yrx61bw3oA2KADmz69",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 5.908282897966478,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "99sAe6gAy9cK7bmLcaQAnUzKfAVWwLB54zcNLQ1dxZU2",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.6778538522429502,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "btrxcuU1u39Zi6pJt4yHsbbbeNcFgEupHh4g93Fx9G8",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.46843569878334335,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "J5TZhiAH1jrVBGmsEfAANHbH6n2RYfSDi8VbyDvz5zmU",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.0000015944913208681882,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "FUxihzbVDdvpvbzx3ToP854EC9Ykzcbm28FikJadHkJZ",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.17027742294609835,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "HEYQjsSpKN8Yp7G5Raj55ujAg4FnZjxEf9BCACNfBeQb",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 812.2144751746652,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "HXLrFwmu5FYzJXnsRaBEYH4bow2yvvqpxsuvji5avMKk",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.9882765669215541,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "2EMkvytHzY1ixK3A2WFqzpQQjPVz9CV8EwbpixoYADiW",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "alive",
+   "reason": null,
+   "end_price_ratio": 0.23915264738078107,
+   "tail_volume_usd": 78392.37968744944
+  },
+  {
+   "pool": "7BkWxbVU8VcEFaeNWn5vBHLa199YdZWxXAj4DJo1kRPM",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 4.065377639757321,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "4rVhP1iJ6vbWheUUaGZNHF1ugMQnrPgNBWEVaoYouBXW",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.0003201795825829771,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "Ao4kX3JbxikUd2pCuUqz8FSzDDhkRaVUXhJBZBUCwmcN",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 2.196760727565036,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "Ev9tF1z9t25fsBh6mzjoP1qDFuN6ZSVoGVB7ahtzc79D",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.6287636777528914,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "7YLPkoEoLVHpnNLqjPXwrFKz1P3rMZiHgXz4LQehCbrM",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0458952611003465,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "GTXVdfqYfDufTVC7Kz4J6ZZcagqFq16eMNngAJQYAfnY",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.1277116304858683,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "4d9JN7UcL5keSy7asQRGg5zNYqFaTN858Ke8fG2tfenq",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.637962854627204,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "71enwfQvZLMhepVp1R7bWBHVkFAY3R9NWe1zFSU5ya7y",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 4.451824351656672,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "ERgjx1CokEAJo3GjvjqjhvTaLNdfMxc3wDZianEcy3QP",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 13.877391691968842,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "ETdpLHhX7JPN3h3apoJ1GMQjPhpw1VWW3G4rH6tm3HdJ",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.0003882521597616191,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "BPWKN3UFhjHoTQsXRexFP5cbN72eQeSzqp49eqoK5TSe",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.007298583898528802,
+   "tail_volume_usd": 14.414318954813012
+  },
+  {
+   "pool": "7ZTZNszEF9j597huf8jxqcuj7uCDv8pjqSNMXWnBrqZh",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.00009536398954289209,
+   "tail_volume_usd": 2.9903983826428524
+  },
+  {
+   "pool": "9AauFn1xfD2aWpinBGNvHa4ivsPP8QJag2ybxsSw25cn",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 53.77436298176985,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "8dVsi24uUWGLKrEwwekSVGkts5jKHc1eWRUpMUsbUb5t",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.000000000116623,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "6K3xJZPCmVTY9s4wqakb66kW9YBhn3io4syBXbZLoYvd",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "alive",
+   "reason": null,
+   "end_price_ratio": 1.1405323016502544,
+   "tail_volume_usd": 174405.542510443
+  },
+  {
+   "pool": "5gfraV1s7HmYp6teou8jvFZMJtxtZB1dMJ7zZuZ3dbeD",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0000000003286509,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "Gt9MriJvHsaisBKc265vgbHyEwrpYVDB7iLEmRWT2uEU",
+   "dex": "pumpswap",
+   "offset_h": 24,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.8345001340192513,
+   "tail_volume_usd": 0.5974523818711756
+  },
+  {
+   "pool": "8yAuxMjL5a2rHf96LdULooUDGKwVrahAXmxFUxqDMhZg",
+   "dex": "pumpswap",
+   "offset_h": 24,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.0002533099668958986,
+   "tail_volume_usd": 6.630407234457231
+  },
+  {
+   "pool": "C2BH9i5RfRewWuPEd579r2YYXN9vJCbvM2fNs4VzYKuc",
+   "dex": "pumpswap",
+   "offset_h": 24,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.000032262205140697164,
+   "tail_volume_usd": 141.2221456790277
+  },
+  {
+   "pool": "FZq3gZWnerKdWPjsrwPkBgyjtJujjmFMJ5cYKM2UaUDv",
+   "dex": "meteora-damm-v2",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.4910163345469474,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "9MRaGbnT7ntygjGYZ4riwoqP3UpMxE1zrcWjzM266gHz",
+   "dex": "meteora-damm-v2",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.000000000070448,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "Do4QiSXycsCMdGZGDyivP6wgP3TaWywhRPoBt99CRuuR",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.9967419679689163,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "69ApiULcx1JfpoLXAeEkghcqutACiDrThjySxJq4KEM1",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.003815371939372,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "3a7Sx1MewhsKvTnwCZn2MJwowiECSd14vhhoBt3PvfZp",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.8769936247476093,
+   "tail_volume_usd": 33.58934486545956
+  },
+  {
+   "pool": "6NYmQWjEgkc1BCpF5WMtmQ7WcZzHvF9QzhpVohyN8PE7",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.8637850974573562,
+   "tail_volume_usd": 41.65074403731533
+  },
+  {
+   "pool": "D5MZWwh9BRHWtuxUnSbs6rn9UUTwhv9LaLr3Xhhr6CkC",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0247751538832568,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "8YedisqY5pL7LMsdcF6t8sALb8NyM3KMbtJqPTCZ8Bry",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0000000000158746,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "CfvdRGRz5PCB3bSffnuirZ2XxphxsDzXY233J8nkQxvm",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.9999999999260569,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "8GmP2KjQE8M4sdDWwpQ5ut69SPYHkbEP9iSiRKTaZgYF",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0000000001035627,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "HSJGgrdEQsr4z21jz4NMASs6zJSpbNivzAv8TdCFiBvV",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0326246738873168,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "ANGzaRaa975PrrrEd4e4wahqTpFLoNMdUsbHHfzGXobN",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 7.213067074469277e-8,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "9no4eh2niuRbsfvCwWXKS3A11sB5663DVbyGa9PMibZt",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 2.414781326251701,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "CsnzHY3xaTDKKvJrW67JqRxDMYipEpuZj5zoheFhYGQm",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 2.13328619265314,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "538KPUFAbjEN8vEvWqPLzLxbLacViwdsvJvzqQwfkmL4",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.7218020604036122,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "72cbfKmisjquy17EC2ALbWYPJioVUG7qwt2is94wc2hY",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0729068290017072,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "6NHr97a8WrEMGH5qdZsa7UU8mbtQHKAnurgLRt3foFRg",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.4181362379722084,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "C94ExNhePvUkPUppXTdtsQLrsU1wUYdFfRC47Sj62qeH",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 2.816128684552473,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "Ghjuv5rQi7Xgba8QuVpZSH3WrngqVgsEyANBD33kWMBW",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.24616542714467649,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "CfSPnJ1Sa8b6FiMmWy421t5znsruSYN9z3ZcHytk6tee",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.08111970709096006,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "EbK6BYSYKz8dnwgvzQE39qeLQftkcJExKqHKvJqP8XhF",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.00031061453681727755,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "93L5MBRQsurjoj3uhia9MTJXtExoxCXniaYsaaFVCkQV",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.193266943110388,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "9r6Y9dyW1wkTo5ngE1aEWBMWRMm3pkUVuTdkATmLyCsk",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.157705216351982,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "Eoy5htakhPp5ZgkYcCsAU56UH5taH7ygT8kvtSFBxLa1",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.999999999957524,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "D5A3X1dcLXymos4mvxPk1VjybgESeLXzw3akb7ERhzFo",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.1018227448696003,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "C7NasJ3Cd5rw71kN66ot8FU9tbwCMxHytAXEEMYzU8bk",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0156808436710352,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "CYykmcQGhCkiqL5ZuSqtpSQ8XdPo1RuH6wts6KQ4Cuus",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.9949898062303794,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "BR3jyMHZ5aMna7VedEAXfr9puFoMHvPm2EVWCawErE6s",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.00996905502767537,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "265wJcpxnq3TU1zZRvkKJBLryeP4JyKhYLHgY2ZLo75c",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.6686531121598098,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "ryQsNtFKjnEowjJvyBbBzpW79NzCizgpB98byEhHPEm",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.06693121074333959,
+   "tail_volume_usd": 30630.251330455954
+  },
+  {
+   "pool": "43gS1ZQJAFQYhnJcunkWrKxENaDgQYaPm1aCVTKBRC5R",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.0020307833354779193,
+   "tail_volume_usd": 125.00909919571333
+  },
+  {
+   "pool": "BB2rmMbM2Gu2WjQWHWx2xCWzXi8dEnVCuiqHf5XqB5E1",
+   "dex": "pumpswap",
+   "offset_h": 24,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.0005084097804160935,
+   "tail_volume_usd": 128481.22811173105
+  },
+  {
+   "pool": "D4vs4bTfSRRPaew5uLSkxbsgSTxYqkGRJiokfNMwSHKt",
+   "dex": "pumpswap",
+   "offset_h": 72,
+   "status": "alive",
+   "reason": null,
+   "end_price_ratio": 0.4094176162526239,
+   "tail_volume_usd": 660250.7750279342
+  },
+  {
+   "pool": "CeXBdgzmxgB2S2FFF7QxoYK3GJ2CDLe88Sms4fQe99Ho",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0000047351155226,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "4a71ULvTFqwUf9hCjoPqAsyQKiw7VdctCSfUmupby8dG",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.190544863586044,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "EpsmvctXEQhzbTRRif9Tx97fWqQjRVnnMvRLJXJk8BPu",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.15106458002660939,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "J9nTkoqSzKDohmQhmaQh5cdYfM8YRu6ZfEkAnA2B2Mr",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0377355056741966,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "2pWKdk2pgsQWuYs47hXBShckGt1L5PjdBppd1hoT5zxp",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.00043261353041749523,
+   "tail_volume_usd": 24.185357148167583
+  },
+  {
+   "pool": "J3YS8xGpFv3pEC8vccS7LBQVabTbmEvSP2GU5fGSd9DX",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.1941354973133964,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "FQMNxeGToYtfjTZWh1kpVDXXad9ARFGCVNz6zWdD66hB",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.2974019750296473,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "F32bzSYpbewg8M1CJbCcEBZRgsBDoXeSetzgCFxj5vey",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0069707625168831,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "GUyaqzeYdXcQjSacWE8QmqV9xRpSbUYdFvye5ZWyFeXN",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.3016204930279343,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "GGEbvWE14XabQvbwrkPNGwQSJRYrKJmZKb1FMRC4KbGB",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.000022982771771350977,
+   "tail_volume_usd": 10.076398974071129
+  },
+  {
+   "pool": "48jgxHF56sf7KEz9onwhTshbhFcKtM7tErEGaKgYP1Hx",
+   "dex": "pumpswap",
+   "offset_h": 1,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.034444645048343166,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "G6nktfzhePLXqmrmJvFMwZzY3C29shpUe1g3P1nMWFst",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.9999999999880385,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "4oeRkZmtAnjshFYCMRymhXQJ24yrx61bw3oA2KADmz69",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.9999999998694401,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "2EMkvytHzY1ixK3A2WFqzpQQjPVz9CV8EwbpixoYADiW",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "alive",
+   "reason": null,
+   "end_price_ratio": 0.14051186766416615,
+   "tail_volume_usd": 72539.22046503586
+  },
+  {
+   "pool": "6SMSS7QMa7QrJA5YbSDi3msQLeezmHwZiePTRoi5668M",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.0058989855863683,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "5KYv3Qz9JVcVCemMCENEYNj9GVJHKvEQrVoDimXTa4Ev",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.495475076471187,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "GbFUoYYYKZFZordb1jhWeSBQ8MVTA4yXdmrfkvRBt73f",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.000000000013435,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "7dsopFJhmWtCrUyUzirZbUeDL6NwhkEJMY4tzRtKLVTB",
+   "dex": "pumpswap",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "price",
+   "end_price_ratio": 0.00909820188085348,
+   "tail_volume_usd": 283859.8220764411
+  },
+  {
+   "pool": "A11j4EFx1ekUEzLrNtbEWPcTdMA413eGJse6BcRZUnoe",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.9999999999475655,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "Fr8Y5cg7n4LRvDW7DeQkGBFcsin9ZtfSxDGmSka1j7A5",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 0.90768241283152,
+   "tail_volume_usd": 0
+  },
+  {
+   "pool": "9MRaGbnT7ntygjGYZ4riwoqP3UpMxE1zrcWjzM266gHz",
+   "dex": "meteora-damm-v2",
+   "offset_h": 6,
+   "status": "dead",
+   "reason": "inactive",
+   "end_price_ratio": 1.000000000070448,
+   "tail_volume_usd": 0
+  }
+ ]
+}
