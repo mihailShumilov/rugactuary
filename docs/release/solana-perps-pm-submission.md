@@ -5,7 +5,7 @@ Form: https://hackathons.solana.com/hackathons/perps-and-prediction-markets/subm
 At least one link is required (GitHub, live demo or video). Judging question: "could this be a real product that
 people will actually use?" One main track; the pm-AMM bounty does not fit (we do not use the pm-AMM).
 
-Numbers below are from the live APIs on 7 Dec 2026 ~08:00 UTC. Re-check them right before submitting.
+**Submitted 8 Dec 2026 ~12:00 UTC** (bounty track: Helius). Numbers below are from the live APIs on 7 Dec 2026 ~08:00 UTC.
 
 ## Name
 
