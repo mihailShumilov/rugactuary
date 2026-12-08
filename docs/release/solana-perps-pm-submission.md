@@ -18,13 +18,13 @@ The odds a long-tail Solana token dies, and the most you should put in, written 
 ## Links
 
 - Live demo (mainnet data, Solana mainnet receipts): https://rugactuary.com
-- Example token page: https://rugactuary.com/t/<mint> (pick a fresh one from the home page before submitting)
-- Blink preview (our Solana Action rendered first-party): https://rugactuary.com/blink/<mint>
+- Example token page: https://rugactuary.com/t/CNXk66T6wAr2k2LEHPqyE2R9Nw5NaS58kzFte7Zqzbwp (the token shown in the video)
+- Blink preview (our Solana Action rendered first-party): https://rugactuary.com/blink/CNXk66T6wAr2k2LEHPqyE2R9Nw5NaS58kzFte7Zqzbwp
 - Track record (every forecast committed, then resolved): https://rugactuary.com/track-record
 - First look at any Solana token, even minutes old (live pool facts + coverage checklist): https://rugactuary.com/t/<any mint>
 - GitHub: https://github.com/mihailShumilov/rugactuary (MIT)
 - Survival-market feed for builders: https://rugactuary.com/builders and `GET https://rugactuary.com/api/markets`
-- Pitch video: TODO (script: docs/release/video-script.md)
+- Pitch video: TODO (upload link; 2:25 narrated walkthrough recorded 8 Dec from the live site, captions in .srt)
 
 ## Description (paste)
 
