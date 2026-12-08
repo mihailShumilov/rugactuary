@@ -61,3 +61,13 @@ export function formatHours(h: number): string {
   const r = Math.round(h * 10) / 10;
   return Number.isInteger(r) ? String(r) : r.toFixed(1);
 }
+
+/**
+ * formatPDeath for renderers whose fonts lack ≥ / ≤ (the OG card): "≥98%" → "98%+", "≤2%" → "0–2%" (same ranges).
+ */
+export function formatPDeathCard(p: number): string {
+  const s = formatPDeath(p);
+  if (s.startsWith("≥")) return `${s.slice(1)}+`;
+  if (s.startsWith("≤")) return `0–${s.slice(1)}`;
+  return s;
+}

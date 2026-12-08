@@ -1,6 +1,14 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { formatFeePct, formatPct1, formatPctInt, formatPDeath, formatUsd, shortAddress } from "./format";
+import {
+  formatFeePct,
+  formatPct1,
+  formatPctInt,
+  formatPDeath,
+  formatPDeathCard,
+  formatUsd,
+  shortAddress,
+} from "./format";
 
 describe("formatUsd", () => {
   it.each([
@@ -60,5 +68,14 @@ describe("formatHours", () => {
     expect(formatHours(24)).toBe("24");
     expect(formatHours(72.0000001)).toBe("72");
     expect(formatHours(Number.NaN)).toBe("—");
+  });
+});
+
+describe("formatPDeathCard", () => {
+  it("avoids the ≥ / ≤ glyphs and keeps the ranges", () => {
+    expect(formatPDeathCard(0.999)).toBe("98%+");
+    expect(formatPDeathCard(0.01)).toBe("0–2%");
+    expect(formatPDeathCard(0.5)).toBe(formatPDeath(0.5));
+    for (const p of [0, 0.02, 0.3, 0.97, 0.98, 1]) expect(formatPDeathCard(p)).not.toMatch(/[≥≤]/);
   });
 });
