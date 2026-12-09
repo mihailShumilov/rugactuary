@@ -125,3 +125,27 @@ Thread:
    > forecast, and labelled as one isn't.
 4. > Model status: base-rate tables until this morning (as good as the best constant guess). Now a first trained
    > model. Whether it beats the base rate is decided on 15 Dec by a test registered in advance; posted either way.
+
+## M6 - Solana PM submission, settlement feed, videos (9 Dec 2026)
+
+Tag @coingecko_api @superteam and Superteam Ukraine (check the handle in X before posting; assumed @SuperteamUA).
+Numbers from /api/track-record on 9 Dec 2026 ~20:00 UTC; re-check before posting.
+
+Single post:
+
+> Rug Actuary, day 8 for #LongTail: 7,600+ forecasts in 570 batches committed on Solana before their outcomes, and
+> 3,200+ outcomes resolved and committed the same way. Also entered the @solana Perps & Prediction Markets hackathon
+> as a settlement feed for markets on token survival. @coingecko_api @superteam @SuperteamUA
+
+Thread:
+
+1. > Day 8 of Rug Actuary for #LongTail with @coingecko_api, @superteam and @SuperteamUA 🇺🇦. Count so far: 7,600+
+   > forecasts in 570 Merkle batches on Solana, each written before its outcome existed; 3,200+ outcomes resolved and
+   > committed too. Counts, not a result.
+2. > Every forecast is a yes/no question ("dead at hour 24?"), so the outcomes double as a resolution feed. We entered
+   > it in the @solana Perps & Prediction Markets hackathon: GET /api/markets, no key, plus an example script that
+   > checks each outcome against its memo before printing YES / NO / void. rugactuary.com/builders
+3. > Honest: the outcome is our published label, verifiable but not trustless. Most 24 h "deaths" are pools going
+   > quiet, and questions asked in a pool's first hour are near-certain YES. /builders says both.
+4. > Next: 15 Dec 00:00 UTC, the one test we registered on-chain before the first forecast decides whether the
+   > trained model beats the base rate. Posted either way. Data provided by CoinGecko.
