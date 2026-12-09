@@ -287,12 +287,13 @@ Rules:
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
-  "limits": { "cpu_ms": 120000 },
+  "limits": { "cpu_ms": 300000 },
   "triggers": {
     "crons": [
       "*/15 * * * *",   // collect + decision points + predict + commit
       "7 * * * *",      // resolve matured predictions, outcome batches
-      "40 3 * * *"      // cohort stats, metrics snapshot, dataset export
+      "25 3 * * *",     // confirmatory test (once), dataset export
+      "40 3 * * *"      // metrics snapshot with bootstrap CIs
     ]
   },
   "d1_databases": [{ "binding": "DB", "database_name": "rugactuary", "database_id": "<fill>", "migrations_dir": "../../packages/db/migrations" }],
@@ -527,7 +528,11 @@ backfill_progress(slice_key TEXT PK, status TEXT, pools INTEGER, updated_at INTE
 - Progress lives in `backfill_progress`. The Workflow is idempotent: re-running a slice skips done pools.
 - **Budget guard.** The Workflow stops when the `backfill` category allowance is exhausted.
 
-#### D) Nightly (cron `40 3 * * *`)
+#### D) Nightly (crons `25 3 * * *` and `40 3 * * *`)
+
+Two invocations since 9 Dec 2026 (ADR 002 operations log): `25 3` runs the one-time confirmatory test and the
+dataset export; `40 3` runs the CPU-heavy metrics snapshot alone.
+
 - Cohort stats (Kaplan–Meier by dex × quote kind × reserve tier × offset bucket, §7.10) → `cohort_stats`.
 - Metrics snapshot.
 - Dataset export to R2: `datasets/{feature_version}/{label_version}/{date}.jsonl.gz` (all `train_rows` + resolved forward rows) for Python.

@@ -5,12 +5,13 @@
   "compatibility_date": "2026-11-30",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
-  "limits": { "cpu_ms": 120000 },
+  "limits": { "cpu_ms": 300000 },
   "triggers": {
     "crons": [
       "*/15 * * * *", // collect + decision points + predict + commit
       "7 * * * *", // resolve matured predictions, outcome batches
-      "40 3 * * *" // cohort stats, metrics snapshot, dataset export
+      "25 3 * * *", // confirmatory test (once, from 15 Dec), dataset export
+      "40 3 * * *" // metrics snapshot with bootstrap CIs (CPU-heavy, runs alone)
     ]
   },
   "d1_databases": [

@@ -45,7 +45,7 @@ pool absent at `end` waits for the re-check (or for the re-check window to close
   ΔBrier vs the committed `p_a` / `p_b`, minimum-sample flags for the cell and for each paired comparison,
   "incomplete" flag, skipped-record counts, and `overdue` (pending records past `e + 27 h`: stuck or invalid rows
   stay visible instead of disappearing). The
-  nightly cron (`40 3 * * *`) adds percentile bootstrap CIs (1,000 resamples, seed 20261203) grouped by pool and by
+  nightly cron (`40 3 * * *`; the confirmatory test runs at `25 3 * * *` since 9 Dec) adds percentile bootstrap CIs (1,000 resamples, seed 20261203) grouped by pool and by
   UTC commit day, plus per-reliability-bin CIs of the observed rate (pool bootstrap, bin membership fixed). Math
   and the snapshot builder (`buildMetricsSnapshot`) are in `packages/core/src/evaluation.ts`. The JSON format is
   the single Zod schema `MetricsSnapshot` in `packages/core/src/api-types.ts`. The resolver validates against it

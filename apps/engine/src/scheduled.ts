@@ -1,6 +1,7 @@
 export const CRON_COLLECT = "*/15 * * * *";
 export const CRON_RESOLVE = "7 * * * *";
 export const CRON_NIGHTLY = "40 3 * * *";
+export const CRON_NIGHTLY_EARLY = "25 3 * * *";
 
 import { createCoinGeckoClient } from "@rug-actuary/coingecko";
 import { collectDeps, collectTick } from "./collector/collect";
@@ -10,7 +11,7 @@ import { committerConfigured, committerDeps, jsonLog, redact } from "./committer
 import { exportDataset } from "./dataset/export";
 import { recordGateUsage } from "./gate/usage-snapshot";
 import { pilotTick } from "./pilot/m0-pilot";
-import { runNightlyMetrics, runResolveCron } from "./resolver/runtime";
+import { runConfirmatoryCron, runNightlyMetrics, runResolveCron } from "./resolver/runtime";
 
 /** Cron dispatch (BUILD_SPEC §6.6): collect (pilot, collector, committer), resolve, nightly metrics. */
 export async function handleScheduled(controller: ScheduledController, env: Env): Promise<string> {
@@ -21,7 +22,9 @@ export async function handleScheduled(controller: ScheduledController, env: Env)
         ? "resolve"
         : controller.cron === CRON_NIGHTLY
           ? "nightly"
-          : "unknown";
+          : controller.cron === CRON_NIGHTLY_EARLY
+            ? "nightly_early"
+            : "unknown";
   console.log(JSON.stringify({ level: "info", event: `cron.${job}`, cron: controller.cron }));
   if (job === "collect" && env.MODE === "live" && env.COINGECKO_API_KEY) {
     try {
@@ -89,8 +92,9 @@ export async function handleScheduled(controller: ScheduledController, env: Env)
     // Resolver (BUILD_SPEC §6.6 B): outcomes, resolve batches, hourly metrics. Budget refusals wait for the next hour.
     await runResolveCron(env, jsonLog);
   }
-  if (job === "nightly" && env.MODE === "live") {
-    await runNightlyMetrics(env, jsonLog);
+  if (job === "nightly_early" && env.MODE === "live") {
+    // Confirmatory test and dataset export: separate from the metrics snapshot, which is CPU-heavy (9 Dec 2026).
+    await runConfirmatoryCron(env, jsonLog);
     try {
       // Dataset export for ml/ (BUILD_SPEC §6.6 D, ADR 007): D1 only, no CoinGecko call.
       const out = await exportDataset(env.DB, env.RAW, Math.floor(Date.now() / 1000));
@@ -106,5 +110,6 @@ export async function handleScheduled(controller: ScheduledController, env: Env)
       });
     }
   }
+  if (job === "nightly" && env.MODE === "live") await runNightlyMetrics(env, jsonLog);
   return job;
 }

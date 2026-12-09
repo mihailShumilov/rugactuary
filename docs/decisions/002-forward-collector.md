@@ -192,6 +192,25 @@ before use.
 
 ## Operations log
 
+### 9 Dec 2026: nightly job hit the CPU limit; M2 not built
+
+- **What happened:** the nightly cron (`40 3 * * *`) on 9 Dec was stopped by the Workers CPU limit
+  (`exceededResources`, about 122 s CPU against the 120 s limit; 7 Dec 50 s, 8 Dec 86 s). Nothing was stored that
+  night: no metrics snapshot (the site kept showing the 8 Dec 03:40 UTC snapshot) and no dataset export
+  (`datasets/F1/L1/2026-12-09` does not exist). Committing and resolving were not affected (other crons).
+- **Cause:** M1 gives most tokens p = 0.999, so the ECE inside each bootstrap replicate sorts long runs of tied p
+  and breaks the ties by prediction id; `compareUtf8` encoded both strings on every comparison.
+- **Fix (9 Dec ~21:00 UTC):** `compareUtf8` compares UTF-16 code units below U+D800 directly (same order as UTF-8
+  bytes; property-tested against the byte comparison), 3.5× faster on the bootstrap with identical output. The
+  nightly work is split into two invocations: `25 3 * * *` (confirmatory test, then dataset export) and
+  `40 3 * * *` (metrics snapshot alone); the CPU limit is raised to 300 s. Results and the protocol are unchanged.
+- **M2 (pre-declared in M1's card for 9 Dec 12:00 UTC):** applied late, at about 20:30 UTC, to the latest nightly
+  export that exists, `2026-12-08` (sha256 `578e707d…`; it was also the latest at 12:00 UTC because of the failure
+  above). `rugml train --cut-rule a4-latest --validation-pools 100` found no cuts: with T_cut = 6 Dec 17:00 UTC
+  (100 validation pools), no T_a gives a calibration fold with the A4 minimum of 5 survivals (best: 70 rows,
+  2 survivals) together with a train fold of ≥ 100 rows. As pre-declared, **M2 is not built**; M1 stays the
+  active hash through the analysis time (15 Dec 00:00 UTC).
+
 ### 7 Dec 2026: M1 (first trained model) committed
 
 M1 (ADR 010, `docs/decisions/data/m1/`), hash `44d2bbbbf0ac…`; memo `RA1|model|44d2bbbb…|3df0c0342c7e` confirmed

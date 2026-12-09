@@ -94,13 +94,20 @@ export async function runResolveCron(
   return summary;
 }
 
-/** Nightly cron (`40 3 * * *`): metrics snapshot with the bootstrap CIs, then the one-time confirmatory test. */
+/** Nightly cron (`40 3 * * *`): metrics snapshot with the bootstrap CIs (the heaviest job; runs alone). */
 export async function runNightlyMetrics(env: Env, log: Log, now = Math.floor(Date.now() / 1000)): Promise<void> {
   try {
     await writeMetricsSnapshot(env.DB, now, log, { bootstrap: true, bucket: env.PUBLIC });
   } catch (e) {
     log("error", "nightly.metrics_failed", errFields(e));
   }
+}
+
+/**
+ * Early nightly cron (`25 3 * * *`): the one-time confirmatory test. A separate invocation from the metrics
+ * snapshot, so the snapshot's CPU time can never starve it (9 Dec 2026: the combined job hit the CPU limit).
+ */
+export async function runConfirmatoryCron(env: Env, log: Log, now = Math.floor(Date.now() / 1000)): Promise<void> {
   try {
     // A no-op before 2026-12-15 00:00 UTC and once a result is stored (protocol P1 §7).
     await runConfirmatoryOnce(env.DB, now, log, { bucket: env.PUBLIC });

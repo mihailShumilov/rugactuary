@@ -174,3 +174,25 @@ describe("resolve batch helpers", () => {
     expect(() => resolveBatchBrier([mk(4, "dead")], ps)).toThrow(RangeError);
   });
 });
+
+describe("compareUtf8", () => {
+  const ref = (a: string, b: string) => {
+    const ea = new TextEncoder().encode(a);
+    const eb = new TextEncoder().encode(b);
+    for (let i = 0; i < Math.min(ea.length, eb.length); i++) {
+      const d = (ea[i] as number) - (eb[i] as number);
+      if (d !== 0) return Math.sign(d);
+    }
+    return Math.sign(ea.length - eb.length);
+  };
+  it("has the sign of the UTF-8 byte comparison (fast path and surrogates)", () => {
+    const s = fc.string({ unit: "binary", maxLength: 12 });
+    fc.assert(
+      fc.property(s, s, (a, b) => Math.sign(compareUtf8(a, b)) === ref(a, b)),
+      { numRuns: 5000 },
+    );
+    fc.assert(fc.property(s, s, s, (p, a, b) => Math.sign(compareUtf8(p + a, p + b)) === ref(p + a, p + b)));
+    expect(Math.sign(compareUtf8("￿", "\u{10000}"))).toBe(-1); // code units would say +1
+    expect(compareUtf8("abc", "abc")).toBe(0);
+  });
+});

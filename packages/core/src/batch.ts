@@ -37,8 +37,24 @@ export type BuiltBatch<R extends CommitRecord> = {
 
 const encoder = new TextEncoder();
 
-/** Byte-wise comparison of the UTF-8 encodings. */
+/**
+ * Byte-wise comparison of the UTF-8 encodings (only the sign is meaningful). Fast path without encoding: below
+ * U+D800, UTF-16 code-unit order equals UTF-8 byte order, and a code-unit prefix is a byte prefix; the encoder is
+ * used only when the first differing code unit is a surrogate or above (hot in bootstrap sorts with tied p).
+ */
 export function compareUtf8(a: string, b: string): number {
+  const m = Math.min(a.length, b.length);
+  for (let i = 0; i < m; i++) {
+    const ca = a.charCodeAt(i);
+    const cb = b.charCodeAt(i);
+    if (ca === cb) continue;
+    if (ca < 0xd800 && cb < 0xd800) return ca - cb;
+    return compareUtf8Bytes(a, b);
+  }
+  return a.length - b.length;
+}
+
+function compareUtf8Bytes(a: string, b: string): number {
   const ea = encoder.encode(a);
   const eb = encoder.encode(b);
   const n = Math.min(ea.length, eb.length);
