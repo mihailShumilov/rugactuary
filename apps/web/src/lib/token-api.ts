@@ -1,4 +1,4 @@
-import { CohortsResponse, LatestResponse, SizeResponse, TokenReport } from "@rug-actuary/core";
+import { BuyableResponse, CohortsResponse, LatestResponse, SizeResponse, TokenReport } from "@rug-actuary/core";
 import { queryOptions } from "@tanstack/react-query";
 import type { z } from "zod";
 
@@ -62,6 +62,13 @@ export const cohortsQuery = () =>
 export const latestQuery = queryOptions({
   queryKey: ["latest"],
   queryFn: () => getJson("/api/latest", LatestResponse),
+  staleTime: 60_000,
+});
+
+/** "Buyable now" list (home page); cached like the board. */
+export const buyableQuery = queryOptions({
+  queryKey: ["buyable"],
+  queryFn: () => getJson("/api/buyable", BuyableResponse),
   staleTime: 60_000,
 });
 

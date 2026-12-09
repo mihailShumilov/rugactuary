@@ -89,11 +89,26 @@ export const LatestSourceRow = z.object({
 });
 export type LatestSourceRow = z.infer<typeof LatestSourceRow>;
 
+/** A recent committed head under a probability bound (the "buyable now" list); any head, filtered by the Worker. */
+export const RecentHeadRow = z.object({
+  mint: z.string(),
+  dex: z.string(),
+  quote: z.string(),
+  h: z.union([z.literal(24), z.literal(72), z.literal(168)]),
+  p_death: z.number(),
+  t0: Int,
+  model_hash: Hex64,
+  batch_id: z.string(),
+});
+export type RecentHeadRow = z.infer<typeof RecentHeadRow>;
+
 export type LatestSnapshot = { rows: LatestSourceRow[]; committed_forecasts: number; commit_batches: number };
 
 export interface TokenSource {
   /** Newest committed in-scope 72 h forecasts, one per token, newest first, plus the live committed counts. */
   latest(limit: number): Promise<LatestSnapshot>;
+  /** Committed in-scope heads with t0 ≥ `since` and p_death < `maxP`, newest first (bounded read). */
+  recentBelow(since: number, maxP: number, limit: number): Promise<RecentHeadRow[]>;
   /** Pools whose base token is `mint`, newest first. */
   poolsForMint(mint: string): Promise<PoolRow[]>;
   /** The subset of `mints` that is the base token of at least one pool we discovered (wallet view). */
@@ -170,6 +185,20 @@ export function d1TokenSource(db: D1Database, bucket: R2Bucket): TokenSource {
       );
       return { rows: newest, committed_forecasts: totals?.records ?? 0, commit_batches: totals?.batches ?? 0 };
     },
+    recentBelow: (since, maxP, limit) =>
+      all(
+        RecentHeadRow,
+        `SELECT pl.base_mint AS mint, pl.dex_id AS dex, pl.quote_kind AS quote, p.h, p.p_death, p.t0, p.model_hash,
+           p.batch_id
+         FROM predictions p
+         JOIN batches b ON b.batch_id = p.batch_id AND b.kind = 'commit' AND b.status = 'confirmed'
+         JOIN pools pl ON pl.pool_address = p.pool_address AND pl.in_scope = 1
+         WHERE p.status = 'committed' AND p.t0 >= ? AND p.p_death < ?
+         ORDER BY p.t0 DESC, p.offset_h DESC LIMIT ?`,
+        since,
+        maxP,
+        limit,
+      ),
     async knownMints(mints) {
       const out = new Set<string>();
       for (let i = 0; i < mints.length; i += 50) {
@@ -357,6 +386,28 @@ export function packTokenSource(pack: TokenPack): TokenSource {
         .slice(0, limit);
       return { rows, committed_forecasts: pack.committed.length, commit_batches: pack.batches.length };
     },
+    recentBelow: async (since, maxP, limit) =>
+      pack.committed
+        .filter((c) => c.t0 >= since && c.p_death < maxP)
+        .flatMap((c) => {
+          const pool = pack.pools.find((p) => p.pool_address === c.pool && p.in_scope === 1);
+          return pool
+            ? [
+                RecentHeadRow.parse({
+                  mint: pool.base_mint,
+                  dex: pool.dex_id,
+                  quote: pool.quote_kind,
+                  h: c.h,
+                  p_death: c.p_death,
+                  t0: c.t0,
+                  model_hash: c.model_hash,
+                  batch_id: c.batch_id,
+                }),
+              ]
+            : [];
+        })
+        .sort((a, b) => b.t0 - a.t0)
+        .slice(0, limit),
     knownMints: async (mints) => new Set(mints.filter((m) => pack.pools.some((p) => p.base_mint === m))),
     poolsForMint: async (mint) =>
       pack.pools.filter((p) => p.base_mint === mint).sort((a, b) => b.created_at - a.created_at),

@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { LatestResponse } from "@rug-actuary/core";
-import { describe, expect, it } from "vitest";
+import { BuyableResponse, LatestResponse } from "@rug-actuary/core";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import pack from "../../../fixtures/web/token-pack.json";
 import { app } from "./app";
 import { HTML_HEADERS } from "./token";
@@ -150,6 +150,29 @@ describe("/api/latest", () => {
   });
   it("takes no query parameters", async () => {
     expect((await get("/api/latest?limit=500")).status).toBe(400);
+  });
+});
+
+describe("/api/buyable", () => {
+  afterEach(() => vi.useRealTimers());
+  it("is empty once every estimate is older than the staleness limit", async () => {
+    const r = BuyableResponse.parse(await (await get("/api/buyable")).json());
+    expect(r).toMatchObject({ mode: "fixtures", max_p: 0.95, max_age_s: 21_600, rows: [] });
+  });
+  it("lists fresh loss-head estimates below the buy block, one per token, never a placeholder head", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(pack.now * 1000);
+    const r = BuyableResponse.parse(await (await get("/api/buyable")).json());
+    expect(r.rows.length).toBeGreaterThan(0);
+    expect(new Set(r.rows.map((x) => x.mint)).size).toBe(r.rows.length);
+    for (const x of r.rows) {
+      expect(x.p_death).toBeLessThan(0.95);
+      expect(x.placeholder).toBeNull();
+      expect(pack.now - x.t0).toBeLessThanOrEqual(21_600);
+    }
+  });
+  it("takes no query parameters", async () => {
+    expect((await get("/api/buyable?limit=5")).status).toBe(400);
   });
 });
 

@@ -1,8 +1,8 @@
-import { ESTIMATE_LABEL, formatPDeath, type LatestRow, shortAddress } from "@rug-actuary/core";
+import { ESTIMATE_LABEL, formatPctInt, formatPDeath, type LatestRow, shortAddress } from "@rug-actuary/core";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
-import { latestQuery } from "@/lib/token-api";
+import { buyableQuery, latestQuery } from "@/lib/token-api";
 import { cn } from "@/lib/utils";
 import { RoadmapLine } from "./roadmap";
 import { Card, CardTitle, formatTime, riskOf, Takeaway } from "./ui";
@@ -125,6 +125,41 @@ export function HomeBoard() {
               <Row key={r.mint} r={r} />
             ))}
           </ul>
+        )}
+      </Card>
+    </section>
+  );
+}
+
+/**
+ * Home page: the short list of tokens where a capped buy can be offered right now (loss-head estimate below the buy
+ * block, younger than the staleness limit). Hidden while loading, in fixtures mode and when the request fails; an empty list says
+ * so, because "nothing is under the block" is itself the usual answer.
+ */
+export function BuyableBoard() {
+  const q = useQuery(buyableQuery);
+  // Rendered below the board and only once loaded, so it never shifts content above it (CLS).
+  if (q.isPending || q.isError || q.data.mode === "fixtures") return null;
+  const d = q.data;
+  const block = formatPctInt(d.max_p);
+  const hours = Math.round(d.max_age_s / 3600);
+  return (
+    <section id="buyable" aria-labelledby="buyable-title" className="scroll-mt-6">
+      <Card shadow="cyan">
+        <CardTitle id="buyable-title">where a capped buy is possible now</CardTitle>
+        <Takeaway>
+          {`at or above ${block} chance of death we offer no buy, and most new tokens are above it. These are the newest forecasts under ${block}, made in the last ${hours} h. The token page still checks the live price, the size cap and the loss you set before it builds anything.`}
+        </Takeaway>
+        {d.rows.length > 0 ? (
+          <ul className="mt-4 space-y-3">
+            {d.rows.map((r) => (
+              <Row key={r.mint} r={r} />
+            ))}
+          </ul>
+        ) : (
+          <p className={cn(ROW, "mt-4 rounded-md border-2 border-dashed border-border p-4 text-sm")}>
+            {`no forecast under ${block} in the last ${hours} h, so no capped buy is offered anywhere right now.`}
+          </p>
         )}
       </Card>
     </section>

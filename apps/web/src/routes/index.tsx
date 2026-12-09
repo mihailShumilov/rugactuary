@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { HomeBoard } from "@/components/token/latest-board";
+import { BuyableBoard, HomeBoard } from "@/components/token/latest-board";
 import { MintSearch } from "@/components/token/mint-search";
 import { SampleHero } from "@/components/token/sample-hero";
 import { ModeBanner, Sticker } from "@/components/token/ui";
@@ -32,6 +32,7 @@ function Landing() {
         </div>
         <div className="mt-12 md:mt-16">
           <HomeBoard />
+          <BuyableBoard />
         </div>
       </div>
     </>

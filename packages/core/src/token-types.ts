@@ -582,3 +582,19 @@ export const LatestResponse = z.strictObject({
   rows: z.array(LatestRow).max(24),
 });
 export type LatestResponse = z.infer<typeof LatestResponse>;
+
+/**
+ * "Buyable now": the newest committed forecasts, one per token, whose loss head (the head the buy is sized on) is
+ * a model estimate below the buy block and younger than the staleness limit. Being listed does not promise a buy:
+ * the token page still checks the live price drift, the sizing and the minimum size.
+ */
+export const BuyableResponse = z.strictObject({
+  generated_at: UnixSeconds,
+  mode: TokenMode,
+  /** The buy block: no buy at or above this P(death). */
+  max_p: Prob,
+  /** The staleness limit: no buy once the estimate is older than this. */
+  max_age_s: z.number().int().positive(),
+  rows: z.array(LatestRow).max(24),
+});
+export type BuyableResponse = z.infer<typeof BuyableResponse>;

@@ -4,7 +4,9 @@
  * core (sizing only through `sizeFromPrediction`).
  */
 import {
+  BUY_P_DEATH_BLOCK,
   BudgetUsd,
+  BuyableResponse,
   BuyQuote,
   type CohortCurve,
   CohortsResponse,
@@ -29,9 +31,11 @@ import {
   kaplanMeier,
   kmObservationsFromHeads,
   LatestResponse,
+  type LatestRow,
   loadModel,
   lossHeadOf,
   MAX_BUDGET_USD,
+  MAX_ESTIMATE_AGE_S,
   MIN_COHORT_N,
   type Model,
   ModelError,
@@ -805,6 +809,58 @@ tokenApp.get("/api/latest", async (c) => {
       note: r.note,
       placeholder: shown(r).placeholder,
     })),
+  });
+  if (!body.success) throw new ApiFailure(500, "schema_mismatch", "Response failed its schema");
+  c.header("cache-control", CACHE.latest);
+  return c.json(body.data);
+});
+
+/** "Buyable now" list (home page): see `BuyableResponse`. No query parameters. */
+const BUYABLE_ROWS = 12;
+tokenApp.get("/api/buyable", async (c) => {
+  if (Object.keys(c.req.query()).length > 0)
+    throw new ApiFailure(400, "bad_request", "This endpoint takes no query parameters.");
+  const source = await sourceOf(c.env);
+  const now = nowS();
+  const recent = await source.recentBelow(now - MAX_ESTIMATE_AGE_S, BUY_P_DEATH_BLOCK, 400);
+  const lossHead = new Map<string, { h: number; placeholder: boolean } | null>();
+  const seen = new Set<string>();
+  const rows: LatestRow[] = [];
+  for (const r of recent) {
+    if (rows.length >= BUYABLE_ROWS) break;
+    if (seen.has(r.mint)) continue;
+    if (!lossHead.has(r.model_hash)) {
+      const model = await modelFor(source, r.model_hash);
+      const h = model ? lossHeadOf(model) : null;
+      lossHead.set(
+        r.model_hash,
+        model && h ? { h, placeholder: cardPlaceholders(model)[String(h)] !== undefined } : null,
+      );
+    }
+    const lh = lossHead.get(r.model_hash);
+    if (!lh || lh.placeholder || r.h !== lh.h) continue;
+    seen.add(r.mint);
+    rows.push({
+      mint: r.mint,
+      symbol: null,
+      dex: r.dex,
+      quote: r.quote,
+      h: r.h,
+      p_death: r.p_death,
+      t0: r.t0,
+      model_short: r.model_hash.slice(0, 12),
+      batch_id: r.batch_id,
+      batch_status: "confirmed",
+      note: null,
+      placeholder: null,
+    });
+  }
+  const body = BuyableResponse.safeParse({
+    generated_at: now,
+    mode: modeOf(c),
+    max_p: BUY_P_DEATH_BLOCK,
+    max_age_s: MAX_ESTIMATE_AGE_S,
+    rows,
   });
   if (!body.success) throw new ApiFailure(500, "schema_mismatch", "Response failed its schema");
   c.header("cache-control", CACHE.latest);

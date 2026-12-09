@@ -19,8 +19,12 @@ import { Card, CardTitle, InfoPop } from "./ui";
 
 /** Presets for T, the max loss if it dies. */
 const PRESETS = [10, 25, 50] as const;
-/** Presets for B, the optional average loss: each shows the size it would give. */
-const B_PRESETS = [10, 20] as const;
+/**
+ * Presets for B, the optional average loss, as shares of the max loss T: each shows the size it would give. Fixed
+ * shares of T (not of this token's own expected loss), so the same preset gives a riskier token a smaller size.
+ */
+const B_SHARES = [0.1, 0.2] as const;
+const bPresetsFor = (t: number) => B_SHARES.map((f) => Math.max(1, Math.round(t * f)));
 const usd2 = (x: number) => (x >= 10_000 ? formatUsd(x) : `$${x.toFixed(2)}`);
 const MAX_AGE_H = MAX_ESTIMATE_AGE_S / 3600;
 
@@ -91,7 +95,8 @@ export function SizingCalculator({ report, xray }: { report: OkReport; xray: boo
     setLimits((l) => ({ ...l, b: n }));
   };
   // The size each average-loss preset would give at the current max loss (same endpoint, no new math).
-  const bSizes = useQueries({ queries: B_PRESETS.map((b) => sizeQuery(report.mint, limits.t, b)) });
+  const bPresets = [...new Set(bPresetsFor(limits.t))];
+  const bSizes = useQueries({ queries: bPresets.map((b) => sizeQuery(report.mint, limits.t, b)) });
   const headP = s?.available ? (report.heads.find((x) => x.h === s.head)?.p_death ?? null) : null;
 
   return (
@@ -137,12 +142,12 @@ export function SizingCalculator({ report, xray }: { report: OkReport; xray: boo
             className="mt-1 h-12 w-full rounded-md border-2 border-border bg-surface px-4 font-mono text-base"
           />
           <p id={`${bId}-hint`} className="mt-1 text-xs text-muted">
-            leave empty to size on max loss only. if set, expected loss stays under it too, so a riskier token gets a
-            smaller size. try one:
+            leave empty to size on max loss only. if set, expected loss stays under it too, so the odds shrink the size:
+            a riskier token gets a smaller one. try one (10% or 20% of your max loss):
           </p>
           <fieldset className="mt-2 flex min-w-0 flex-wrap items-center gap-2 border-0 p-0">
             <legend className="sr-only">average loss presets</legend>
-            {B_PRESETS.map((n, i) => {
+            {bPresets.map((n, i) => {
               const r = bSizes[i]?.data;
               const size = r?.available ? ` → size ${usd2(r.s_star)}` : "";
               return (
