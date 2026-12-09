@@ -10,30 +10,26 @@ Entry for **Long Tail** (CoinGecko API x Superteam), Trading & Financial Markets
 - Demo with synthetic, labelled fixtures: <https://rug-actuary-web-fixtures.mschumilow.workers.dev>
 - Protocol, methodology, model cards: `docs/protocol.md`, `docs/methodology.md`, `docs/model-card-template.md`
 
-> Status: work in progress, last updated 7 Dec 2026. Nothing in this file is a result unless it cites a source
+> Status: work in progress, last updated 9 Dec 2026. Nothing in this file is a result unless it cites a source
 > (`report.json` via `/api/track-record`, a committed batch, or a transaction). **No claim of accuracy or
 > calibration is made.** The live model is M1 (since 7 Dec), the first trained model, for the 24 h head only; its 72 h
-> and 7-day heads are base-rate placeholders. M1 itself has no resolved outcome yet. The first 7-day outcomes resolve
-> from 10 Dec.
+> and 7-day heads are base-rate placeholders. M2 was pre-declared for 9 Dec and was **not built**: its pre-declared
+> cut rule found no qualifying cuts (ADR 002 operations log), so M1 stays live until the 15 Dec test.
 
-### Live numbers (read from the public API on 7 Dec 2026, 13:00 UTC)
+### Live numbers (read from the public API on 9 Dec 2026, 22:10 UTC)
 
 Source: `GET https://rugactuary.com/api/status`, `/api/track-record`, `/api/latest`. These are counts, not performance.
 
 | Item | Value |
 |---|---|
 | Active model | M1, hash `44d2bbbbf0ace26821294dc94bdbf27d0be55a2f4166fa057d203c6484495610` (M0 and M0.1 are listed on `/track-record`) |
-| Commit batches on mainnet | 350 |
-| Resolve batches on mainnet | 80 |
-| Committed forecast records | 4,458 (one per head: 24 h, 72 h, 7 d) |
-| Resolved records | 1,203 in total: 24 h 1,052 (965 dead, 87 alive), 72 h 151 (139 dead, 12 alive), 7 d 0 |
-| Committed per head | 24 h 1,486, 72 h 1,486, 7 d 1,486 (8 more in flight each) |
-| Decision points | 1,494 done, 22,267 pending, 75,527 skipped (out of scope or not predicted) |
-| Out of scope by reason | reserve below $25,000: 73,309; quote not wSOL/USDC: 795; activity: 712 |
-| Predictable but not committed | no model at the time: 470; job error: 164; trades budget cap: 76; late: 1 |
-| CoinGecko credits spent since 2 Dec | 49,407 in total (collector 6,918 and resolver 391 on 7 Dec so far; 12,481 collector credits on 6 Dec) |
+| Commit batches on mainnet | 577 |
+| Resolve batches on mainnet | 196 (`/api/status`, 22:10 UTC) |
+| Committed forecast records | 7,704 (one per head: 24 h, 72 h, 7 d) |
+| Resolved records | 3,350 (`/api/status`, 22:10 UTC; the 21:05 snapshot totals 3,303); the metrics snapshot has 24 h 2,081 (1,917 dead, 164 alive), 72 h 1,222 (1,172 dead, 50 alive), 7 d 0 |
+| Decision points | 2,571 done, 23,202 pending, 126,814 skipped (out of scope or not predicted) |
+| CoinGecko credits spent since 2 Dec | 83,172 in total (collector 11,836 and resolver 819 on 9 Dec) |
 
-All 1,203 resolved records were made under M0; M0.1 and M1 have none yet.
 
 <!-- TODO: badges (CI, live site, latest commit tx) -->
 <!-- TODO: 20-second GIF of the token page -->
@@ -103,9 +99,14 @@ these before using any number:
 - The 24 h head is LightGBM + isotonic trained on **202 rows**. Its calibration fold has **195 rows with 5
   survivals**, so most pools get p = 0.999, shown as "at least 98%". The probability barely separates pools.
 - The 72 h and 7-day heads are baseline A placeholders (base rates copied from the 24 h pilot), not estimates.
-- The validation fold is **empty**: M1 is "not yet evaluable". No evidence yet that it does better than a base rate.
-- **M2 is pre-declared for 9 Dec 12:00 UTC**, with a validation fold. There is no rollback to a rates model before 15 Dec
-  (ADR 009). M1 may well lose the 24 h fallback test against baseline A, and we will publish that result either way.
+- The validation fold is **empty**: M1 is "not yet evaluable" out of sample. Its forward track record so far is in
+  "Results" below; it is interim and descriptive, and only the 15 Dec test can support a comparison claim.
+- **M2 was not built.** It was pre-declared for 9 Dec 12:00 UTC with the same cut rule and at least 100 validation
+  pools. Applied (late, at about 20:30 UTC) to the latest nightly export (8 Dec), the rule found no cuts: no
+  calibration fold had 5 survivals while also leaving a train fold of at least 100 rows (best: 70 rows, 2 survivals).
+  It was applied late because the 9 Dec nightly job failed; the 8 Dec export (sha256 `578e707d…`) was also the latest
+  export at 12:00 UTC, so the input is the one the rule would have used on time. As pre-declared, no M2; M1 stays live. There is no rollback to a rates
+  model before 15 Dec (ADR 009).
 - Loss figures from base-rate models were too low for pools that die quietly (they keep their last traded price, so
   they count as almost no loss); the token API returns that as a caveat. See `docs/model-card-m0.md`.
 
@@ -156,8 +157,11 @@ observed at `t0`; fees and rent are on top.
   cross-check (Jupiter vs the latest CoinGecko price in D1, within 3%); a 6 h staleness limit on the estimate; a
   live-price drift check (`market_moved` if the implied price is at or below half of the price at `t0`); and daily
   caps and rate limits. Details: `docs/decisions/008-blink-buy.md`.
-- **No size cap, no buy.** With the base-rate model (no loss tail table) the buy is disabled and says why. The
-  Blink then shows the probability but no buy buttons.
+- **No size cap, no buy.** Without a trained model's loss tail table, the buy is disabled and says why.
+- **No buy at or above 95%.** M1 gives most new pools p ≥ 0.98, so most token pages and Blinks refuse the buy and
+  say so. The home page lists the few tokens where a capped buy can be offered right now (`GET /api/buyable`:
+  loss-head estimate under 95% and younger than 6 h); the token page still runs every check above before it builds
+  anything.
 - Browser RPC goes through `/api/rpc`, a narrow proxy (three methods, same-origin only); the RPC key never reaches
   the browser.
 - **Dialect Actions registry: not submitted yet.** dial.to, the public Blink client, is paused by its owner, so the
@@ -218,7 +222,7 @@ forecast.
   else is descriptive.
 - **M0** is the frozen base-rate predictor (baseline A), built from a pilot cohort and frozen on 3 Dec (about
   20:05 UTC). **M0.1** (`3df0c0342c7e…`, 72 h table from the pilot 72 h labels, 7-day head a copy of it) replaced M0 for new records on 7 Dec 2026, one day late: the protocol set 6 Dec 16:00 UTC. Its `RA1|model` memo confirmed at 06:04:30 UTC on 7 Dec (slot 478478582, [tx](https://solscan.io/tx/4hgboArusjQWNWtG5qPuVDFP8nLLDLfGeG5mebyy39zNdfFfLBDxLj3hK9Sb6PtaAJnWRDRNGmNu8fcqU4eYhnEq)). The delay is a declared deviation, recorded in the hashed model card (`card.m01`, docs/decisions/data/m0.1/): the inputs depend only on windows closed before the cutoff, labels were fetched on 7 Dec, LGD and survivor loss are M0's unchanged. 819 records in 57 batches were committed under M0 between 6 Dec 16:00 UTC and the memo; they stay attributed to M0.
-  **M1** (`44d2bbbbf0ac…`, ADR 010, docs/decisions/data/m1/), the first trained model, replaced M0.1 for new records on 7 Dec 2026: LightGBM + isotonic for the 24 h head (train 202 rows, calibration 195 rows with 5 survivals, validation empty so "not yet evaluable"); its 72 h and 7-day heads are baseline A placeholders. Its `RA1|model` memo confirmed on 7 Dec (slot 478508939, [tx](https://solscan.io/tx/2MeZFYXRFSDsRLdjPKAtrZkgcdsyvCr9e4Ufg4PUG2zMUmn4pG9c3h8UPP8Cg2i5wQCDo8igMCJHH5e9d5qartKA)). Most pools get p = 0.999 (shown as ≥98%). M2 is pre-declared for 9 Dec 12:00 UTC with a validation fold; no trained 72 h head is attempted before 15 Dec, so the confirmatory test is expected to use the 24 h fallback.
+  **M1** (`44d2bbbbf0ac…`, ADR 010, docs/decisions/data/m1/), the first trained model, replaced M0.1 for new records on 7 Dec 2026: LightGBM + isotonic for the 24 h head (train 202 rows, calibration 195 rows with 5 survivals, validation empty so "not yet evaluable"); its 72 h and 7-day heads are baseline A placeholders. Its `RA1|model` memo confirmed on 7 Dec (slot 478508939, [tx](https://solscan.io/tx/2MeZFYXRFSDsRLdjPKAtrZkgcdsyvCr9e4Ufg4PUG2zMUmn4pG9c3h8UPP8Cg2i5wQCDo8igMCJHH5e9d5qartKA)). Most pools get p = 0.999 (shown as ≥98%). M2, pre-declared for 9 Dec 12:00 UTC, was not built because its cut rule found no qualifying cuts (ADR 002 operations log). No trained 72 h head exists before 15 Dec, and protocol §7 (a) excludes heads that publish baseline A, so the 72 h test has no eligible rows and the confirmatory test will be the **24 h fallback** (or "not evaluable" if the eligible 24 h rows miss the minimum sample).
 - A guard (ADR 009) stops the active model from reverting to a rates model, or a trained head from reverting to
   baseline A, before the analysis time; every committed `model.json` must verify or the result is reported as a
   protocol failure, not as "not evaluable".
@@ -315,8 +319,8 @@ are defined and tested but not called by the engine, and spend no credits.
 
 Budgets: credits are budgeted per category (probe, collector, resolver, ui, backfill) with a hard cap
 (`CG_CREDIT_HARD_CAP` 400,000), a daily soft cap (`CG_DAILY_SOFT_CAP` 30,000), a per-minute limit and a reserve kept
-for judging. Observed collector spend (`/api/status`, 7 Dec 13:00 UTC): 3,106 credits on 3 Dec, 14,612 on 4 Dec, 10,932 on 5 Dec, 12,481 on 6 Dec,
-6,918 on 7 Dec so far; 49,407 credits in total since 2 Dec (the pre-launch estimate in ADR 002 was about 7,100 per day). Live figures are on `/status`; **TODO: record the final figure at submission**.
+for judging. Observed collector spend (`/api/status`, 9 Dec 22:10 UTC): 3,106 credits on 3 Dec, 14,612 on 4 Dec, 10,932 on 5 Dec, 12,481 on 6 Dec,
+13,025 on 7 Dec, 13,716 on 8 Dec, 11,836 on 9 Dec; 83,172 credits in total since 2 Dec (the pre-launch estimate in ADR 002 was about 7,100 per day). Live figures are on `/status`; **TODO: record the final figure at submission**.
 
 ## How Solana is used
 
@@ -335,50 +339,55 @@ test are described in `docs/methodology.md`; the binding text is `docs/protocol.
 
 ## Results
 
-Interim and descriptive (protocol section 7); read from `GET /api/track-record` on 7 Dec 2026, 13:00 UTC. Nothing here is
-the confirmatory test, which runs once on 15 Dec 00:00 UTC, and nothing here supports a claim that a model beats a baseline.
-"Constant at observed rate" is the Brier of predicting the cell's own observed death rate for every row,
-`d(1-d)`; it is computed after the fact from the same rows, so it is a reference a forecaster could not have
-used, not a published baseline. Brier: lower is better; 95% interval is the pool bootstrap.
+Interim and descriptive (protocol section 7); read from `GET /api/track-record` on 9 Dec 2026, 22:10 UTC (nightly
+snapshot of 21:05 UTC). Nothing here is the confirmatory test, which runs once on 15 Dec 00:00 UTC, and nothing here
+supports a claim that a model beats a baseline. "Constant at observed rate" is the Brier of predicting the cell's own
+observed death rate for every row, `d(1-d)`; it is computed after the fact from the same rows, so it is a reference a
+forecaster could not have used, not a published baseline. Brier: lower is better; 95% interval is the pool bootstrap.
 
 | Head | Model hash | Rows | Pools | Deaths | Brier (95% CI) | Constant at observed rate | AUC (95% CI) | ECE | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| 24 h | M0 `8d82a067…` | 879 | 731 | 802 | 0.0812 (0.0635 to 0.1000); by commit day 0.0715 to 0.1626 | 0.0799 | 0.554 (0.520 to 0.577) | 0.072 | descriptive; sample minimum met |
-| 24 h | M0.1 `3df0c034…` | 0 | 0 | 0 | n/a | n/a | n/a | n/a | no data (22 committed, none resolved) |
-| 24 h | M1 `44d2bbbb…` | 0 | 0 | 0 | n/a | n/a | n/a | n/a | no data (62 committed, none resolved) |
-| 72 h | M0 `8d82a067…` | 151 resolved | 139 | 139 | not published | 0.0732 (from counts) | n/a | n/a | insufficient sample (needs 200 rows, 100 pools, 20 deaths and 20 survivals) |
-| 72 h | M0.1, M1 | 0 | 0 | 0 | n/a | n/a | n/a | n/a | no data |
-| 7 d | all | 0 | 0 | 0 | n/a | n/a | n/a | n/a | no data; first outcomes from 10 Dec |
+| 24 h | M0 `8d82a067…` | 1,402 | 1,150 | 1,295 | 0.0728 (0.0599 to 0.0869) | 0.0705 | 0.549 (0.525 to 0.569) | 0.059 | descriptive; sample minimum met |
+| 24 h | M0.1 `3df0c034…` | 22 resolved | | | n/a | n/a | n/a | n/a | insufficient sample |
+| 24 h | M1 `44d2bbbb…` | 647 | 516 | 597 | 0.0570 (0.0404 to 0.0750) | 0.0713 | 0.900 (0.848 to 0.947) | 0.025 | descriptive; sample minimum met |
+| 72 h | M0 `8d82a067…` | 1,199 | 993 | 1,149 | 0.0472 (0.0360 to 0.0580) | 0.0400 | 0.523 (0.450 to 0.569) | 0.085 | descriptive; sample minimum met |
+| 72 h | M0.1, M1 | 0 | 0 | 0 | n/a | n/a | n/a | n/a | no data yet (M1's 72 h head is a baseline A placeholder) |
+| 7 d | all | 0 | 0 | 0 | n/a | n/a | n/a | n/a | no data yet |
 
-Reading it: the M0 24 h Brier interval contains the constant-at-observed-rate value, and the AUC is close to chance, as
-expected from a base-rate table (every pool in a cell gets the same p). The rows are dominated by deaths (802 of
-879, 91%), mostly inactivity (see "What dead means"), so a low Brier here mostly reflects how common death is in this
-population. The metrics rows (879) are the scored subset of the 1,052 resolved 24 h records in the counts. The 72 h row
-reports counts only because it does not meet the protocol minimum. Survivals in the 24 h row: 77. M1 and M0.1 are not
-evaluated on any outcome yet.
+M1's committed baselines on the same 647 rows (paired, descriptive): baseline A (the frozen base-rate table) has
+Brier 0.0731, so ΔBrier(M1 − A) = −0.016 (pool bootstrap −0.029 to −0.004); this interval excludes zero, but per protocol §7 interim
+numbers never support a claim that M1 beats baseline A; baseline B (logistic, committed with every
+record) has Brier 0.0518, so ΔBrier(M1 − B) = +0.005 (−0.009 to +0.019). M1's AUC on its rows is 0.90; M0's 0.55 is on
+different, earlier rows, and a cell table ranks pools almost not at all by construction, so the two are not
+comparable. On M1's rows it does **not** do better than the simpler logistic baseline B (its commit-day interval,
++0.003 to +0.009, is entirely above zero).
 
-Confirmatory test (15 Dec 00:00 UTC): **not run yet.** If the model does not beat baseline A, this README says so, with
-the interval and the sample size.
+Reading it: these rows are dominated by deaths (about 92%), mostly inactivity (see "What dead means"), so a low Brier
+here mostly reflects how common death is in this population. M1's rows come from about 2.5 days of pools (7 to 9 Dec),
+one regime, with only 50 survivals among 647 rows; the AUC and both intervals rest on those 50. None of this is the confirmatory test; it can turn out either way.
+
+Confirmatory test (15 Dec 00:00 UTC, 24 h fallback as explained above): **not run yet.** If the model does not beat
+baseline A, this README says so, with the interval and the sample size.
 
 ## Limitations
 
-- **M1 is trained on 202 rows and not yet validated.** See "Known flaws of the live model".
+- **M1 is trained on 202 rows and has no out-of-sample validation fold.** See "Known flaws of the live model".
 - **M0 was a placeholder predictor.** M0 is baseline A (frozen base rates). Its 24 h head comes from a pilot cohort;
   its 72 h and 7-day heads are copies of the 24 h table and are expected, not guaranteed, to understate those rates
   (protocol section 5). The 7-day number is not an estimate of the 7-day rate until a model trained on 7-day labels
   exists.
-- **No sizing or buy with a base-rate model.** A rates model has no loss-given-death tail table, so the page shows
-  "sizing available with the first trained model" and the Blink has no buy buttons until a trained model is active.
+- **Buys are rare.** No buy is offered at or above 95% P(death), and M1 puts most new pools above it. See the
+  "buyable now" list on the home page.
 - **The 7-day head cannot be validated out of sample before 15 Dec.** Collection started on 3 Dec, so 7-day
   windows only begin to close around 10 Dec. A head with fewer than 100 validation pools is reported as "not yet
   evaluable".
 - **Small samples.** A metric is published as a result only with >= 200 resolved rows from >= 100 pools with >= 20
-  deaths and >= 20 survivals. Otherwise it is labelled "insufficient sample". Current sample sizes (7 Dec 2026): 24 h M0 879 scored rows (sample met), 72 h 151 resolved (insufficient sample), 7 d none.
+  deaths and >= 20 survivals. Otherwise it is labelled "insufficient sample". Current sample sizes (9 Dec 2026): 24 h M0 1,402 and M1 647 scored rows, 72 h M0 1,199 (all sample met), 7 d none.
 - **Pilot deviations.** The M0 24 h table was estimated on a pilot cohort with declared deviations from L1
   (protocol section 5): narrower activity screen, `price_ref` from the latest price at capture, no majors
   denylist, one OHLCV attempt.
-- **Out-of-sample status:** nothing resolved under a trained model yet (the confirmatory test runs on 15 Dec 00:00 UTC). If the model does not beat
-  baseline A, this README will say so.
+- **Out-of-sample status:** M1 has 647 resolved 24 h rows on its forward track record (interim, descriptive); the
+  confirmatory test runs on 15 Dec 00:00 UTC. If the model does not beat baseline A, this README will say so.
 - **Population.** Only pools that megafilter lists at creation, on two DEXes, with reserve >= $25,000 and >= 20
   trades in 6 h. No Raydium or Orca. Out-of-scope tokens get no probability.
 - **Soft death is not a scam label.** Price, liquidity and inactivity rules only. A pool can die for benign reasons
@@ -391,7 +400,7 @@ the interval and the sample size.
   accounts is checked on swap accounts.
 - **Not submitted to the Dialect registry yet.**
 - **Base-rate loss figures are not usable.** See "Known flaws of the live model" above and `docs/model-card-m0.md`.
-- **Wallet view** ranks holdings by the M0 expected loss, so it inherits the model limits above.
+- **Wallet view** ranks holdings by the live model's expected loss, so it inherits the model limits above.
 - Not financial advice.
 
 ## Built during the hackathon

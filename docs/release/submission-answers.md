@@ -5,7 +5,7 @@ one-line pitch; role of the CoinGecko API; how it uses Solana; team X handles; o
 2026 23:59 UTC; target submission 15 Dec 14:00 Kyiv. Track: Trading & Financial Markets (one project, one track).
 
 Hedge for any "first" claim: "in our scan of about 15 products and about 140 hackathon repositories". Keep only the
-claims below. Last refreshed 3 Dec 2026; every TODO is filled from `report.json`, `/status` or a transaction.
+claims below. Last refreshed 9 Dec 2026; every TODO is filled from `report.json`, `/status` or a transaction.
 
 ## Project name
 
@@ -20,8 +20,8 @@ Rug Actuary
 
 ## Links
 
-- GitHub: TODO (public URL, after the clean-repo steps in `docs/release/checklist.md`)
-- Video: TODO (public link, 3:00 or less)
+- GitHub: https://github.com/mihailShumilov/rugactuary (public mirror, MIT)
+- Video: TODO (public link, 3:00 or less; Long Tail cut, recorded 11–13 Dec)
 - Live site: https://rugactuary.com (production, live mode)
 - Demo (synthetic fixtures, labelled): https://rug-actuary-web-fixtures.mschumilow.workers.dev
 - Protocol commit transaction: <!-- PROTOCOL_TX -->[`3SQB1FSC…`](https://solscan.io/tx/3SQB1FSCw7wwm48GEigbePpMBFt48FNB9dKSpmpjQFBSLNVw2SdQwWMs4rY3MqqCtf16YRseDzvMaQbv89Xy9wR8) (slot 477103145, 3 Dec 2026 20:21 UTC; memo `RA1|protocol|7b0d0bd9…|8d82a067…`, M0 model hash `8d82a06770da9b090d4d0a5e517c76b94b9c4bd147c47cd16276c7a72091249f`)
@@ -37,9 +37,9 @@ so the track record cannot be cherry-picked. The evaluation protocol is committe
 forecast. Soft death is a market-state definition, not a claim about intent or scams.
 
 Allowed claims (use hedged, with the scan sentence above):
-- A Solana memecoin risk tool that outputs a calibrated-target 7-day death probability and publishes its Brier
-  score and reliability curve against GT Score. Say "calibrated" only once the calibration result is in
-  `report.json`; until then say "a probability, with calibration published as it resolves".
+- A Solana memecoin risk tool that outputs a death probability for a stated horizon and publishes its Brier score,
+  reliability curve and committed baselines as outcomes resolve. Do not say "calibrated" or "beats the base rate"
+  before the 15 Dec confirmatory result; interim numbers are descriptive.
 - Forecasts committed on mainnet before outcomes.
 - Risk converted into a maximum dollar size, exit slippage included.
 
@@ -69,8 +69,8 @@ CoinGecko on-chain data is the only data source and the reason the project is po
 - Attribution on every data view: "Data provided by CoinGecko" and "On-chain data provided by GeckoTerminal".
   Our numbers are labelled "Rug Actuary estimate".
 
-Credits used so far: TODO (from `/status` at submission; about 650 per day for the collector on 3 Dec, expected to
-rise once predictions run).
+Credits used so far: 83,172 since 2 Dec (`/status`, 9 Dec 22:10 UTC; about 12,000–14,000 a day for the collector,
+under 1,000 for the resolver). TODO: final figure at submission.
 
 ## How it uses Solana
 
@@ -79,28 +79,36 @@ rise once predictions run).
   `RA1|model|...`); outcome batches commit their root and Brier score (`RA1|resolve|...`). The window of a forecast
   starts at the block time of its confirmed transaction.
 - A public verifier CLI (`pnpm verify batch <id>`, `proof`, `outcomes --deep`, `all`) recomputes roots from public
-  batch files and checks the memo and block time. Protocol commit tx: TODO. First commit batch tx: TODO. First
-  resolve batch tx: TODO.
+  batch files and checks the memo and block time. Protocol commit tx:
+  [`3SQB1FSC…`](https://solscan.io/tx/3SQB1FSCw7wwm48GEigbePpMBFt48FNB9dKSpmpjQFBSLNVw2SdQwWMs4rY3MqqCtf16YRseDzvMaQbv89Xy9wR8).
+  First commit batch `c-2026-12-03T21:00Z-8d82a067`:
+  [`5wHcJyV7…`](https://solscan.io/tx/5wHcJyV7tu43T4m8AA4zzqp5n7VHbU5YMnB6XojETuFn9u2u56BUJTJc8iR2KoqeqV5mimr1bBGfGY83FvN4uznf).
+  First resolve batch `r-2026-12-04T21:07:59Z-24h`:
+  [`MTer3XDc…`](https://solscan.io/tx/MTer3XDc73WU9TFVZfpL3hAE1URjdq2rxpQg9FovprNpZ6JSK67JvmLtQUuddBuASDaE3f8Yy3uy5RypZq1jsup).
+  577 commit and 196 resolve batches by 9 Dec 22:10 UTC.
 - Solana Action (Blink) at `/actions.json` and `/api/actions/size/:mint`, and an in-app button, both built on
   `@solana/kit`, Wallet Standard (`@solana/kit-plugin-wallet`) and `@solana/react`. The server builds an **unsigned**
   Jupiter `/swap/v2/build` transaction capped at the computed size, after an instruction allowlist, on-chain lookup
   tables, a simulated balance-delta check, a slippage floor, a SOL price cross-check, a 6 h staleness limit, a
-  live-price drift check and daily caps. The only server-side signing is the committer's Memo transactions. Buys
-  appear once a trained model with a loss table is active; with the base-rate model the Blink shows the probability
-  and no buy.
+  live-price drift check and daily caps. The only server-side signing is the committer's Memo transactions. No buy
+  is offered at or above 95% P(death), which with M1 is most new pools; the home page lists where a capped buy is
+  possible right now (`GET /api/buyable`).
 - Dialect Actions registry: **not submitted yet**; dial.to is paused by its owner, so the Blink is shown on our own
   preview page `https://rugactuary.com/blink/<mint>`. Update before submitting.
 
 ## Honest status (include if the form allows free text)
 
-M0 is a frozen base-rate predictor with placeholder 72 h and 7-day heads; the first trained model is not built yet
-(targeted about 5 to 10 Dec); the 7-day head cannot be validated out of sample before 15 Dec; sample sizes: TODO;
-the one pre-registered confirmatory test (15 Dec 00:00 UTC, 72 h with a fixed 24 h fallback) result: TODO. If the
-model does not beat baseline A we say so.
+Until 7 Dec the live model was M0, a frozen base-rate table (24 h: 1,402 resolved rows, Brier 0.073, about the
+constant at the observed rate, AUC 0.55). M1, the first trained model (LightGBM + isotonic, 24 h head only, 202
+training rows), has been live since 7 Dec; its 72 h and 7-day heads are base-rate placeholders. M2, pre-declared for
+9 Dec, was not built because its cut rule found no qualifying cuts. Interim and descriptive, on M1's 647 resolved 24 h
+rows (50 survivals): Brier 0.057, AUC 0.90; on the same rows the committed base-rate baseline A scores 0.073 and the logistic
+baseline B 0.052 (interim numbers never support a "beats" claim). The one pre-registered confirmatory test runs at 15 Dec 00:00 UTC on the 24 h fallback (M1's 72 h
+head is a placeholder, which the protocol excludes); result: TODO. If the model does not beat baseline A we say so.
 
 ## Built during the hackathon
 
-All code in the repository was written from 1 Dec 2026.
+All code in the repository was written from 2 Dec 2026 (first commit).
 
 ## Team X handles
 
