@@ -86,7 +86,7 @@ describe("decideBuy", () => {
     expect(decideBuy({ ...base, sizingBlock: "No feature vector." }, T(50))).toMatchObject({
       ok: false,
       code: "sizing_unavailable",
-      message: "no feature vector. without a size cap no buy is offered.",
+      message: "no feature vector. Without a size cap, no buy is offered.",
     });
     if (!m0.ok) expect(m0.message).toContain("sizing available with the first trained model");
 
@@ -245,6 +245,6 @@ describe("shared too-risky rule (page and Blink)", () => {
   it("blocks at and above BUY_P_DEATH_BLOCK with the same text decideBuy returns", () => {
     expect(isTooRisky(BUY_P_DEATH_BLOCK)).toBe(true);
     expect(isTooRisky(BUY_P_DEATH_BLOCK - 0.001)).toBe(false);
-    expect(tooRiskyMessage(24, 1)).toBe("P(dead at hour 24) is ≥98%. at or above 95% no buy is offered.");
+    expect(tooRiskyMessage(24, 1)).toBe("P(dead at hour 24) is ≥98%. At or above 95%, no buy is offered.");
   });
 });

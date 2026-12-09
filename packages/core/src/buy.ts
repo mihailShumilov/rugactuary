@@ -133,7 +133,7 @@ export const isTooRisky = (p: number): boolean => p >= BUY_P_DEATH_BLOCK;
 
 /** The one refusal text for `isTooRisky`, shown by the Blink and by the token page. */
 export function tooRiskyMessage(h: HeadH, p: number): string {
-  return `${headLabel(h)} is ${formatPDeath(p)}. at or above ${formatPctInt(BUY_P_DEATH_BLOCK)} no buy is offered.`;
+  return `${headLabel(h)} is ${formatPDeath(p)}. At or above ${formatPctInt(BUY_P_DEATH_BLOCK)}, no buy is offered.`;
 }
 
 /** S*(T, B), EL(S*) and Tail(S*) for a quote, or why no capped buy is offered. */
@@ -151,7 +151,7 @@ export function decideBuy(quote: BuyQuote, limits: BuyLimits): BuyDecision {
       code: "out_of_scope",
       p: null,
       h: null,
-      message: `${lc(quote.scope.reason ?? "outside model scope")}. no ${ESTIMATE_LABEL}, so no capped buy.`,
+      message: `${lc(quote.scope.reason ?? "outside model scope")}. No ${ESTIMATE_LABEL}, so no capped buy.`,
     };
   const pred = quote.prediction;
   if (!pred || !quote.market)
@@ -179,7 +179,7 @@ export function decideBuy(quote: BuyQuote, limits: BuyLimits): BuyDecision {
       code: "sizing_unavailable",
       p: pred.p,
       h: pred.h,
-      message: `${lc(quote.sizingBlock)} without a size cap no buy is offered.`,
+      message: `${lc(quote.sizingBlock)} Without a size cap, no buy is offered.`,
     };
   const sizing = sizeFromPrediction(
     { p: pred.p, lgd: pred.lgd, lgdP90: pred.lgdP90, survivorLoss: pred.survivorLoss },
@@ -192,7 +192,7 @@ export function decideBuy(quote: BuyQuote, limits: BuyLimits): BuyDecision {
       code: "sizing_unavailable",
       p: pred.p,
       h: pred.h,
-      message: `${lc(SIZING_UNAVAILABLE)}. without a size cap no buy is offered.`,
+      message: `${lc(SIZING_UNAVAILABLE)}. Without a size cap, no buy is offered.`,
     };
   if (sizing.sStar < S_MIN_USD)
     return {

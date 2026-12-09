@@ -197,7 +197,7 @@ export function assessFirstLook(pool: FirstLookPool, mint: string, now: number):
       detail:
         tx6 === null
           ? "no trade counter in the snapshot"
-          : `about ${tx6} trades in the last 6 h (GeckoTerminal counter; we count trades ourselves at the decision point)`,
+          : `about ${tx6.toLocaleString("en-US")} trades in the last 6 h (GeckoTerminal counter; we count trades ourselves at the decision point)`,
     },
     {
       item: "reserve",

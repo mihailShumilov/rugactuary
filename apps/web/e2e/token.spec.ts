@@ -158,7 +158,7 @@ test("an invalid address has no copy or explorer buttons and the not-seen card s
 });
 
 test("no capped buy when the Blink would refuse (P(death) at or above 95%): the page says why", async ({ page }) => {
-  const reason = "P(dead at hour 72) is ≥98%. at or above 95% no buy is offered.";
+  const reason = "P(dead at hour 72) is ≥98%. At or above 95%, no buy is offered.";
   await page.route(`**/api/token/${demo.trained}`, async (route) => {
     const res = await route.fetch();
     const body = await res.json();
