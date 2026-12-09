@@ -133,18 +133,18 @@ Numbers from /api/track-record on 9 Dec 2026 ~20:00 UTC; re-check before posting
 
 Single post:
 
-> Rug Actuary, day 8 for #LongTail: 7,600+ forecasts in 570 batches committed on Solana before their outcomes, and
-> 3,200+ outcomes resolved and committed the same way. Also entered the @solana Perps & Prediction Markets hackathon
-> as a settlement feed for markets on token survival. @coingecko_api @superteam @SuperteamUA
+> Rug Actuary, day 8 for #LongTail: 7,600+ forecasts committed on Solana before their outcomes, 3,200+ outcomes
+> resolved on-chain. Also entered the @solana Perps & Prediction Markets hackathon as a settlement feed.
+> @coingecko_api @superteam @SuperteamUA 🇺🇦
 
 Thread:
 
 1. > Day 8 of Rug Actuary for #LongTail with @coingecko_api, @superteam and @SuperteamUA 🇺🇦. Count so far: 7,600+
    > forecasts in 570 Merkle batches on Solana, each written before its outcome existed; 3,200+ outcomes resolved and
    > committed too. Counts, not a result.
-2. > Every forecast is a yes/no question ("dead at hour 24?"), so the outcomes double as a resolution feed. We entered
-   > it in the @solana Perps & Prediction Markets hackathon: GET /api/markets, no key, plus an example script that
-   > checks each outcome against its memo before printing YES / NO / void. rugactuary.com/builders
+2. > Each forecast is a yes/no question ("dead at hour 24?"), so the outcomes are a resolution feed. Entered in the
+   > @solana Perps & Prediction Markets hackathon: open API, plus a script that checks each outcome against its memo,
+   > then prints YES / NO / void. rugactuary.com/builders
 3. > Honest: the outcome is our published label, verifiable but not trustless. Most 24 h "deaths" are pools going
    > quiet, and questions asked in a pool's first hour are near-certain YES. /builders says both.
 4. > Next: 15 Dec 00:00 UTC, the one test we registered on-chain before the first forecast decides whether the
