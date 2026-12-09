@@ -32,6 +32,10 @@ import {
   kmObservationsFromHeads,
   LatestResponse,
   type LatestRow,
+  LEVEL_BAND,
+  LEVEL_MIN_N,
+  type LevelRecord,
+  levelBand,
   loadModel,
   lossHeadOf,
   MAX_BUDGET_USD,
@@ -64,6 +68,7 @@ import {
   TokenMode,
   TokenReport,
   tooRiskyMessage,
+  wilsonInterval,
 } from "@rug-actuary/core";
 import { type Context, Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
@@ -498,6 +503,18 @@ async function buildReport(
   const first = ctx.rows[0] as CommittedRow;
   const t0 = first.t0;
   const placeholders = cardPlaceholders(ctx.model);
+  const levelRecords = new Map<number, LevelRecord | null>();
+  for (const h of [24, 72, 168] as const) {
+    const rec = ctx.records.get(h) as PredictionRecord;
+    let lr: LevelRecord | null = null;
+    if (ctx.model.kind !== "rates" && placeholders[String(h)] === undefined) {
+      const band = levelBand(rec.p_death, LEVEL_BAND);
+      const c = await source.levelCounts(ctx.model.model_hash, h, band.lo, band.hi);
+      const ci = c.n >= LEVEL_MIN_N ? wilsonInterval(c.dead, c.n) : null;
+      if (ci) lr = { p_lo: band.lo, p_hi: band.hi, n: c.n, dead: c.dead, ci_lo: ci.lo, ci_hi: ci.hi };
+    }
+    levelRecords.set(h, lr);
+  }
   const heads: HeadView[] = ([24, 72, 168] as const).map((h) => {
     const rec = ctx.records.get(h) as PredictionRecord;
     return {
@@ -509,6 +526,7 @@ async function buildReport(
       placeholder: placeholders[String(h)] ?? null,
       caveat: h === 168 ? SEVEN_DAY_NOTE : null,
       record_id: `${rec.batch}:${rec.pool}:${h}`,
+      level_record: levelRecords.get(h) ?? null,
     };
   });
   const lossHead = lossHeadOf(ctx.model);

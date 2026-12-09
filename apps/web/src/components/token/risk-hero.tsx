@@ -1,4 +1,12 @@
-import { ESTIMATE_LABEL, formatPct1, formatPDeath, formatUsd, NOT_VALIDATED_NOTE } from "@rug-actuary/core";
+import {
+  ESTIMATE_LABEL,
+  formatPct1,
+  formatPctInt,
+  formatPDeath,
+  formatUsd,
+  type LevelRecord,
+  NOT_VALIDATED_NOTE,
+} from "@rug-actuary/core";
 import { useEffect, useRef, useState } from "react";
 import type { OkReport } from "@/lib/token-api";
 import { cn } from "@/lib/utils";
@@ -124,6 +132,9 @@ export function RiskHero({ report, xray }: { report: OkReport; xray: boolean }) 
             base rate for lookalikes (baseline A):{" "}
             <span className="font-mono">{head.p_a === null ? "n/a" : formatPct1(head.p_a)}</span>
           </li>
+          {head.level_record ? (
+            <LevelRecordLine r={head.level_record} p={head.p_death} endState={head.end_state} />
+          ) : null}
           {head.placeholder ? <li>placeholder head: {head.placeholder}.</li> : null}
           {head.caveat ? <li>{head.caveat}</li> : null}
           {!head.caveat && head.h !== 168 ? (
@@ -138,5 +149,30 @@ export function RiskHero({ report, xray }: { report: OkReport; xray: boolean }) 
       ) : null}
       {report.model.note ? <p className="mt-3 text-xs text-on-ink/80">{report.model.note}</p> : null}
     </Card>
+  );
+}
+
+/**
+ * "How this level has done so far": resolved records of the same model and head near this probability. Interim and
+ * descriptive (protocol §7); says plainly when the observed rate is outside what the number claims.
+ */
+function LevelRecordLine({ r, p, endState }: { r: LevelRecord; p: number; endState: string }) {
+  const rate = r.dead / r.n;
+  const off = p < r.ci_lo || p > r.ci_hi;
+  return (
+    <li data-testid="level-record">
+      track record at this level so far: of {r.n.toLocaleString("en-US")} resolved tokens this model put at{" "}
+      {r.p_hi >= 1 ? `${formatPctInt(r.p_lo)} or more` : `${formatPct1(r.p_lo)}–${formatPct1(r.p_hi)}`},{" "}
+      {r.dead.toLocaleString("en-US")} were {endState} (<span className="font-mono">{formatPct1(rate)}</span>, 95%
+      interval {formatPct1(r.ci_lo)}–{formatPct1(r.ci_hi)}).{" "}
+      {off ? (
+        <strong>
+          so far this level has been {rate > p ? "too low" : "too high"}: read it as about {formatPct1(rate)}.
+        </strong>
+      ) : (
+        "consistent with the number so far."
+      )}{" "}
+      interim, descriptive; not the 15 Dec test.
+    </li>
   );
 }

@@ -54,3 +54,9 @@ export function constantRateBrier(bins: readonly StatedBin[]): { brier: number; 
   if (!all) return null;
   return { brier: all.rate * (1 - all.rate), rate: all.rate, n: all.n };
 }
+
+/** The band [p − LEVEL_BAND, p + LEVEL_BAND] clipped to [0, 1], rounded to 6 dp (token page level record). */
+export function levelBand(p: number, band = 0.025): { lo: number; hi: number } {
+  const r = (x: number) => Math.round(Math.min(1, Math.max(0, x)) * 1e6) / 1e6;
+  return { lo: r(p - band), hi: r(p + band) };
+}

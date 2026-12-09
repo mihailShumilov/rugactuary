@@ -1,6 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { constantRateBrier, distinctStated, groupByStated, wilsonInterval } from "./calibration";
+import { constantRateBrier, distinctStated, groupByStated, levelBand, wilsonInterval } from "./calibration";
 
 describe("wilsonInterval", () => {
   it("matches a known value (10 of 100)", () => {
@@ -75,5 +75,13 @@ describe("groupByStated / constantRateBrier", () => {
         },
       ),
     );
+  });
+});
+
+describe("levelBand", () => {
+  it("is p ± 0.025 clipped to [0, 1]", () => {
+    expect(levelBand(0.2)).toEqual({ lo: 0.175, hi: 0.225 });
+    expect(levelBand(0.999)).toEqual({ lo: 0.974, hi: 1 });
+    expect(levelBand(0.01)).toEqual({ lo: 0, hi: 0.035 });
   });
 });

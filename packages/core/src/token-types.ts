@@ -368,6 +368,27 @@ export const XrayFeature = z.strictObject({
   source: z.string(),
 });
 
+/**
+ * Interim, descriptive track record of one probability level: committed records of the same model hash and head
+ * whose p_death lies in [p_lo, p_hi], with an outcome in a confirmed resolve batch. Shown next to the number so a
+ * reader sees how that level has done so far (it is not the confirmatory test).
+ */
+export const LevelRecord = z.strictObject({
+  p_lo: Prob,
+  p_hi: Prob,
+  n: z.number().int().nonnegative(),
+  dead: z.number().int().nonnegative(),
+  /** Wilson 95% interval of dead / n. */
+  ci_lo: Prob,
+  ci_hi: Prob,
+});
+export type LevelRecord = z.infer<typeof LevelRecord>;
+
+/** Half-width of the level band (probability points): M1's calibrated map has a few discrete levels. */
+export const LEVEL_BAND = 0.025;
+/** Fewer resolved records than this: the level record is not shown. */
+export const LEVEL_MIN_N = 20;
+
 export const HeadView = z.strictObject({
   h: Head,
   end_state: z.string(),
@@ -379,6 +400,8 @@ export const HeadView = z.strictObject({
   /** Set for the 7-day head: not validated out of sample. */
   caveat: z.string().nullable(),
   record_id: z.string(),
+  /** How this level has done so far (null for placeholder heads, rates models, or fewer than LEVEL_MIN_N). */
+  level_record: LevelRecord.nullable(),
 });
 export type HeadView = z.infer<typeof HeadView>;
 

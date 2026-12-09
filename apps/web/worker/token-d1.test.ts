@@ -10,6 +10,7 @@ import { LatestResponse } from "@rug-actuary/core";
 import { describe, expect, it } from "vitest";
 import pack from "../../../fixtures/web/token-pack.json";
 import { app } from "./app";
+import { d1TokenSource } from "./data/token-source";
 
 const MIGRATIONS = join(dirname(fileURLToPath(import.meta.url)), "../../../packages/db/migrations/");
 
@@ -421,6 +422,65 @@ describe("first-look base rate over D1", () => {
     const body: any = await res.json();
     expect(body.base_rate).toMatchObject({ n: 3, dead: 2, rate: null });
     resetFirstLookMemo();
+  });
+});
+
+describe("level record counts over D1", () => {
+  it("counts resolved records of one hash and head inside the band, confirmed resolve batches only", async () => {
+    const { db, raw } = sqliteD1();
+    const ins = (table: string, row: Record<string, SQLInputValue>) => {
+      const cols = Object.keys(row);
+      raw
+        .prepare(`INSERT INTO ${table} (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`)
+        .run(...Object.values(row));
+    };
+    ins("batches", { batch_id: "r1", kind: "resolve", created_at: 1, n: 1, memo: "m", status: "confirmed" });
+    ins("batches", { batch_id: "r2", kind: "resolve", created_at: 1, n: 1, memo: "m", status: "pending" });
+    const H = "a".repeat(64);
+    // in band (2 dead, 1 alive), other hash, other head, out of band, unresolvable, unconfirmed resolve batch
+    const rows: Array<[string, string, number, number, string, string]> = [
+      ["a", H, 24, 0.2, "dead", "r1"],
+      ["b", H, 24, 0.21, "dead", "r1"],
+      ["c", H, 24, 0.19, "alive", "r1"],
+      ["d", "b".repeat(64), 24, 0.2, "dead", "r1"],
+      ["e", H, 72, 0.2, "dead", "r1"],
+      ["f", H, 24, 0.5, "dead", "r1"],
+      ["g", H, 24, 0.2, "unresolvable", "r1"],
+      ["h", H, 24, 0.2, "dead", "r2"],
+    ];
+    for (const [id, hash, h, p, status, rb] of rows) {
+      ins("predictions", {
+        id,
+        batch_id: "c1",
+        pool_address: `p${id}`,
+        t0: 1,
+        offset_h: 1,
+        h,
+        status: "committed",
+        model_hash: hash,
+        feature_version: "F1",
+        label_version: "L1",
+        p_death: p,
+        el_frac: 0,
+        lgd: 0,
+        price_t0: 1,
+        reserve_t0: 1,
+        record_jcs: "{}",
+        leaf_hash: "00",
+      });
+      ins("outcomes", {
+        prediction_id: id,
+        label_version: "L1",
+        h,
+        status,
+        died: status === "dead" ? 1 : 0,
+        death_time: null,
+        resolved_at: 2,
+        resolve_batch_id: rb,
+      });
+    }
+    const src = d1TokenSource(db, bucket());
+    expect(await src.levelCounts(H, 24, 0.175, 0.225)).toEqual({ n: 3, dead: 2 });
   });
 });
 

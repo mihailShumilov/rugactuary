@@ -107,6 +107,8 @@ export type LatestSnapshot = { rows: LatestSourceRow[]; committed_forecasts: num
 export interface TokenSource {
   /** Newest committed in-scope 72 h forecasts, one per token, newest first, plus the live committed counts. */
   latest(limit: number): Promise<LatestSnapshot>;
+  /** Resolved (dead or alive, confirmed resolve batch) committed records of one hash and head with p in [lo, hi]. */
+  levelCounts(modelHash: string, h: number, lo: number, hi: number): Promise<{ n: number; dead: number }>;
   /** Committed in-scope heads with t0 ≥ `since` and p_death < `maxP`, newest first (bounded read). */
   recentBelow(since: number, maxP: number, limit: number): Promise<RecentHeadRow[]>;
   /** Pools whose base token is `mint`, newest first. */
@@ -184,6 +186,21 @@ export function d1TokenSource(db: D1Database, bucket: R2Bucket): TokenSource {
         `SELECT COUNT(*) AS batches, COALESCE(SUM(n), 0) AS records FROM batches WHERE kind = 'commit' AND status = 'confirmed'`,
       );
       return { rows: newest, committed_forecasts: totals?.records ?? 0, commit_batches: totals?.batches ?? 0 };
+    },
+    async levelCounts(modelHash, h, lo, hi) {
+      const r = await first(
+        z.object({ n: Int, dead: Int.nullable() }),
+        `SELECT COUNT(*) AS n, SUM(o.status = 'dead') AS dead
+         FROM predictions p
+         JOIN outcomes o ON o.prediction_id = p.id AND o.status IN ('dead', 'alive')
+         JOIN batches rb ON rb.batch_id = o.resolve_batch_id AND rb.kind = 'resolve' AND rb.status = 'confirmed'
+         WHERE p.model_hash = ? AND p.h = ? AND p.status = 'committed' AND p.p_death BETWEEN ? AND ?`,
+        modelHash,
+        h,
+        lo,
+        hi,
+      );
+      return { n: r?.n ?? 0, dead: r?.dead ?? 0 };
     },
     recentBelow: (since, maxP, limit) =>
       all(
@@ -386,6 +403,8 @@ export function packTokenSource(pack: TokenPack): TokenSource {
         .slice(0, limit);
       return { rows, committed_forecasts: pack.committed.length, commit_batches: pack.batches.length };
     },
+    // The pack's resolved rows are cohort rows without prediction ids: no level record in fixtures mode.
+    levelCounts: async () => ({ n: 0, dead: 0 }),
     recentBelow: async (since, maxP, limit) =>
       pack.committed
         .filter((c) => c.t0 >= since && c.p_death < maxP)
