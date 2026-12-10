@@ -101,7 +101,29 @@ these before using any number:
 
 - The 24 h head is LightGBM + isotonic trained on **202 rows**. Its calibration fold has **195 rows with 5
   survivals**, so most pools get p = 0.999, shown as "at least 98%". The probability barely separates pools.
-- The 72 h and 7-day heads are baseline A placeholders (base rates copied from the 24 h pilot), not estimates.
+- **Below 98% the levels do not separate risk.** Resolved outcomes of M1's 24 h records on 10 Dec (interim,
+  descriptive) were:
+
+  | Stated | Dead / resolved | Observed |
+  |---|---|---|
+  | 99.9% | 737 / 744 | 99% |
+  | 83% | 22 / 51 | 43% |
+  | 20% | 16 / 37 | 43% |
+
+  So 83% runs high, and 20% runs low by about as much. Each token page now shows this record next to the number
+  ("so far at this level"). Where the level has run low, the page warns that the expected loss is likely too low.
+  The committed numbers are unchanged.
+- **M3 is pre-declared (ADR 011, `docs/decisions/011-m3-and-nightly-retrain.md`).**
+  - **The rule.** The cut rule `cal20-latest` keeps at least 20 survivals in the calibration fold.
+  - **The gate.** M3 is released only if the gate passes: at least 5 distinct calibrated levels below 0.98.
+  - **When and how often.** M3 is built once, on the 12 Dec export. Its memo is not sent before 12 Dec 19:00 UTC, and
+    the engine enforces this. Since no record built under M3 can be eligible for the 15 Dec test, the test stays on M1.
+  - **Dry run.** A disclosed dry run on the 10 Dec export failed the gate (3 levels), so M3 may well not ship. In that
+    case M1 stays until 15 Dec.
+  - **After 15 Dec.** A nightly retrain takes over, with its rule set in a new ADR.
+- The 72 h and 7-day heads are baseline A placeholders (base rates copied from the 24 h pilot), not estimates. On the
+  10 Dec export no 72 h head can be trained even at the A4 minimums (52 survivals in total), so they stay placeholders
+  past 15 Dec.
 - The validation fold is **empty**: M1 is "not yet evaluable" out of sample. Its forward track record so far is in
   "Results" below; it is interim and descriptive, and only the 15 Dec test can support a comparison claim.
 - **M2 was not built.** It was pre-declared for 9 Dec 12:00 UTC with the same cut rule and at least 100 validation
