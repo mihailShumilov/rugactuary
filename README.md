@@ -36,7 +36,7 @@ Source: `GET https://rugactuary.com/api/status`, `/api/track-record`, `/api/late
 The token page shows how the stated level has done so far. The buy is a Solana Action. A demo wallet stops it at the
 signing prompt, so nothing is signed or sent.
 
-<!-- TODO: demo video link (public), added at submission -->
+**Pitch video (1:46):** https://youtu.be/HxR8NcT6V_o
 
 ## Quick start (offline, no keys)
 
@@ -470,7 +470,7 @@ every memo the committer paid for: 613 commit batches and 214 resolve batches, a
 memo matched, and no commit landed outside its t0 window. Log:
 [`docs/release/verify/verify-all-2026-12-10.txt`](docs/release/verify/verify-all-2026-12-10.txt).
 
-TODO: demo video link.
+Pitch video (1:46): https://youtu.be/HxR8NcT6V_o
 
 ## Credits and attribution
 

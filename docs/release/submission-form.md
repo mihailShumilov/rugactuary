@@ -17,7 +17,7 @@ https://github.com/mihailShumilov/rugactuary
 
 ## Demo video (up to 3 minutes)
 
-TODO: a YouTube (unlisted) or Loom link to `rug-actuary-longtail.mp4` (2:55).
+https://youtu.be/HxR8NcT6V_o (1:46 pitch)
 
 ## Project name and one-line pitch
 
