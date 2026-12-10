@@ -80,6 +80,7 @@ def cuts_a4_latest(
     head: int = 24,
     min_validation_pools: int = 0,
     mins: tuple[int, int, int, int] = (100, 10, 50, 5),
+    rule_name: str = "a4-latest (ADR 010)",
 ) -> tuple[Cuts, dict[str, object]]:
     """Mechanical cut rule `a4-latest` (ADR 010), on resolved rows of `head` only, using fold class counts (never
     model scores):
@@ -114,7 +115,7 @@ def cuts_a4_latest(
         if _meets(tr, tr_rows, tr_cls) and _meets(cal, cal_rows, cal_cls):
             cuts = Cuts(T_a=t_a, T_cut=t_cut, T_end=t_end)
             return cuts, {
-                "rule": "a4-latest (ADR 010)",
+                "rule": rule_name,
                 "head": head,
                 "min_validation_pools": min_validation_pools,
                 "a4_minimums": {
@@ -128,7 +129,28 @@ def cuts_a4_latest(
                 "calibration folds of this head meet the ADR 004 A4 minimums. Uses fold class counts only.",
             }
         t_a -= HOUR_S
-    raise SplitError("no T_a meets the A4 minimums")
+    raise SplitError(f"no T_a meets the minimums of {rule_name}: {mins}")
+
+
+CAL20_MINS = (100, 10, 50, 20)
+
+
+def cuts_cal20_latest(
+    df: pl.DataFrame, head: int = 24, min_validation_pools: int = 100
+) -> tuple[Cuts, dict[str, object]]:
+    """Cut rule `cal20-latest` (ADR 011): `a4-latest` with the calibration fold raised to ≥ 20 deaths and ≥ 20
+    survivals (the §7 per-class minimum), so isotonic calibration is not fitted on a handful of survivors. Train fold
+    minimums stay at A4 (≥ 100 rows, ≥ 10 per class); ≥ 100 validation pools by default (§6 evaluable). Uses fold
+    class counts only, never model scores."""
+    cuts, rule = cuts_a4_latest(
+        df, head=head, min_validation_pools=min_validation_pools, mins=CAL20_MINS, rule_name="cal20-latest (ADR 011)"
+    )
+    rule["text"] = (
+        "T_end = latest resolved window end (whole hour); T_cut = the latest whole hour leaving min_validation_pools "
+        "validation pools; T_a = the latest whole hour < T_cut whose train fold has >= 100 rows with >= 10 per class "
+        "and whose calibration fold has >= 50 rows with >= 20 per class. Uses fold class counts only."
+    )
+    return cuts, rule
 
 
 def inner_holdout(train: pl.DataFrame, frac: float = 0.2) -> tuple[pl.DataFrame, pl.DataFrame]:

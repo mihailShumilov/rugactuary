@@ -65,11 +65,29 @@ async function modelForkRefusal(db: D1Database, modelHash: string, prevModelHash
   return null;
 }
 
+/**
+ * ADR 011 §4: from its pre-declaration (10 Dec 00:00 UTC) until 12 Dec 19:00 UTC no `RA1|model` memo is sent, so
+ * every record of a replacement (built only after its memo confirms) has s > 12 Dec 19:00 UTC and is outside the §7
+ * confirmatory test (e ≤ 13 Dec 18:00 UTC).
+ */
+export const MODEL_MEMO_BLACKOUT = { from: 1_796_860_800, until: 1_797_102_000 } as const;
+
+export function modelMemoBlackoutRefusal(
+  now: number,
+  w: { from: number; until: number } = MODEL_MEMO_BLACKOUT,
+): string | null {
+  return now >= w.from && now < w.until
+    ? "ADR 011: no model memo before 2026-12-12 19:00 UTC (keeps the replacement out of the confirmatory test)"
+    : null;
+}
+
 /** Null when `modelHash` may be committed in an `RA1|model` memo after `prevModelHash`; otherwise the reason. */
 export async function modelCommitRefusal(
   env: { DB: D1Database; PUBLIC: R2Bucket; MODEL_HASH?: string },
   a: { modelHash: string; prevModelHash: string; now: number; analysisAt?: number },
 ): Promise<string | null> {
+  const blackout = modelMemoBlackoutRefusal(a.now);
+  if (blackout !== null) return blackout;
   if (!env.MODEL_HASH) return "MODEL_HASH is not set: no active model to replace";
   if (a.prevModelHash !== env.MODEL_HASH)
     return `prev_model_hash ${a.prevModelHash.slice(0, 12)} is not the active hash ${env.MODEL_HASH.slice(0, 12)}`;

@@ -1,9 +1,9 @@
-"""`uv run rugml {pull,synth,train,losses,export,golden,evaluate}`."""
+"""`uv run rugml {pull,synth,train,losses,export,golden,gate,evaluate}`."""
 
 import argparse
 from collections.abc import Callable
 
-from rugml import data, evaluate, export, golden, losses, synth_cli, train
+from rugml import data, evaluate, export, gates, golden, losses, synth_cli, train
 
 Command = tuple[str, Callable[[argparse.ArgumentParser], None], Callable[[argparse.Namespace], int]]
 
@@ -14,6 +14,7 @@ COMMANDS: dict[str, Command] = {
     "losses": ("estimate LGD, LGD_p90 and survivor loss on the train fold", losses.add_args, losses.run),
     "export": ("write model.json (rug-actuary-model/v1) with model_hash", export.add_args, export.run),
     "golden": ("write golden.json parity vectors", golden.add_args, golden.run),
+    "gate": ("check a model.json against the ADR 011 release gates (exit 1 on failure)", gates.add_args, gates.run),
     "evaluate": ("score the validation fold once per model hash → report.json", evaluate.add_args, evaluate.run),
 }
 

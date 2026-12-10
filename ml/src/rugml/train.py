@@ -23,7 +23,7 @@ from rugml.calibrate import fit_isotonic, sigmoid
 from rugml.dataset import F1_FEATURES, HEADS_H, load_rows, xy
 from rugml.lgbm import MainConfig, booster_raw, fit_main, lgbm_raw, load_config, trim_dump
 from rugml.logistic import fit_logistic, logistic_raw, logistic_raw_sklearn
-from rugml.splits import Cuts, cuts_a4_latest, fold, propose_cuts
+from rugml.splits import Cuts, cuts_a4_latest, cuts_cal20_latest, fold, propose_cuts
 
 MIN_TRAIN_ROWS, MIN_TRAIN_CLASS, MIN_CAL_ROWS, MIN_CAL_CLASS = 100, 10, 50, 5
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
@@ -53,12 +53,13 @@ def _trainable(tr: pl.DataFrame, cal: pl.DataFrame) -> str | None:
 
 
 def fit_head(
-    df_h: pl.DataFrame, cuts: Cuts, cfg: MainConfig
+    df_h: pl.DataFrame, cuts: Cuts, cfg: MainConfig, attempt: bool = True
 ) -> tuple[dict[str, Any], dict[str, Any] | None, dict[str, Any]]:
-    """Returns (main head, baseline B head or None, card entry)."""
+    """Returns (main head, baseline B head or None, card entry). `attempt=False` keeps the head `baseline_a`
+    without fitting (a pre-declared exclusion, e.g. no trained 72 h head before the analysis time, ADR 010/011)."""
     tr, cal = fold(df_h, cuts, "train"), fold(df_h, cuts, "calibration")
     card: dict[str, Any] = {"train": _counts(tr), "calibration": _counts(cal)}
-    reason = _trainable(tr, cal)
+    reason = _trainable(tr, cal) if attempt else "not attempted: pre-declared exclusion (--train-heads)"
     if reason is not None:
         card["status"] = f"baseline_a ({reason})"
         return {"kind": "baseline_a"}, None, card
@@ -109,14 +110,20 @@ def fit_head(
 
 
 def train(
-    df: pl.DataFrame, cuts: Cuts, cfg: MainConfig, monotone_rationale: dict[str, str], data_meta: dict[str, Any]
+    df: pl.DataFrame,
+    cuts: Cuts,
+    cfg: MainConfig,
+    monotone_rationale: dict[str, str],
+    data_meta: dict[str, Any],
+    train_heads: frozenset[int] | None = None,
 ) -> dict[str, Any]:
     rates = fit_rates(fold(df, cuts, "train"))
     heads: dict[str, Any] = {}
     b_heads: dict[str, Any] = {}
     head_cards: dict[str, Any] = {}
     for h in HEADS_H:
-        main, b, card = fit_head(df.filter(pl.col("h") == h), cuts, cfg)
+        attempt = train_heads is None or h in train_heads
+        main, b, card = fit_head(df.filter(pl.col("h") == h), cuts, cfg, attempt=attempt)
         heads[str(h)] = main
         if b is not None:
             b_heads[str(h)] = b
@@ -183,10 +190,19 @@ def add_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--cuts", type=Path, help="JSON {T_a, T_cut, T_end}; default: propose from pool quantiles")
     p.add_argument(
         "--cut-rule",
-        choices=["a4-latest"],
+        choices=["a4-latest", "cal20-latest"],
         help="mechanical cut rule (ADR 010) instead of --cuts; recorded in the card",
     )
-    p.add_argument("--validation-pools", type=int, default=0, help="a4-latest: minimum validation pools (0 = none)")
+    p.add_argument(
+        "--validation-pools",
+        type=int,
+        default=0,
+        help="a4-latest: minimum validation pools (0 = none); cal20-latest: default and minimum 100",
+    )
+    p.add_argument(
+        "--train-heads",
+        help="comma-separated heads to fit (default: all); the others stay baseline_a, e.g. 24 before 15 Dec (ADR 011)",
+    )
     p.add_argument("--config", type=Path, default=CONFIG_DIR / "main-f1.json")
     p.add_argument("--monotone", type=Path, default=CONFIG_DIR / "monotone-f1.json")
     p.add_argument("--synthetic", action="store_true", help="mark the card as synthetic data")
@@ -202,6 +218,8 @@ def run(args: argparse.Namespace) -> int:
         cuts = Cuts(int(cj["T_a"]), int(cj["T_cut"]), int(cj["T_end"]))
     elif args.cut_rule == "a4-latest":
         cuts, rule = cuts_a4_latest(df, min_validation_pools=args.validation_pools)
+    elif args.cut_rule == "cal20-latest":
+        cuts, rule = cuts_cal20_latest(df, min_validation_pools=max(args.validation_pools, 100))
     else:
         cuts = propose_cuts(df)
     cfg = load_config(args.config, args.monotone)
@@ -213,7 +231,10 @@ def run(args: argparse.Namespace) -> int:
         "synthetic": bool(args.synthetic),
     }
     meta["backfill_rows"] = df.filter(pl.col("source") == "backfill").height  # always 0; export refuses > 0
-    fitted = train(df, cuts, cfg, rationale, meta)
+    heads_arg = frozenset(int(x) for x in args.train_heads.split(",")) if args.train_heads else None
+    fitted = train(df, cuts, cfg, rationale, meta, train_heads=heads_arg)
+    if heads_arg is not None:
+        fitted["card"]["train_heads"] = sorted(heads_arg)
     if rule is not None:
         fitted["card"]["splits"]["cut_rule"] = rule
     args.out.parent.mkdir(parents=True, exist_ok=True)

@@ -166,3 +166,15 @@ def test_committed_golden_matches_python_reference() -> None:
                 assert (s.raw, s.p_raw, s.p_cal) == (exp["main"]["raw"], exp["main"]["p_raw"], exp["main"]["p_cal"])
             pr = predict(m, h, v["dex"], v["offset_h"], x)
             assert (pr.p, pr.p_a, pr.p_b) == (exp["p"], exp["p_a"], exp["p_b"])
+
+
+def test_train_heads_keeps_excluded_heads_baseline_a(tmp_path: Path) -> None:
+    rows, fitted = tmp_path / "rows.jsonl", tmp_path / "fitted.json"
+    assert main(["synth", "--out", str(rows), "--pools", "1500", "--days", "60"]) == 0
+    argv = ["train", "--data", str(rows), "--out", str(fitted), "--synthetic", "--train-heads", "24"]
+    assert main(argv) == 0
+    f = json.loads(fitted.read_text())
+    assert f["heads"]["24"]["kind"] == "lightgbm"
+    assert f["heads"]["72"] == {"kind": "baseline_a"} and f["heads"]["168"] == {"kind": "baseline_a"}
+    assert "not attempted" in f["card"]["heads"]["72"]["status"]
+    assert f["card"]["train_heads"] == [24]
