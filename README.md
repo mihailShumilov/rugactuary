@@ -443,7 +443,12 @@ Taken from the app at 1440 px. Images marked synthetic come from the offline fix
 ![Blink preview (synthetic demo)](docs/img/blink-preview-synthetic-1440.png)
 *`/blink` preview page (synthetic fixture).*
 
-TODO: verifier run screenshot and demo video link.
+**Full verifier run, 10 Dec 2026.** `pnpm verify all --since 2026-12-03` against the public mainnet RPC checked
+every memo the committer paid for: 613 commit batches and 214 resolve batches, all OK, 0 failures. The protocol
+memo matched, and no commit landed outside its t0 window. Log:
+[`docs/release/verify/verify-all-2026-12-10.txt`](docs/release/verify/verify-all-2026-12-10.txt).
+
+TODO: demo video link.
 
 ## Credits and attribution
 
