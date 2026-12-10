@@ -150,23 +150,26 @@ Thread:
 4. > Next: 15 Dec 00:00 UTC, the one test we registered on-chain before the first forecast decides whether the
    > trained model beats the base rate. Posted either way. Data provided by CoinGecko.
 
-## Day 10 - level record and capped buy (10 Dec 2026)
+## Day 10 - level record, full on-chain verification (10 Dec 2026)
 
-Numbers from /api/track-record and a token page on 10 Dec 2026 ~07:00 UTC; re-check before posting. Attach the GIF
-(`docs/img/demo.gif`) or the video.
+Numbers from `/api/status`, `/api/track-record` and token pages on 10 Dec 2026 ~09:00 UTC. Attach the video or
+`docs/img/demo.gif`.
 
 Single post:
 
-> Rug Actuary, day 10 for #LongTail: every token page now shows how its stated level has actually done. Our 83% level:
-> 22 of 51 resolved tokens died (43%), so the page says "read it as about 43%". Interim, descriptive.
-> @coingecko_api @superteam
+> Rug Actuary, day 10 for #LongTail: next to every death probability, the page now shows how that level has actually
+> done. Our 20% level: 45% of resolved tokens died, so it says "likely too low" and warns on size. Interim, honest.
+> rugactuary.com @coingecko_api @superteam
 
 Thread:
 
-1. > Day 10 of Rug Actuary for #LongTail with @coingecko_api and @superteam. New: next to each death probability, the
-   > count of resolved tokens at that level and how many died. When the level has been off, the page says so.
-2. > Home now lists where a capped buy is possible right now (below 95%). The buy is a Solana Action: the server builds
-   > an unsigned Jupiter swap capped at the loss you choose, checks and simulates it; your wallet signs, never us.
-3. > Set an average-loss limit and the odds shrink the size: $50 max loss on an 83% token becomes about $15.
-4. > Honest status: on 756 resolved questions the trained model does not beat a simple logistic baseline so far. The
-   > test registered on-chain runs 15 Dec 00:00 UTC; posted either way. Data provided by CoinGecko.
+1. > Day 10 of Rug Actuary for #LongTail with @coingecko_api and @superteam: the odds a new Solana token is dead at
+   > hour 24, what you lose if it is, and a buy capped at the loss you choose. rugactuary.com
+2. > New: each number sits next to its own track record. 83% level: 41% died. 20% level: 45% died. So below 98% our
+   > model doesn't separate risk yet, and the page says so instead of hiding it.
+3. > Verified: 827 of 827 Merkle batches on Solana re-checked against the public files with our open verifier, 0
+   > failures. 8,289 forecasts committed before their outcomes; 3,713 resolved.
+4. > The buy is a Solana Action: an unsigned Jupiter swap capped at your max loss, checked and simulated. Your wallet
+   > signs, never us. No buy at 95%+ death odds.
+5. > Test registered on-chain before the first forecast runs 15 Dec 00:00 UTC. Posted either way. ~90k
+   > @coingecko_api credits, 7 errors. Data provided by CoinGecko.
