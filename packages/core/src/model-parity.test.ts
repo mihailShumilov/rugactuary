@@ -31,6 +31,14 @@ const golden = fixture("golden-synthetic.json") as Golden;
 const m1 = (name: string): unknown =>
   JSON.parse(readFileSync(new URL(`../../../docs/decisions/data/m1/${name}`, import.meta.url), "utf8"));
 const goldenM1 = m1("golden.json") as Golden;
+/** Optional: a candidate model directory (model.json + golden.json), e.g. M3 or a nightly build (ADR 011 gate). */
+const candidateDir = process.env.PARITY_MODEL_DIR;
+const candidate = (name: string): unknown => JSON.parse(readFileSync(`${candidateDir}/${name}`, "utf8"));
+const extraCases = candidateDir
+  ? ([
+      ["candidate (PARITY_MODEL_DIR)", candidate("golden.json") as Golden, () => candidate("model.json"), 150],
+    ] as const)
+  : [];
 const vec = (f: Record<string, number | null>) => F1_FEATURES.map((n) => f[n] ?? Number.NaN);
 
 describe("golden parity with ml/ (synthetic fixture)", () => {
@@ -46,6 +54,7 @@ describe("golden parity with ml/ (synthetic fixture)", () => {
   it.each([
     ["synthetic", golden, () => fixture("model-synthetic.json"), 600],
     ["M1 (committed data)", goldenM1, () => m1("model.json"), 150],
+    ...extraCases,
   ] as const)("reproduces raw, calibrated and record probabilities: %s", async (_name, golden, load, minCompared) => {
     const model = await loadModel(load(), golden.model_hash);
     expect(model.kind).toBe("lightgbm");

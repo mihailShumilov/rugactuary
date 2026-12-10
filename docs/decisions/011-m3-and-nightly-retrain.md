@@ -169,3 +169,25 @@ The README, `/method` and the M3 model card state all of the following:
 - From 12 Dec evening, the token pages show M3's numbers. The per-level track record line restarts for the new hash.
   It shows nothing until a level has ≥ 20 resolved records.
 - `card.train_heads` records any pre-declared head exclusion.
+
+## Addendum, 10 Dec 2026 ~08:35 UTC: dry run on the 10 Dec export (disclosed; the rules above are unchanged)
+
+After this ADR was committed and pushed to the public mirror, the pipeline of decision 3 was run end to end on the
+**10 Dec** export. The purpose was to check that it runs. This is not M3: it uses a different export, and the hash
+was never uploaded or committed.
+
+The run used the commands of decision 3 with `--model-id DRY`; hash `1dd2e25a…`.
+
+**Results:**
+- **Split:** T_a = 6 Dec 16:00, T_cut = 8 Dec 17:00 and T_end = 10 Dec 02:00 UTC. The 24 h calibration fold has 393
+  rows, 337 pools and 21 survivals.
+- **Pipeline:** export, golden and the TS parity test (`PARITY_MODEL_DIR`) all pass.
+- **Gate: fails.** The 24 h isotonic map has 3 distinct values below 0.98 (0.600, 0.647, 0.935), plus 0.997. The gate
+  needs 5.
+
+**What this means.** `cal20-latest` takes the latest qualifying T_a. Its calibration fold therefore stays near 20
+survivals however much data accumulates, so the ≥ 5-level gate may keep failing.
+
+**Decision.** Following decision 3 (one shot), M3 is still built once on the 12 Dec export under the unchanged rule
+and gate. If it fails, M1 stays active until the analysis time, and this is reported. Any change to the rule or the
+gate for the nightly pipeline after 15 Dec will be a new ADR. It will state that it was written after this dry run.
