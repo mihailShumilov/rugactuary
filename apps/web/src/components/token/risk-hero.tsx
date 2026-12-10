@@ -172,9 +172,9 @@ function LevelRecordPanel({ r, p, endState }: { r: LevelRecord; p: number; endSt
       aria-label="How this level has done so far"
       className="mt-5 rounded-md border-2 border-on-ink/60 p-4"
     >
-      <p className="text-sm font-bold uppercase tracking-wide text-on-ink/80">so far at this level</p>
+      <p className="text-sm font-bold text-on-ink/80">so far at this level</p>
       <p className="mt-1 flex flex-wrap items-baseline gap-x-3">
-        <span className="font-mono text-4xl font-bold">{formatPctInt(rate)}</span>
+        <span className="font-mono text-3xl font-bold">{formatPctInt(rate)}</span>
         <span className="text-base">
           were {endState}: {r.dead.toLocaleString("en-US")} of {r.n.toLocaleString("en-US")} resolved tokens this model
           put at {range}
@@ -182,9 +182,9 @@ function LevelRecordPanel({ r, p, endState }: { r: LevelRecord; p: number; endSt
       </p>
       <p className="mt-2 text-base font-extrabold">
         {verdict === "too_high"
-          ? `this number has run high: read it as about ${formatPct1(rate)}.`
+          ? `likely too high: the real rate has been lower, about ${formatPct1(rate)}.`
           : verdict === "too_low"
-            ? `this number has run low: the risk has been higher, about ${formatPct1(rate)}.`
+            ? `likely too low: the real rate has been higher, about ${formatPct1(rate)}.`
             : "consistent with the number so far."}
       </p>
       <p className="mt-1 text-xs text-on-ink/80">
