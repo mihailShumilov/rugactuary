@@ -408,7 +408,7 @@ baseline A, this README says so, with the interval and the sample size.
 
 ## Built during the hackathon
 
-All code in this repository was written from 1 Dec 2026 (fresh repository): collector, feature code, models,
+All code in this repository was written from 2 Dec 2026 (first commit): collector, feature code, models,
 committer, verifier and web app.
 
 ## Full setup with keys

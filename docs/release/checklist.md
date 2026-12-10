@@ -24,7 +24,7 @@ the evidence column before submitting (15 Dec 14:00 Kyiv; hard deadline 23:59 UT
 | Item | Status | Evidence / next step |
 |---|---|---|
 | Protocol P1 committed on mainnet (`RA1\|protocol\|...`) with the M0 model hash | done | Sent 3 Dec 2026 20:21 UTC, [`3SQB1FSC…`](https://solscan.io/tx/3SQB1FSCw7wwm48GEigbePpMBFt48FNB9dKSpmpjQFBSLNVw2SdQwWMs4rY3MqqCtf16YRseDzvMaQbv89Xy9wR8) (slot 477103145, 3 Dec 2026 20:21 UTC; memo `RA1|protocol|7b0d0bd9…|8d82a067…`, M0 model hash `8d82a06770da9b090d4d0a5e517c76b94b9c4bd147c47cd16276c7a72091249f`). Transaction filled in `README.md`, `docs/methodology.md` at the `<!-- PROTOCOL_TX -->` markers and in the post. `docs/protocol.md` must not be edited after the hash is taken (`sha256sum docs/protocol.md`). |
-| M0 model hash frozen (base rates, about 20:05 UTC on 3 Dec) and published | missing | Needs the model.json in public storage and the memo above. No predictions are built under a hash until a confirmed memo names it (ADR 009); `/status` shows `model_hash: null` today. |
+| M0 model hash frozen (base rates, about 20:05 UTC on 3 Dec) and published | done | M0 `8d82a067…` named in the protocol memo; superseded by M1 `44d2bbbb…` (live since 7 Dec, model file linked on `/status`). |
 | M0.1 decision (6 Dec 16:00 UTC rule) | missing | Record the outcome and, if built, its `RA1\|model` memo (committed only while M0 is still active). |
 | First trained model (targeted about 5 to 10 Dec) | missing | Must be committed in an `RA1\|model` memo before its validation fold is scored; model card rendered from `docs/model-card-template.md`. |
 | Confirmatory test run once at 15 Dec 00:00 UTC; result stated verbatim | missing | Output from the metrics job and `report.json` hash; stated in README, UI and video whatever the result (72 h primary, 24 h fallback, or not evaluable). |
@@ -33,9 +33,9 @@ the evidence column before submitting (15 Dec 14:00 Kyiv; hard deadline 23:59 UT
 | Backfill is descriptive only | done | ADR 007; training, export and the model loader refuse backfill rows (tests). Not run against the live API. |
 | CoinGecko direct-call guard green in CI | done | `pnpm check:cg-direct` is a step in `.github/workflows/ci.yml`. |
 | gitleaks in CI and pre-commit | done | `.github/workflows/ci.yml` job `gitleaks`; `lefthook.yml` pre-commit hook. |
-| Methodology page source | done (text); no web route | `docs/methodology.md`. The web app has no `/method` route; link to the file in the README instead, or add the route. |
-| Wallet view (rank holdings by expected loss) | missing | Not implemented (`/api/wallet/:address` answers "not implemented"). Do not show it in the video; use the fallback in the script. |
-| Per-token OG image (`/og/t/:mint.png`) | missing | Not shipped; the Blink uses a static icon. |
+| Methodology page source | done | `docs/methodology.md`, also served at `/method`. |
+| Wallet view (rank holdings by expected loss) | done | `/wallet#<address>` (`POST /api/wallet`); the address stays in the URL fragment. |
+| Per-token OG image (`/og/t/:mint.png`) | done | Served live (PNG); used by the Blink and share cards. |
 | Cloudflare Web Analytics beacon CSP noise | missing | See the note below. |
 
 ## Commands used for evidence
