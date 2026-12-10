@@ -56,6 +56,19 @@ export function constantRateBrier(bins: readonly StatedBin[]): { brier: number; 
 }
 
 /** The band [p − LEVEL_BAND, p + LEVEL_BAND] clipped to [0, 1], rounded to 6 dp (token page level record). */
+/**
+ * How a stated probability compares with what its level has done so far (interim, descriptive): the observed rate and
+ * whether the stated p lies below (`too_low`: risk understated) or above (`too_high`) the Wilson interval.
+ */
+export function levelVerdict(
+  r: { n: number; dead: number; ci_lo: number; ci_hi: number },
+  p: number,
+): { rate: number; verdict: "too_low" | "too_high" | "consistent" } {
+  const rate = r.n > 0 ? r.dead / r.n : 0;
+  const verdict = p < r.ci_lo ? "too_low" : p > r.ci_hi ? "too_high" : "consistent";
+  return { rate, verdict };
+}
+
 export function levelBand(p: number, band = 0.025): { lo: number; hi: number } {
   const r = (x: number) => Math.round(Math.min(1, Math.max(0, x)) * 1e6) / 1e6;
   return { lo: r(p - band), hi: r(p + band) };

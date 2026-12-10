@@ -4,6 +4,7 @@ import {
   formatPctInt,
   formatPDeath,
   formatUsd,
+  levelVerdict,
   MAX_BUDGET_USD,
   MAX_ESTIMATE_AGE_S,
   type SizingView,
@@ -97,7 +98,10 @@ export function SizingCalculator({ report, xray }: { report: OkReport; xray: boo
   // The size each average-loss preset would give at the current max loss (same endpoint, no new math).
   const bPresets = [...new Set(bPresetsFor(limits.t))];
   const bSizes = useQueries({ queries: bPresets.map((b) => sizeQuery(report.mint, limits.t, b)) });
-  const headP = s?.available ? (report.heads.find((x) => x.h === s.head)?.p_death ?? null) : null;
+  const sizedHead = s?.available ? report.heads.find((x) => x.h === s.head) : undefined;
+  const headP = sizedHead?.p_death ?? null;
+  // Interim level record of the head that drives the size: warn when its number has understated the risk.
+  const runsLow = sizedHead?.level_record && headP !== null ? levelVerdict(sizedHead.level_record, headP) : null;
 
   return (
     <Card shadow="cyan" aria-labelledby="size-title">
@@ -209,6 +213,13 @@ export function SizingCalculator({ report, xray }: { report: OkReport; xray: boo
               {headP === null ? "" : ` · ${formatPDeath(headP)} death odds within ${s.head} h`}
             </p>
             <p className="mt-1 text-xs text-muted">{ESTIMATE_LABEL}. the odds drive this number, not the size.</p>
+            {runsLow?.verdict === "too_low" ? (
+              <p role="note" className="mt-3 rounded-md border-2 border-risk-high p-3 text-sm font-bold">
+                careful: tokens at this level have died more often than the number says (about{" "}
+                {formatPctInt(runsLow.rate)} so far, interim). this expected loss is likely too low; the max loss above
+                still caps what you can lose.
+              </p>
+            ) : null}
             <dl className="mt-4 grid gap-4 sm:grid-cols-3">
               <div>
                 <dt className="text-sm text-muted">expected loss</dt>

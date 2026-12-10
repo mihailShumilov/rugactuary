@@ -1,6 +1,13 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { constantRateBrier, distinctStated, groupByStated, levelBand, wilsonInterval } from "./calibration";
+import {
+  constantRateBrier,
+  distinctStated,
+  groupByStated,
+  levelBand,
+  levelVerdict,
+  wilsonInterval,
+} from "./calibration";
 
 describe("wilsonInterval", () => {
   it("matches a known value (10 of 100)", () => {
@@ -83,5 +90,15 @@ describe("levelBand", () => {
     expect(levelBand(0.2)).toEqual({ lo: 0.175, hi: 0.225 });
     expect(levelBand(0.999)).toEqual({ lo: 0.974, hi: 1 });
     expect(levelBand(0.01)).toEqual({ lo: 0, hi: 0.035 });
+  });
+});
+
+describe("levelVerdict", () => {
+  const r = { n: 51, dead: 22, ci_lo: 0.305, ci_hi: 0.567 };
+  it("says too_high, too_low or consistent against the interval", () => {
+    expect(levelVerdict(r, 0.833)).toEqual({ rate: 22 / 51, verdict: "too_high" });
+    expect(levelVerdict(r, 0.2).verdict).toBe("too_low");
+    expect(levelVerdict(r, 0.45).verdict).toBe("consistent");
+    expect(levelVerdict({ ...r, n: 0, dead: 0 }, 0.5).rate).toBe(0);
   });
 });

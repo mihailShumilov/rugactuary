@@ -5,6 +5,7 @@ import {
   formatPDeath,
   formatUsd,
   type LevelRecord,
+  levelVerdict,
   NOT_VALIDATED_NOTE,
 } from "@rug-actuary/core";
 import { useEffect, useRef, useState } from "react";
@@ -57,6 +58,8 @@ export function RiskHero({ report, xray }: { report: OkReport; xray: boolean }) 
   const placeholder = head.placeholder !== null;
   const riskWord = placeholder ? "base-rate placeholder" : riskOf(p).word;
   const s = report.sizing;
+  const lr = head.level_record && !placeholder ? head.level_record : null;
+  const verdict = lr ? levelVerdict(lr, p).verdict : null;
   return (
     <Card
       ref={tiltRef}
@@ -111,12 +114,18 @@ export function RiskHero({ report, xray }: { report: OkReport; xray: boolean }) 
               </p>
               <p className="font-mono text-4xl font-bold leading-tight">{usd2(s.tail_at_s_star)}</p>
               <p className="mt-1 text-sm font-bold">expected loss {usd2(s.el_at_s_star)}</p>
+              {verdict === "too_low" ? (
+                <p className="mt-1 text-sm font-bold">
+                  likely too low: tokens at this level have died more often than the number says.
+                </p>
+              ) : null}
               <p className="mt-1 text-sm">
                 at max size {usd2(s.s_star)} for a {usd2(s.tail_limit_usd)} max loss · {ESTIMATE_LABEL}
               </p>
             </div>
           ) : null}
         </div>
+        {lr ? <LevelRecordPanel r={lr} p={p} endState={head.end_state} /> : null}
         <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
           <span className="font-mono text-on-ink/80">{ESTIMATE_LABEL}</span>
           <InfoPop label="Where this number comes from">
@@ -132,9 +141,6 @@ export function RiskHero({ report, xray }: { report: OkReport; xray: boolean }) 
             base rate for lookalikes (baseline A):{" "}
             <span className="font-mono">{head.p_a === null ? "n/a" : formatPct1(head.p_a)}</span>
           </li>
-          {head.level_record ? (
-            <LevelRecordLine r={head.level_record} p={head.p_death} endState={head.end_state} />
-          ) : null}
           {head.placeholder ? <li>placeholder head: {head.placeholder}.</li> : null}
           {head.caveat ? <li>{head.caveat}</li> : null}
           {!head.caveat && head.h !== 168 ? (
@@ -153,27 +159,38 @@ export function RiskHero({ report, xray }: { report: OkReport; xray: boolean }) 
 }
 
 /**
- * "How this level has done so far": resolved records of the same model and head near this probability. Interim and
- * descriptive (protocol §7); says plainly when the observed rate is outside what the number claims.
+ * "How this level has done so far": resolved records of the same model and head near this probability, shown next to
+ * the number at the same weight. Interim and descriptive (protocol §7); the committed number is not changed, and the
+ * panel says plainly when the observed rate is outside what the number claims.
  */
-function LevelRecordLine({ r, p, endState }: { r: LevelRecord; p: number; endState: string }) {
-  const rate = r.dead / r.n;
-  const off = p < r.ci_lo || p > r.ci_hi;
+function LevelRecordPanel({ r, p, endState }: { r: LevelRecord; p: number; endState: string }) {
+  const { rate, verdict } = levelVerdict(r, p);
+  const range = r.p_hi >= 1 ? `${formatPctInt(r.p_lo)} or more` : `${formatPct1(r.p_lo)}–${formatPct1(r.p_hi)}`;
   return (
-    <li data-testid="level-record">
-      track record at this level so far: of {r.n.toLocaleString("en-US")} resolved tokens this model put at{" "}
-      {r.p_hi >= 1 ? `${formatPctInt(r.p_lo)} or more` : `${formatPct1(r.p_lo)}–${formatPct1(r.p_hi)}`},{" "}
-      {r.dead.toLocaleString("en-US")} were {endState} (<span className="font-mono">{formatPct1(rate)}</span>, 95%
-      interval {formatPct1(r.ci_lo)}–{formatPct1(r.ci_hi)}). interim, descriptive; not the 15 Dec test.
-      <span className="mt-1 block">
-        {off ? (
-          <strong>
-            so far this level has been {rate > p ? "too low" : "too high"}: read it as about {formatPct1(rate)}.
-          </strong>
-        ) : (
-          "consistent with the number so far."
-        )}
-      </span>
-    </li>
+    <section
+      data-testid="level-record"
+      aria-label="How this level has done so far"
+      className="mt-5 rounded-md border-2 border-on-ink/60 p-4"
+    >
+      <p className="text-sm font-bold uppercase tracking-wide text-on-ink/80">so far at this level</p>
+      <p className="mt-1 flex flex-wrap items-baseline gap-x-3">
+        <span className="font-mono text-4xl font-bold">{formatPctInt(rate)}</span>
+        <span className="text-base">
+          were {endState}: {r.dead.toLocaleString("en-US")} of {r.n.toLocaleString("en-US")} resolved tokens this model
+          put at {range}
+        </span>
+      </p>
+      <p className="mt-2 text-base font-extrabold">
+        {verdict === "too_high"
+          ? `this number has run high: read it as about ${formatPct1(rate)}.`
+          : verdict === "too_low"
+            ? `this number has run low: the risk has been higher, about ${formatPct1(rate)}.`
+            : "consistent with the number so far."}
+      </p>
+      <p className="mt-1 text-xs text-on-ink/80">
+        95% interval {formatPct1(r.ci_lo)}–{formatPct1(r.ci_hi)} · interim, descriptive; not the 15 Dec test · the
+        committed number above is unchanged.
+      </p>
+    </section>
   );
 }
