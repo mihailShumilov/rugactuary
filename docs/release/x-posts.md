@@ -149,3 +149,24 @@ Thread:
    > quiet, and questions asked in a pool's first hour are near-certain YES. /builders says both.
 4. > Next: 15 Dec 00:00 UTC, the one test we registered on-chain before the first forecast decides whether the
    > trained model beats the base rate. Posted either way. Data provided by CoinGecko.
+
+## Day 10 - level record and capped buy (10 Dec 2026)
+
+Numbers from /api/track-record and a token page on 10 Dec 2026 ~07:00 UTC; re-check before posting. Attach the GIF
+(`docs/img/demo.gif`) or the video.
+
+Single post:
+
+> Rug Actuary, day 10 for #LongTail: every token page now shows how its stated level has actually done. Our 83% level:
+> 22 of 51 resolved tokens died (43%), so the page says "read it as about 43%". Interim, descriptive.
+> @coingecko_api @superteam
+
+Thread:
+
+1. > Day 10 of Rug Actuary for #LongTail with @coingecko_api and @superteam. New: next to each death probability, the
+   > count of resolved tokens at that level and how many died. When the level has been off, the page says so.
+2. > Home now lists where a capped buy is possible right now (below 95%). The buy is a Solana Action: the server builds
+   > an unsigned Jupiter swap capped at the loss you choose, checks and simulates it; your wallet signs, never us.
+3. > Set an average-loss limit and the odds shrink the size: $50 max loss on an 83% token becomes about $15.
+4. > Honest status: on 756 resolved questions the trained model does not beat a simple logistic baseline so far. The
+   > test registered on-chain runs 15 Dec 00:00 UTC; posted either way. Data provided by CoinGecko.
