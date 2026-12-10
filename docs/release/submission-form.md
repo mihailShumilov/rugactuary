@@ -9,7 +9,7 @@ https://rugactuary.com
 
 ## Tweet Link
 
-TODO: link to the day-10 post (`docs/release/x-posts.md`).
+https://x.com/mschumilow/status/2130951375471137220
 
 ## Public GitHub repository
 
@@ -59,7 +59,7 @@ Protocol transaction: https://solscan.io/tx/3SQB1FSCw7wwm48GEigbePpMBFt48FNB9dKS
 
 ## Team members' X handles
 
-TODO
+@mschumilow
 
 ## Any feedback on building with Coingecko API?
 
