@@ -156,6 +156,7 @@ export function SizingCalculator({ report, xray }: { report: OkReport; xray: boo
                   type="button"
                   variant={limits.b === n ? "default" : "secondary"}
                   size="sm"
+                  className="min-h-11"
                   aria-pressed={limits.b === n}
                   onClick={() => applyB(n)}
                 >
@@ -168,6 +169,7 @@ export function SizingCalculator({ report, xray }: { report: OkReport; xray: boo
               type="button"
               variant="secondary"
               size="sm"
+              className="min-h-11"
               aria-pressed={limits.b === null}
               onClick={() => applyB(null)}
             >

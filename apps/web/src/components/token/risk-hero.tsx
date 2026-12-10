@@ -164,15 +164,16 @@ function LevelRecordLine({ r, p, endState }: { r: LevelRecord; p: number; endSta
       track record at this level so far: of {r.n.toLocaleString("en-US")} resolved tokens this model put at{" "}
       {r.p_hi >= 1 ? `${formatPctInt(r.p_lo)} or more` : `${formatPct1(r.p_lo)}–${formatPct1(r.p_hi)}`},{" "}
       {r.dead.toLocaleString("en-US")} were {endState} (<span className="font-mono">{formatPct1(rate)}</span>, 95%
-      interval {formatPct1(r.ci_lo)}–{formatPct1(r.ci_hi)}).{" "}
-      {off ? (
-        <strong>
-          so far this level has been {rate > p ? "too low" : "too high"}: read it as about {formatPct1(rate)}.
-        </strong>
-      ) : (
-        "consistent with the number so far."
-      )}{" "}
-      interim, descriptive; not the 15 Dec test.
+      interval {formatPct1(r.ci_lo)}–{formatPct1(r.ci_hi)}). interim, descriptive; not the 15 Dec test.
+      <span className="mt-1 block">
+        {off ? (
+          <strong>
+            so far this level has been {rate > p ? "too low" : "too high"}: read it as about {formatPct1(rate)}.
+          </strong>
+        ) : (
+          "consistent with the number so far."
+        )}
+      </span>
     </li>
   );
 }
