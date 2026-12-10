@@ -31,9 +31,12 @@ Source: `GET https://rugactuary.com/api/status`, `/api/track-record`, `/api/late
 | CoinGecko credits spent since 2 Dec | 83,172 in total (collector 11,836 and resolver 819 on 9 Dec) |
 
 
-<!-- TODO: badges (CI, live site, latest commit tx) -->
-<!-- TODO: 20-second GIF of the token page -->
-<!-- TODO: demo video link (YouTube/Loom), added at submission -->
+![Token page with the level record, then the capped buy stopping at the wallet prompt](docs/img/demo.gif)
+
+The token page shows how the stated level has done so far. The buy is a Solana Action. A demo wallet stops it at the
+signing prompt, so nothing is signed or sent.
+
+<!-- TODO: demo video link (public), added at submission -->
 
 ## Quick start (offline, no keys)
 
