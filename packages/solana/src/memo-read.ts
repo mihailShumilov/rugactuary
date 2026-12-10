@@ -6,7 +6,8 @@
 
 import {
   type Address,
-  createSolanaRpc,
+  createDefaultRpcTransport,
+  createSolanaRpcFromTransport,
   decompileTransactionMessage,
   type GetSignaturesForAddressApi,
   type GetTransactionApi,
@@ -14,16 +15,47 @@ import {
   getCompiledTransactionMessageDecoder,
   getTransactionDecoder,
   type Instruction,
+  isSolanaError,
   type Rpc,
+  type RpcTransport,
   type Signature,
+  SOLANA_ERROR__RPC__TRANSPORT_HTTP_ERROR,
 } from "@solana/kit";
 import { getMemosFromInstructions } from "@solana-program/memo";
 
 export type ReadRpc = Rpc<GetTransactionApi & GetSignaturesForAddressApi>;
 
-/** Read-only RPC for the verifier (any public RPC URL). */
+/** True for an HTTP 429 from the RPC transport. */
+export function isRateLimited(e: unknown): boolean {
+  return isSolanaError(e, SOLANA_ERROR__RPC__TRANSPORT_HTTP_ERROR) && e.context.statusCode === 429;
+}
+
+/**
+ * Wraps a transport so HTTP 429 answers are retried with exponential backoff (public RPCs rate-limit a full
+ * `verify all` run). Other errors pass through unchanged.
+ */
+export function withRateLimitRetry(
+  transport: RpcTransport,
+  opts: { retries?: number; baseMs?: number; sleep?: (ms: number) => Promise<void> } = {},
+): RpcTransport {
+  const retries = opts.retries ?? 8;
+  const baseMs = opts.baseMs ?? 500;
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  return (async (config: Parameters<RpcTransport>[0]) => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await transport(config);
+      } catch (e) {
+        if (!isRateLimited(e) || attempt >= retries) throw e;
+        await sleep(Math.min(baseMs * 2 ** attempt, 15_000));
+      }
+    }
+  }) as RpcTransport;
+}
+
+/** Read-only RPC for the verifier (any public RPC URL); retries rate-limited calls. */
 export function createReadRpc(url: string): ReadRpc {
-  return createSolanaRpc(url);
+  return createSolanaRpcFromTransport(withRateLimitRetry(createDefaultRpcTransport({ url })));
 }
 
 export class TransactionNotFound extends Error {
