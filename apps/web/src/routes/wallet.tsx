@@ -1,6 +1,7 @@
 import { createFileRoute, useLocation } from "@tanstack/react-router";
 import { Card, CardTitle, ModeBanner } from "@/components/token/ui";
 import { AddressForm } from "@/components/wallet/address-form";
+import { ConnectedWalletCheck } from "@/components/wallet/connected-wallet-check";
 import { PrivacyLine, WalletPage } from "@/components/wallet/wallet-view";
 
 export const Route = createFileRoute("/wallet")({ component: WalletRoute });
@@ -29,6 +30,9 @@ function WalletForm() {
           </p>
           <div className="mt-4">
             <AddressForm />
+          </div>
+          <div className="mt-6 border-t-2 border-border pt-5">
+            <ConnectedWalletCheck />
           </div>
           <PrivacyLine />
         </Card>
