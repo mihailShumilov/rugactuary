@@ -173,3 +173,27 @@ Thread:
    > signs, never us. No buy at 95%+ death odds.
 5. > Test registered on-chain before the first forecast runs 15 Dec 00:00 UTC. Posted either way. ~90k
    > @coingecko_api credits, 7 errors. Data provided by CoinGecko.
+
+## Day 11 - token tickers, connected-wallet check, capped-buy fix (11 Dec 2026)
+
+Numbers from `/api/status` on 11 Dec 2026 ~20:30 UTC; re-check before posting. Attach a screenshot of the home boards
+with tickers.
+
+Single post:
+
+> Rug Actuary, day 11 for #LongTail: every board and token page shows ticker + name ($ZETA ZetaChain), at zero extra
+> @coingecko_api credits, and /wallet checks your connected wallet. 10,400+ forecasts committed on Solana before their
+> outcomes. rugactuary.com @superteam
+
+Thread:
+
+1. > Day 11 of Rug Actuary for #LongTail with @coingecko_api and @superteam: the odds a new Solana token is dead at
+   > hour 24, what you lose if it is, and a buy capped at that loss. rugactuary.com
+2. > New: boards and token pages show the ticker and name, e.g. $ZETA ZetaChain. They come from the GeckoTerminal
+   > response we already fetch, so 0 extra credits. The page warns: the deployer picks the name, trust the address.
+3. > New: /wallet can check your connected wallet in one click. Connecting shares only your public address, nothing is
+   > signed, and the address stays in the URL fragment, so it never reaches our server.
+4. > Fixed: capped buys refused valid SOL prices, because Jupiter's price feed only moves every ~25 min. The check now
+   > allows that and still requires CoinGecko's SOL price to agree within 3%.
+5. > Count: 10,400+ forecasts in 761 Merkle batches on Solana, each written before its outcome; 5,300+ outcomes
+   > resolved and committed. Pre-registered test: 15 Dec 00:00 UTC. Posted either way. Data provided by CoinGecko.
