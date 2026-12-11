@@ -30,7 +30,7 @@ function Row({ r }: { r: LatestRow }) {
         <span className="min-w-0">
           <span className="block truncate text-base" title={r.mint}>
             <span className="font-mono font-bold">{r.symbol ? `$${r.symbol}` : shortAddress(r.mint)}</span>
-            {r.name ? (
+            {r.name && r.name.toLowerCase() !== r.symbol?.toLowerCase() ? (
               <span className="ml-2 text-sm font-bold text-muted" title={r.name}>
                 {r.name}
               </span>
