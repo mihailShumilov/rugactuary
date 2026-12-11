@@ -30,7 +30,7 @@ function Landing() {
             <SampleHero />
           </div>
         </div>
-        <div className="mt-12 md:mt-16">
+        <div className="mt-12 space-y-8 md:mt-16 md:space-y-10">
           <HomeBoard />
           <BuyableBoard />
         </div>
