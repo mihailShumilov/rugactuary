@@ -2,19 +2,24 @@
  * SOL/USD sanity for capped buys (ADR 008, security review M3). The lamports of a buy are amount / price, so a bad
  * price is a bad cap. Jupiter Price v3 is checked three ways before use:
  * 1. band: 20 < price < 2000 USD;
- * 2. recency: Jupiter's `blockId` within PRICE_MAX_LAG of the chain tip. The docs call it "the Solana block at which
+ * 2. recency: Jupiter's `blockId` within PRICE_MAX_LAG (≈ 40 min) of the chain tip. The docs call it "the Solana block at which
  *    the price was computed" without saying slot or block height, so either is accepted (getEpochInfo returns both);
  * 3. cross-check: within 3% of the latest CoinGecko SOL/USD the engine stored in D1 (`sol_price_snapshots`, written
- *    each collect cron; the web Worker never calls CoinGecko). No fresh reference row (≤ 1 h) means no buy.
+ *    each collect cron; the web Worker never calls CoinGecko). No fresh reference row (≤ 35 min) means no buy.
  */
 import type { SolPrice } from "@rug-actuary/solana";
 
 export const SOL_PRICE_MIN_USD = 20;
 export const SOL_PRICE_MAX_USD = 2_000;
 export const SOL_PRICE_MAX_DIVERGENCE = 0.03;
-export const SOL_PRICE_REF_MAX_AGE_S = 3_600;
-/** ≈ 10 minutes of slots / blocks. */
-export const PRICE_MAX_LAG = 1_500;
+/** The engine writes a row every ~15 min; 35 min tolerates one missed cron and keeps one feed recent. */
+export const SOL_PRICE_REF_MAX_AGE_S = 2_100;
+/**
+ * ≈ 40 minutes of slots / blocks. Observed 11 Dec 2026: Jupiter advances `blockId`
+ * only every ~25 minutes, so its lag to the tip routinely reaches ~3,800 slots; 1,500 refused valid prices. The
+ * 3% cross-check against CoinGecko below is what bounds a bad price; this check only rejects a frozen feed.
+ */
+export const PRICE_MAX_LAG = 6_000;
 
 export type ChainTip = { absoluteSlot: bigint; blockHeight: bigint };
 export type ReferencePrice = { usd: number; observedAt: number };

@@ -70,6 +70,12 @@ did not fetch SOL/USD before; its collect cron now calls `simplePriceSol` throug
 per 15 min, about 2.9k credits a month, category "collector") and stores it (`apps/engine/src/collector/sol-price.ts`,
 migration `0008_buy_guards`). No stored price, no buy.
 
+Amendment (11 Dec 2026): prod buys failed `price_check` because Jupiter advances the SOL `blockId` only every
+~25 min (measured lag 3,650–3,850 slots before each update), so the 1,500 bound refused valid prices. The bound is
+now 6,000 (≈ 40 min), and the CoinGecko reference must be at most 35 min old (was 1 h; the engine writes one every
+~15 min), so both feeds cannot be an hour stale together. Band, 3% cross-check, max-price conversion and the S* assert
+are unchanged.
+
 **Transaction.** v0 (Jupiter `/build` default, lookup tables read on-chain, see below), not v1: dial.to
 and most wallets sign v0 today. Instructions: our CU limit (simulated units × 1.2, max 1.4M), Jupiter's CU price
 clamped to 1,000,000 µlamports/CU, setup, swap, cleanup, other, then the Memo

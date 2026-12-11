@@ -8,7 +8,7 @@ import {
   dailyBudgetLeft,
   readBodyCapped,
 } from "./guards";
-import { checkSolPrice } from "./sol-price-check";
+import { checkSolPrice, PRICE_MAX_LAG, SOL_PRICE_REF_MAX_AGE_S } from "./sol-price-check";
 import { fakeD1 } from "./test-helpers";
 
 const SECRET = "test-ip-hash-secret-0123456789abcdef";
@@ -109,6 +109,22 @@ describe("checkSolPrice", () => {
   const ok = { jupiter: { usdPrice: 150, blockId: 999_900 }, tip, reference: { usd: 151, observedAt: 0 }, nowS: 60 };
   it("accepts a fresh, in-band price close to CoinGecko", () => {
     expect(checkSolPrice(ok)).toEqual({ ok: true, usd: 150, refUsd: 151 });
+  });
+  it("accepts Jupiter's usual ~25 min blockId lag (observed ~3,800 slots)", () => {
+    expect(checkSolPrice({ ...ok, jupiter: { usdPrice: 150, blockId: 996_200 } }).ok).toBe(true);
+  });
+  it("accepts a lag of exactly PRICE_MAX_LAG and refuses one more", () => {
+    const at = (lag: number) => ({
+      ...ok,
+      tip: { absoluteSlot: 1_000_000n, blockHeight: 0n },
+      jupiter: { usdPrice: 150, blockId: 1_000_000 - lag },
+    });
+    expect(checkSolPrice(at(PRICE_MAX_LAG)).ok).toBe(true);
+    expect(checkSolPrice(at(PRICE_MAX_LAG + 1)).ok).toBe(false);
+  });
+  it("refuses a reference older than SOL_PRICE_REF_MAX_AGE_S", () => {
+    expect(checkSolPrice({ ...ok, nowS: SOL_PRICE_REF_MAX_AGE_S }).ok).toBe(true);
+    expect(checkSolPrice({ ...ok, nowS: SOL_PRICE_REF_MAX_AGE_S + 1 }).ok).toBe(false);
   });
   it("refuses out of band, stale, divergent, unreferenced, or with no chain tip", () => {
     expect(checkSolPrice({ ...ok, jupiter: { usdPrice: 20, blockId: 999_900 } }).ok).toBe(false);
