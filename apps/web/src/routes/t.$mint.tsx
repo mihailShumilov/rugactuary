@@ -138,12 +138,15 @@ function TokenPage() {
             </h1>
             <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
               {label?.name ? (
-                <span className="font-bold text-muted" title="name set by the token's deployer; check the address">
-                  {label.name}
-                </span>
+                <span className="min-w-0 max-w-full break-words font-bold text-muted">{label.name}</span>
               ) : null}
               <AddressChip address={mint} kind="token" valid={MINT_RE.test(mint)} />
             </div>
+            {label?.symbol || label?.name ? (
+              <p className="mt-1 text-xs text-muted">
+                name and ticker are set by the token's deployer: trust the address.
+              </p>
+            ) : null}
           </div>
           {q.data?.status === "ok" ? (
             <label className="flex cursor-pointer items-center gap-2 rounded-full border-2 border-border bg-surface px-4 py-2 text-sm font-bold">

@@ -7,7 +7,10 @@ export function ConnectedWalletCheck() {
   return (
     <Suspense
       fallback={
-        <div aria-busy="true" className="h-24 animate-pulse rounded-md bg-surface-2 motion-reduce:animate-none" />
+        <div
+          aria-busy="true"
+          className="h-[7.5rem] md:h-[4.75rem] animate-pulse rounded-md bg-surface-2 motion-reduce:animate-none"
+        />
       }
     >
       <Panel />

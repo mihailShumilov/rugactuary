@@ -30,11 +30,20 @@ function Row({ r }: { r: LatestRow }) {
         <span className="min-w-0">
           <span className="block truncate text-base" title={r.mint}>
             <span className="font-mono font-bold">{r.symbol ? `$${r.symbol}` : shortAddress(r.mint)}</span>
-            {r.name ? <span className="ml-2 text-sm font-bold text-muted">{r.name}</span> : null}
+            {r.name ? (
+              <span className="ml-2 text-sm font-bold text-muted" title={r.name}>
+                {r.name}
+              </span>
+            ) : null}
           </span>
-          <span className="block text-sm text-muted">
-            {r.symbol ? <span className="font-mono">{shortAddress(r.mint)} · </span> : null}
-            {r.dex} · {r.quote} · <time dateTime={new Date(r.t0 * 1000).toISOString()}>{when}</time>
+          <span className="flex flex-wrap gap-x-1.5 text-sm text-muted">
+            {r.symbol ? <span className="whitespace-nowrap font-mono">{shortAddress(r.mint)} ·</span> : null}
+            <span className="whitespace-nowrap">
+              {r.dex} · {r.quote} ·
+            </span>
+            <time className="whitespace-nowrap" dateTime={new Date(r.t0 * 1000).toISOString()}>
+              {when}
+            </time>
           </span>
         </span>
         {r.p_death !== null && placeholder ? (

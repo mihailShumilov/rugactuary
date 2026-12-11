@@ -12,14 +12,15 @@ export default function ConnectedWalletCheckPanel() {
   const navigate = useNavigate();
   const { account } = session;
   return (
-    <div>
+    <div className="min-h-[7.5rem] md:min-h-[4.75rem]">
       <p className="text-sm font-bold">or use a connected wallet</p>
       {account ? (
         <div className="mt-3 space-y-2">
           <Button
             type="button"
             size="lg"
-            className="h-14 w-full sm:w-auto sm:px-8"
+            variant="outline"
+            className="min-h-11 w-full sm:w-auto sm:px-8"
             onClick={() => void navigate({ to: "/wallet", hash: account })}
           >
             check {shortAddress(account)}

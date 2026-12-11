@@ -50,7 +50,13 @@ export function WalletChooser({ session, noWallet }: { session: WalletSession; n
         <ul className="flex flex-wrap gap-3" aria-label="wallets">
           {wallets.map((w) => (
             <li key={w.name}>
-              <Button type="button" variant="outline" disabled={connect.isRunning} onClick={() => connect.dispatch(w)}>
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11"
+                disabled={connect.isRunning}
+                onClick={() => connect.dispatch(w)}
+              >
                 connect {w.name.toLowerCase()}
               </Button>
             </li>
