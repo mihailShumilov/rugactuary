@@ -15,6 +15,7 @@ import {
   resolveProxy,
 } from "./backfill/params";
 import { pilotReport } from "./backfill/pilot";
+import { backfillTokenLabels } from "./collector/labels-backfill";
 import {
   commitConfirmatory,
   commitModel,
@@ -509,5 +510,21 @@ admin.post("/backfill/:id/stop", async (c) => {
 admin.post("/dataset/export", async (c) => {
   const out = await exportDataset(c.env.DB, c.env.RAW, nowS());
   jsonLog("info", "admin.dataset_exported", { forward: out.forward.rows, backfill: out.backfill.rows });
+  return c.json(out);
+});
+
+/** One-off token label fill from stored megafilter responses (no CoinGecko calls). Call again with `cursor`. */
+const LabelsBackfillBody = z.object({
+  cursor: z.string().min(1).max(1024).optional(),
+  limit: z.number().int().min(1).max(200).default(200),
+});
+admin.post("/labels/backfill", async (c) => {
+  const body = LabelsBackfillBody.safeParse(await c.req.json().catch(() => ({})));
+  if (!body.success) return c.json({ error: { code: "bad_request", message: "cursor?: string, limit?: 1..200" } }, 400);
+  const out = await backfillTokenLabels(c.env.DB, c.env.RAW, {
+    limit: body.data.limit,
+    ...(body.data.cursor ? { cursor: body.data.cursor } : {}),
+  });
+  jsonLog("info", "admin.labels_backfill", { objects: out.objects, labels: out.labels, updated: out.updated });
   return c.json(out);
 });

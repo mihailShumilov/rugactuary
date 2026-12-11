@@ -119,6 +119,7 @@ function TokenPage() {
   const { mint } = Route.useParams();
   const q = useQuery(tokenQuery(mint));
   const [xray, setXray] = useState(false);
+  const label = q.data && "pool" in q.data ? q.data.pool : null;
 
   return (
     <>
@@ -126,8 +127,21 @@ function TokenPage() {
       <div className="mx-auto max-w-content px-4 py-8 md:px-6 md:py-12">
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-xl font-extrabold tracking-tight md:text-2xl">odds this one dies</h1>
-            <div className="mt-2">
+            <h1 className="text-xl font-extrabold tracking-tight md:text-2xl">
+              {label?.symbol ? (
+                <>
+                  odds <span className="font-mono">${label.symbol}</span> dies
+                </>
+              ) : (
+                "odds this one dies"
+              )}
+            </h1>
+            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+              {label?.name ? (
+                <span className="font-bold text-muted" title="name set by the token's deployer; check the address">
+                  {label.name}
+                </span>
+              ) : null}
               <AddressChip address={mint} kind="token" valid={MINT_RE.test(mint)} />
             </div>
           </div>

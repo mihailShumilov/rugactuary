@@ -496,6 +496,9 @@ export type Receipt = z.infer<typeof Receipt>;
 
 const PoolView = z.strictObject({
   address: Address,
+  /** Base token name / ticker as the deployer set them (sanitized at write); null when we never stored one. */
+  name: z.string().max(64).nullable(),
+  symbol: z.string().max(32).nullable(),
   dex: z.string(),
   quote: z.string(),
   created_at: UnixSeconds,
@@ -575,8 +578,9 @@ export const SURVIVAL_CAPTION =
 /** One row of the home page board: the newest committed 72 h forecast of a token (or, in fixtures, a demo token). */
 export const LatestRow = z.strictObject({
   mint: Address,
-  /** Ticker when we store one; the pools table has no symbol column yet, so this is null for now. */
+  /** Ticker and name when stored (from the discovery response, sanitized); null for older pools without one. */
   symbol: z.string().max(32).nullable(),
+  name: z.string().max(64).nullable(),
   dex: z.string(),
   quote: z.string(),
   h: Head,

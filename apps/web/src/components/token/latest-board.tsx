@@ -14,7 +14,6 @@ const SKELETON_ROWS = 4;
 const HEAD_LABEL: Record<number, string> = { 24: "24 h", 72: "72 h", 168: "7 d" };
 
 function Row({ r }: { r: LatestRow }) {
-  const name = r.symbol ?? shortAddress(r.mint);
   const placeholder = r.p_death !== null && r.placeholder !== null;
   const risk = r.p_death === null || placeholder ? null : riskOf(r.p_death);
   const when = formatTime(r.t0);
@@ -29,10 +28,12 @@ function Row({ r }: { r: LatestRow }) {
         )}
       >
         <span className="min-w-0">
-          <span className="block truncate font-mono text-base font-bold" title={r.mint}>
-            {name}
+          <span className="block truncate text-base" title={r.mint}>
+            <span className="font-mono font-bold">{r.symbol ? `$${r.symbol}` : shortAddress(r.mint)}</span>
+            {r.name ? <span className="ml-2 text-sm font-bold text-muted">{r.name}</span> : null}
           </span>
           <span className="block text-sm text-muted">
+            {r.symbol ? <span className="font-mono">{shortAddress(r.mint)} · </span> : null}
             {r.dex} · {r.quote} · <time dateTime={new Date(r.t0 * 1000).toISOString()}>{when}</time>
           </span>
         </span>

@@ -16,6 +16,8 @@ export const PoolRow = z.object({
   created_at: Int,
   in_scope: Int.nullable(),
   scope_reason: z.string().nullable(),
+  base_name: z.string().nullable().default(null),
+  base_symbol: z.string().nullable().default(null),
 });
 export type PoolRow = z.infer<typeof PoolRow>;
 
@@ -76,6 +78,8 @@ export type DriverRow = z.infer<typeof DriverRow>;
 /** One token's newest committed 72 h head (home board). `p_death` null = a token without a forecast (demo rows). */
 export const LatestSourceRow = z.object({
   mint: z.string(),
+  symbol: z.string().nullable().default(null),
+  name: z.string().nullable().default(null),
   dex: z.string(),
   quote: z.string(),
   h: z.literal(72),
@@ -92,6 +96,8 @@ export type LatestSourceRow = z.infer<typeof LatestSourceRow>;
 /** A recent committed head under a probability bound (the "buyable now" list); any head, filtered by the Worker. */
 export const RecentHeadRow = z.object({
   mint: z.string(),
+  symbol: z.string().nullable().default(null),
+  name: z.string().nullable().default(null),
   dex: z.string(),
   quote: z.string(),
   h: z.union([z.literal(24), z.literal(72), z.literal(168)]),
@@ -168,8 +174,8 @@ export function d1TokenSource(db: D1Database, bucket: R2Bucket): TokenSource {
       // A pool has up to four decision points per t0; read a bounded multiple, then keep the newest per token.
       const rows = await all(
         LatestSourceRow,
-        `SELECT pl.base_mint AS mint, pl.dex_id AS dex, pl.quote_kind AS quote, p.h, p.p_death, p.t0,
-           p.model_hash, p.batch_id, NULL AS note,
+        `SELECT pl.base_mint AS mint, pl.base_symbol AS symbol, pl.base_name AS name, pl.dex_id AS dex,
+           pl.quote_kind AS quote, p.h, p.p_death, p.t0, p.model_hash, p.batch_id, NULL AS note,
            (SELECT q.p_death FROM predictions q WHERE q.batch_id = p.batch_id AND q.pool_address = p.pool_address
               AND q.t0 = p.t0 AND q.h = 24 AND q.status = 'committed') AS p_24
          FROM predictions p
@@ -205,8 +211,8 @@ export function d1TokenSource(db: D1Database, bucket: R2Bucket): TokenSource {
     recentBelow: (since, maxP, limit) =>
       all(
         RecentHeadRow,
-        `SELECT pl.base_mint AS mint, pl.dex_id AS dex, pl.quote_kind AS quote, p.h, p.p_death, p.t0, p.model_hash,
-           p.batch_id
+        `SELECT pl.base_mint AS mint, pl.base_symbol AS symbol, pl.base_name AS name, pl.dex_id AS dex,
+           pl.quote_kind AS quote, p.h, p.p_death, p.t0, p.model_hash, p.batch_id
          FROM predictions p
          JOIN batches b ON b.batch_id = p.batch_id AND b.kind = 'commit' AND b.status = 'confirmed'
          JOIN pools pl ON pl.pool_address = p.pool_address AND pl.in_scope = 1
@@ -233,7 +239,7 @@ export function d1TokenSource(db: D1Database, bucket: R2Bucket): TokenSource {
     poolsForMint: (mint) =>
       all(
         PoolRow,
-        `SELECT pool_address, dex_id, base_mint, quote_kind, created_at, in_scope, scope_reason
+        `SELECT pool_address, dex_id, base_mint, quote_kind, created_at, in_scope, scope_reason, base_name, base_symbol
          FROM pools WHERE base_mint = ? ORDER BY created_at DESC LIMIT 10`,
         mint,
       ),
@@ -388,6 +394,8 @@ export function packTokenSource(pack: TokenPack): TokenSource {
               : skipReasonText(point?.reason ?? null);
           return {
             mint: pool.base_mint,
+            symbol: pool.base_symbol,
+            name: pool.base_name,
             dex: pool.dex_id,
             quote: pool.quote_kind,
             h: 72,
@@ -414,6 +422,8 @@ export function packTokenSource(pack: TokenPack): TokenSource {
             ? [
                 RecentHeadRow.parse({
                   mint: pool.base_mint,
+                  symbol: pool.base_symbol,
+                  name: pool.base_name,
                   dex: pool.dex_id,
                   quote: pool.quote_kind,
                   h: c.h,

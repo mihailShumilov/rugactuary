@@ -17,6 +17,8 @@ import {
   MIN_RESERVE_USD,
   type QuoteKind,
   quoteKindOf,
+  type TokenLabel,
+  tokenLabelsFromIncluded,
 } from "@rug-actuary/core";
 import type { Log } from "../committer/ports";
 import { redact } from "../committer/redact";
@@ -80,7 +82,11 @@ async function runBatch(db: D1Database, stmts: D1PreparedStatement[]): Promise<D
 
 type Discovered = { item: MegafilterItem; rwa: boolean };
 
-async function megafilterPass(d: CollectDeps, rwa: boolean): Promise<MegafilterItem[]> {
+async function megafilterPass(
+  d: CollectDeps,
+  rwa: boolean,
+  labels: Map<string, TokenLabel>,
+): Promise<MegafilterItem[]> {
   const found: MegafilterItem[] = [];
   for (let page = 1; page <= DISCOVERY_MAX_PAGES; page++) {
     const res = await d.cg.request(
@@ -97,6 +103,8 @@ async function megafilterPass(d: CollectDeps, rwa: boolean): Promise<MegafilterI
       { category: "collector" },
     );
     const body = parseBody(ListBody, "megafilterPools", res);
+    for (const [mint, label] of tokenLabelsFromIncluded((res.data as { included?: unknown }).included))
+      labels.set(mint, label);
     const items: MegafilterItem[] = [];
     let invalid = 0;
     for (const raw of body.data) {
@@ -132,8 +140,9 @@ async function knownPools(db: D1Database, addrs: readonly string[]): Promise<Set
 export async function discover(d: CollectDeps): Promise<number> {
   const now = d.now();
   // The rwa_stock pass marks tokenized-stock quotes (scope item 2); it runs first so new pools get the right kind.
-  const rwaItems = await megafilterPass(d, true);
-  const mainItems = await megafilterPass(d, false);
+  const labels = new Map<string, TokenLabel>();
+  const rwaItems = await megafilterPass(d, true, labels);
+  const mainItems = await megafilterPass(d, false, labels);
   const rwaSet = new Set(rwaItems.map((i) => i.attributes.address));
   const byAddr = new Map<string, Discovered>();
   for (const item of [...mainItems, ...rwaItems])
@@ -144,22 +153,30 @@ export async function discover(d: CollectDeps): Promise<number> {
     const a = item.attributes;
     const quoteMint = stripNetwork(item.relationships.quote_token.data.id);
     const kind: QuoteKind = quoteKindOf(quoteMint, rwa);
+    const baseMint = stripNetwork(item.relationships.base_token.data.id);
+    const label = labels.get(baseMint);
     stmts.push(
       d.db
         .prepare(
-          `INSERT INTO pools (pool_address, dex_id, base_mint, quote_mint, quote_kind, created_at, first_seen_at, source)
-           VALUES (?, ?, ?, ?, ?, ?, ?, 'forward')
-           ON CONFLICT (pool_address) DO UPDATE SET quote_kind = 'RWA_STOCK'
-             WHERE excluded.quote_kind = 'RWA_STOCK' AND pools.quote_kind = 'OTHER'`,
+          `INSERT INTO pools (pool_address, dex_id, base_mint, quote_mint, quote_kind, created_at, first_seen_at, source,
+             base_name, base_symbol)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'forward', ?, ?)
+           ON CONFLICT (pool_address) DO UPDATE SET
+             quote_kind = CASE WHEN excluded.quote_kind = 'RWA_STOCK' AND pools.quote_kind = 'OTHER'
+               THEN 'RWA_STOCK' ELSE pools.quote_kind END,
+             base_name = COALESCE(pools.base_name, excluded.base_name),
+             base_symbol = COALESCE(pools.base_symbol, excluded.base_symbol)`,
         )
         .bind(
           a.address,
           stripNetwork(item.relationships.dex.data.id),
-          stripNetwork(item.relationships.base_token.data.id),
+          baseMint,
           quoteMint,
           kind,
           a.pool_created_at,
           now,
+          label?.name ?? null,
+          label?.symbol ?? null,
         ),
     );
     for (const off of DECISION_OFFSETS_H)

@@ -378,7 +378,7 @@ async function rawBuyQuote(env: TokenBindings, mint: string, nowS: number): Prom
   const ctx = await resolveContext(await sourceOf(env), mint);
   const base = {
     mint,
-    symbol: null,
+    symbol: ctx.kind === "unknown" ? null : (ctx.pool.base_symbol ?? null),
     synthetic: env.MODE === "fixtures",
     sizingBlock: null,
     asOf: await asOfFor(env, nowS),
@@ -666,7 +666,14 @@ async function buildReport(
     mint,
     generated_at: now,
     mode,
-    pool: { address: addr, dex: ctx.pool.dex_id, quote: ctx.pool.quote_kind, created_at: ctx.pool.created_at },
+    pool: {
+      address: addr,
+      name: ctx.pool.base_name,
+      symbol: ctx.pool.base_symbol,
+      dex: ctx.pool.dex_id,
+      quote: ctx.pool.quote_kind,
+      created_at: ctx.pool.created_at,
+    },
     t0,
     reserve_t0: rec72.reserve_t0,
     price_t0: rec72.price_t0,
@@ -742,6 +749,8 @@ tokenApp.get("/api/token/:mint", async (c) => {
   else {
     const pool = {
       address: ctx.pool.pool_address,
+      name: ctx.pool.base_name,
+      symbol: ctx.pool.base_symbol,
       dex: ctx.pool.dex_id,
       quote: ctx.pool.quote_kind,
       created_at: ctx.pool.created_at,
@@ -816,7 +825,8 @@ tokenApp.get("/api/latest", async (c) => {
     totals: { committed_forecasts: snap.committed_forecasts, commit_batches: snap.commit_batches },
     rows: snap.rows.map((r) => ({
       mint: r.mint,
-      symbol: null,
+      symbol: r.symbol,
+      name: r.name,
       dex: r.dex,
       quote: r.quote,
       ...(({ h, p_death }) => ({ h, p_death }))(shown(r)),
@@ -860,7 +870,8 @@ tokenApp.get("/api/buyable", async (c) => {
     seen.add(r.mint);
     rows.push({
       mint: r.mint,
-      symbol: null,
+      symbol: r.symbol,
+      name: r.name,
       dex: r.dex,
       quote: r.quote,
       h: r.h,

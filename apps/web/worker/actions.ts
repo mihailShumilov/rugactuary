@@ -108,7 +108,9 @@ export function blinkMetadata(a: {
     refDecision?.h === 168 ? `7-day head: ${NOT_VALIDATED_NOTE.toLowerCase()}.` : null,
     a.synthetic ? "synthetic fixture data (offline demo)." : ATTRIBUTION,
   ].filter((x): x is string => x !== null);
-  const title = `Rug Actuary · ${a.symbol ? `$${a.symbol}` : shortAddress(a.mint)}${a.synthetic ? " (fixtures)" : ""}`;
+  // The ticker is deployer-set (a copycat can call itself USDC): the address always rides along.
+  const who = a.symbol ? `$${a.symbol} · ${shortAddress(a.mint)}` : shortAddress(a.mint);
+  const title = `Rug Actuary · ${who}${a.synthetic ? " (fixtures)" : ""}`;
   const meta: ActionGetResponse = {
     type: "action",
     icon: `${a.base}${blinkIconPath(a.mint)}`,

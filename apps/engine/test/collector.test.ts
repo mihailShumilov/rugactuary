@@ -10,6 +10,7 @@ import {
   discover,
   processDuePoints,
 } from "../src/collector/collect";
+import { backfillTokenLabels } from "../src/collector/labels-backfill";
 import { D1CommitterStore } from "../src/committer/d1-store";
 import type { LogFields } from "../src/committer/ports";
 import { type JobDeps, type PoolJob, processPoolJob } from "../src/consumer/pool-job";
@@ -139,11 +140,23 @@ describe("discovery", () => {
       expect(u.searchParams.get("sort")).toBe("pool_created_at_desc");
       expect(u.searchParams.get("pool_created_hour_max")).toBe("2");
       if (u.searchParams.get("quote_token_preset") === "rwa_stock") return { data: rwa };
-      return { data: u.searchParams.get("page") === "1" ? main : [] };
+      if (u.searchParams.get("page") !== "1") return { data: [] };
+      const included = [
+        {
+          id: `solana_${addr("B", 0)}`,
+          type: "token",
+          attributes: { address: addr("B", 0), name: "Meow\u202e Coin", symbol: "MEOW" },
+        },
+      ];
+      return { data: main, included };
     };
     const calls: string[] = [];
     const d = collectDepsFor(route, calls, []);
     expect(await discover(d)).toBe(21);
+    const labelled = await env.DB.prepare("SELECT base_name, base_symbol FROM pools WHERE pool_address = ?")
+      .bind(addr("D", 0))
+      .first<{ base_name: string | null; base_symbol: string | null }>();
+    expect(labelled).toEqual({ base_name: "Meow Coin", base_symbol: "MEOW" });
     expect(calls.filter((c) => c.includes("megafilter"))).toHaveLength(3); // rwa p1, main p1, main p2 (empty)
 
     const kinds = await env.DB.prepare(
@@ -169,6 +182,44 @@ describe("discovery", () => {
       .bind(addr("D", 0))
       .first<{ n: number }>();
     expect(n?.n).toBe(4);
+  });
+});
+
+describe("token labels backfill", () => {
+  it("fills NULL labels from stored megafilter responses across pages, never overwriting", async () => {
+    const now = realNow();
+    await insertPool(addr("Lbl", 1), now, "SOL", addr("Mbl", 1));
+    await insertPool(addr("Lbl", 2), now, "SOL", addr("Mbl", 2));
+    await env.DB.prepare("UPDATE pools SET base_symbol = 'KEEP' WHERE pool_address = ?").bind(addr("Lbl", 2)).run();
+    const tok = (m: string, name: string, symbol: string) => ({
+      type: "token",
+      attributes: { address: m, name, symbol },
+    });
+    await env.RAW.put(
+      "raw/megafilterPools/2026/12/01/a-1.json",
+      JSON.stringify({ data: [], included: [tok(addr("Mbl", 1), "One", "ONE")] }),
+    );
+    await env.RAW.put(
+      "raw/megafilterPools/2026/12/01/b-2.json",
+      JSON.stringify({ data: [], included: [tok(addr("Mbl", 2), "Two", "TWO")] }),
+    );
+    await env.RAW.put("raw/megafilterPools/2026/12/01/c-3.json", "{truncated");
+    let cursor: string | undefined;
+    let pages = 0;
+    do {
+      const r = await backfillTokenLabels(env.DB, env.RAW, { limit: 1, ...(cursor ? { cursor } : {}) });
+      cursor = r.cursor ?? undefined;
+      pages++;
+    } while (cursor && pages < 10);
+    const rows = await env.DB.prepare(
+      "SELECT pool_address, base_name, base_symbol FROM pools WHERE pool_address IN (?, ?)",
+    )
+      .bind(addr("Lbl", 1), addr("Lbl", 2))
+      .all<{ pool_address: string; base_name: string | null; base_symbol: string | null }>();
+    const by = Object.fromEntries(rows.results.map((r) => [r.pool_address, [r.base_name, r.base_symbol]]));
+    expect(by[addr("Lbl", 1)]).toEqual(["One", "ONE"]);
+    expect(by[addr("Lbl", 2)]).toEqual(["Two", "KEEP"]);
+    await env.DB.prepare("DELETE FROM pools WHERE pool_address IN (?, ?)").bind(addr("Lbl", 1), addr("Lbl", 2)).run();
   });
 });
 

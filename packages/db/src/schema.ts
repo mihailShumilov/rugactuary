@@ -26,6 +26,9 @@ export const pools = sqliteTable(
     launchpadDetailsPresent: integer("launchpad_details_present"),
     // Set when a job hit budget:trades_cap: later decision points of the pool skip with no CoinGecko call.
     tradesCappedAt: integer("trades_capped_at"),
+    // Display only (never a feature): base token name/symbol from the discovery response's `included`, sanitized.
+    baseName: text("base_name"),
+    baseSymbol: text("base_symbol"),
   },
   (t) => [index("pools_base_mint_idx").on(t.baseMint), index("pools_created_at_idx").on(t.createdAt)],
 );
