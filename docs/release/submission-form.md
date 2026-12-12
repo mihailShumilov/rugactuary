@@ -1,7 +1,7 @@
 # Long Tail submission form: paste-ready answers (12 Dec 2026)
 
-Numbers are from `/api/status` and `/api/track-record` on 12 Dec 2026 at about 07:45 UTC. Re-check them just before
-you submit. Fill in the fields marked TODO yourself.
+Numbers are from `/api/status` and `/api/track-record` on 12 Dec 2026 at about 08:00 UTC. Re-check them just before
+you submit.
 
 ## Link to Your Submission
 
@@ -26,7 +26,7 @@ you choose. Every forecast is committed on Solana before its outcome exists.
 
 ## What role does CoinGecko API play in your project?
 
-CoinGecko's on-chain API is the only data source. Every model input comes from it.
+CoinGecko's on-chain API is the only data source for the model. Every model input and every outcome label comes from it.
 
 - **Discovery.** `megafilter` finds new PumpSwap and Meteora DAMM v2 pools minutes after launch.
 - **Point-in-time features.** These come from pool snapshots (`pools/multi`), paged trades (`trades` by unix-second
@@ -45,9 +45,9 @@ CoinGecko's on-chain API is the only data source. Every model input comes from i
 
 - **Forecast record on mainnet.** Every 15 minutes the batch of new forecasts is committed in a Memo transaction
   carrying its Merkle root. Outcomes are committed the same way when they resolve, with the batch Brier score.
-- **Pre-registered protocol.** The evaluation protocol and each model hash were committed on-chain before the first
-  scored forecast.
-- **Counts so far.** 806 commit batches and 345 resolve batches; 11,022 forecasts and 5,985 resolved outcomes.
+- **Pre-registered protocol.** The evaluation protocol was committed on-chain before the first scored forecast, and each
+  model's hash before any forecast made with that model.
+- **Counts so far.** 807 commit batches and 345 resolve batches; 11,052 forecasts and 5,985 resolved outcomes.
 - **Public verifier.** `pnpm verify all` recomputes every root from the public batch files and checks the memo, the
   committer and the commit time window. A full run on 10 Dec checked 827 of 827 batches with 0 failures; the log is
   in the repo.
@@ -80,12 +80,13 @@ Protocol transaction: https://solscan.io/tx/3SQB1FSCw7wwm48GEigbePpMBFt48FNB9dKS
 **Honest status.** All numbers below are interim and descriptive.
 
 - **The model.** The live model, M1, is LightGBM with isotonic calibration on the 24 h head. The 72 h and 7-day heads
-  are base-rate placeholders by pre-registration.
+  are base-rate placeholders, not trained models.
 - **Results so far.** On 1,707 scored 24 h forecasts:
   - M1 scores a Brier of 0.060 (lower is better).
   - The committed logistic baseline scores 0.062. The difference is within noise, so M1 is not shown to beat it.
   - The base-rate table scores 0.082.
-- **Calibration below 98%.** Below 98% the levels have not separated risk. Each token page shows how its level has
+- **Calibration below 98%.** Below 98% the levels barely separate risk: 36% died at the 20% level and 45% at the
+  83% level. Each token page shows how its level has
   actually done next to the number, and warns when the number has run low.
 - **A replacement that did not ship.** We built M3 on 12 Dec to fix those levels. It missed a release gate we had fixed
   two days earlier (4 calibrated levels, 5 needed), so M1 stays live. The failed model is published in the repo.
