@@ -18,6 +18,8 @@ uv run rugml export   --fitted artifacts/fitted.json --loss artifacts/loss.json 
 uv run rugml golden   --model artifacts/model.json --data artifacts/rows.jsonl --out artifacts/golden.json
 uv run rugml evaluate --model artifacts/model.json --data artifacts/rows.jsonl --out artifacts/report.json \
                       --model-memo-sig <RA1|model memo tx signature>
+uv run rugml baseline-model --source model.json --out baseline.json   # frozen baseline A as a rates model (ADR 012)
+uv run rugml nightly  # ADR 012 job (GitHub Actions); needs ENGINE_URL and RETRAIN_TOKEN, refuses before 15 Dec
 uv run rugml pull     # stub: download datasets/F1/L1 from R2
 ```
 

@@ -119,7 +119,8 @@ these before using any number:
   - **The result.** M3 was built once, on 12 Dec, on the pre-declared export. It has 4 levels, so it failed by one.
   - **What follows.** As pre-declared, M3 is not committed on-chain, no other model is built before the 15 Dec test,
     and M1 stays live with the flaws listed here. The failed model is in `docs/decisions/data/m3/`.
-  - The nightly retrain planned in ADR 011 is not built.
+  - A nightly retrain for after the test is pre-declared in ADR 012 (`docs/decisions/012-nightly-retrain.md`). It
+    is not deployed, and it releases nothing unless M1 beats baseline A in the 15 Dec test.
 - The 72 h and 7-day heads are baseline A placeholders (base rates copied from the 24 h pilot), not estimates. On the
   10 Dec export no 72 h head can be trained even at the A4 minimums (52 survivals in total), so they stay placeholders
   past 15 Dec.

@@ -75,6 +75,22 @@ def _meets(r: pl.DataFrame, min_rows: int, min_class: int) -> bool:
     return n >= min_rows and min(d, n - d) >= min_class
 
 
+def _latest_cut(r: pl.DataFrame, min_validation_pools: int) -> tuple[int, int]:
+    """(T_cut, T_end) in whole hours: T_end = the latest resolved window end; T_cut = the latest hour that leaves
+    `min_validation_pools` pools in the validation fold (T_end if 0)."""
+    t_end = int(r["e"].max()) // HOUR_S * HOUR_S  # type: ignore[arg-type]
+    t_cut = t_end
+    t_first = int(r["pool_created_at"].min())  # type: ignore[arg-type]
+    while min_validation_pools > 0:
+        v = r.filter((pl.col("pool_created_at") >= t_cut) & (pl.col("e") <= t_end))
+        if v["pool"].n_unique() >= min_validation_pools:
+            break
+        t_cut -= HOUR_S
+        if t_cut <= t_first:
+            raise SplitError(f"no T_cut leaves {min_validation_pools} validation pools")
+    return t_cut, t_end
+
+
 def cuts_a4_latest(
     df: pl.DataFrame,
     head: int = 24,
@@ -95,16 +111,7 @@ def cuts_a4_latest(
     r = df.filter((pl.col("h") == head) & pl.col("y").is_not_null())
     if r.is_empty():
         raise SplitError(f"no resolved {head} h rows")
-    t_end = int(r["e"].max()) // HOUR_S * HOUR_S  # type: ignore[arg-type]
-    t_cut = t_end
-    if min_validation_pools > 0:
-        while True:
-            v = r.filter((pl.col("pool_created_at") >= t_cut) & (pl.col("e") <= t_end))
-            if v["pool"].n_unique() >= min_validation_pools:
-                break
-            t_cut -= HOUR_S
-            if t_cut <= int(r["pool_created_at"].min()):  # type: ignore[arg-type]
-                raise SplitError(f"no T_cut leaves {min_validation_pools} validation pools")
+    t_cut, t_end = _latest_cut(r, min_validation_pools)
     tr_rows, tr_cls, cal_rows, cal_cls = mins
     t_first = int(r["pool_created_at"].min())  # type: ignore[arg-type]
     t_a = t_cut - HOUR_S
@@ -151,6 +158,50 @@ def cuts_cal20_latest(
         "and whose calibration fold has >= 50 rows with >= 20 per class. Uses fold class counts only."
     )
     return cuts, rule
+
+
+CAL20PCT_RULE = "cal20pct (ADR 012)"
+CAL_POOL_PERCENT = 20
+
+
+def cuts_cal20pct(df: pl.DataFrame, head: int = 24, min_validation_pools: int = 100) -> tuple[Cuts, dict[str, object]]:
+    """Cut rule `cal20pct` (ADR 012): the calibration fold holds at least 20% of the pools of the train and
+    calibration folds together (protocol §6: "about 20% of the pools before T_cut"), so it grows with the data.
+    `cal20-latest` stays near 20 survivals however much data there is. Its minimums are kept: train ≥ 100 rows with
+    ≥ 10 per class, calibration ≥ 50 rows with ≥ 20 per class, ≥ 100 validation pools. Uses fold counts only, never
+    model scores."""
+    r = df.filter((pl.col("h") == head) & pl.col("y").is_not_null())
+    if r.is_empty():
+        raise SplitError(f"no resolved {head} h rows")
+    t_cut, t_end = _latest_cut(r, min_validation_pools)
+    tr_rows, tr_cls, cal_rows, cal_cls = CAL20_MINS
+    t_first = int(r["pool_created_at"].min())  # type: ignore[arg-type]
+    t_a = t_cut - HOUR_S
+    while t_a > t_first:
+        cuts = Cuts(T_a=t_a, T_cut=t_cut, T_end=t_end)
+        tr, cal = fold(r, cuts, "train"), fold(r, cuts, "calibration")
+        n_tr, n_cal = tr["pool"].n_unique(), cal["pool"].n_unique()
+        share_ok = 100 * n_cal >= CAL_POOL_PERCENT * (n_tr + n_cal)  # integers: no float threshold
+        if share_ok and _meets(tr, tr_rows, tr_cls) and _meets(cal, cal_rows, cal_cls):
+            return cuts, {
+                "rule": CAL20PCT_RULE,
+                "head": head,
+                "min_validation_pools": min_validation_pools,
+                "calibration_pool_percent": CAL_POOL_PERCENT,
+                "fold_pools": {"train": n_tr, "calibration": n_cal},
+                "minimums": {
+                    "train": tr_rows,
+                    "train_per_class": tr_cls,
+                    "calibration": cal_rows,
+                    "calibration_per_class": cal_cls,
+                },
+                "text": "T_end = latest resolved window end (whole hour); T_cut = the latest whole hour leaving "
+                "min_validation_pools validation pools; T_a = the latest whole hour < T_cut whose calibration fold "
+                "holds >= 20% of the pools of the train and calibration folds together and has >= 50 rows with >= 20 "
+                "per class, and whose train fold has >= 100 rows with >= 10 per class. Uses fold counts only.",
+            }
+        t_a -= HOUR_S
+    raise SplitError(f"no T_a meets {CAL20PCT_RULE}")
 
 
 def inner_holdout(train: pl.DataFrame, frac: float = 0.2) -> tuple[pl.DataFrame, pl.DataFrame]:

@@ -9,7 +9,18 @@ def test_versions_are_pre_registered() -> None:
 
 
 def test_cli_commands() -> None:
-    assert list(COMMANDS) == ["pull", "synth", "train", "losses", "export", "golden", "gate", "evaluate"]
+    assert list(COMMANDS) == [
+        "pull",
+        "synth",
+        "train",
+        "losses",
+        "export",
+        "baseline-model",
+        "golden",
+        "gate",
+        "evaluate",
+        "nightly",
+    ]
     assert build_parser().parse_args(["train", "--data", "x", "--out", "y"]).command == "train"
 
 

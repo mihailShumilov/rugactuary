@@ -10,6 +10,7 @@ import argparse
 import hashlib
 import itertools
 import json
+from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any
@@ -21,9 +22,10 @@ from rugml import FEATURE_VERSION, LABEL_VERSION, SEED
 from rugml.baseline_a import copy_head, fit_rates, small_head_cells
 from rugml.calibrate import fit_isotonic, sigmoid
 from rugml.dataset import F1_FEATURES, HEADS_H, load_rows, xy
+from rugml.gates import ANALYSIS_AT
 from rugml.lgbm import MainConfig, booster_raw, fit_main, lgbm_raw, load_config, trim_dump
 from rugml.logistic import fit_logistic, logistic_raw, logistic_raw_sklearn
-from rugml.splits import Cuts, cuts_a4_latest, cuts_cal20_latest, fold, propose_cuts
+from rugml.splits import Cuts, cuts_a4_latest, cuts_cal20_latest, cuts_cal20pct, fold, propose_cuts
 
 MIN_TRAIN_ROWS, MIN_TRAIN_CLASS, MIN_CAL_ROWS, MIN_CAL_CLASS = 100, 10, 50, 5
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
@@ -184,20 +186,31 @@ def train(
     }
 
 
+def refuse_before_analysis(df: pl.DataFrame, synthetic: bool, now: datetime) -> None:
+    """ADR 011 (one shot) and ADR 012: nothing is fitted on committed records before the analysis time, whatever the
+    cut rule. Rows of committed records name their model; synthetic rows do not, so a flag cannot hide them."""
+    if df["model"].null_count() == df.height:
+        return
+    if synthetic:
+        raise SystemExit("--synthetic given, but the rows are committed prediction records")
+    if now < ANALYSIS_AT:
+        raise SystemExit(f"no model is fitted on real data before {ANALYSIS_AT.isoformat()} (ADR 011, ADR 012)")
+
+
 def add_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--data", type=Path, required=True, help="rows JSONL (rug-actuary-rows/v1)")
     p.add_argument("--out", type=Path, required=True, help="fitted.json path")
     p.add_argument("--cuts", type=Path, help="JSON {T_a, T_cut, T_end}; default: propose from pool quantiles")
     p.add_argument(
         "--cut-rule",
-        choices=["a4-latest", "cal20-latest"],
-        help="mechanical cut rule (ADR 010) instead of --cuts; recorded in the card",
+        choices=["a4-latest", "cal20-latest", "cal20pct"],
+        help="mechanical cut rule (ADR 010, 011, 012) instead of --cuts; recorded in the card",
     )
     p.add_argument(
         "--validation-pools",
         type=int,
         default=0,
-        help="a4-latest: minimum validation pools (0 = none); cal20-latest: default and minimum 100",
+        help="a4-latest: minimum validation pools (0 = none); cal20-latest, cal20pct: default and minimum 100",
     )
     p.add_argument(
         "--train-heads",
@@ -210,6 +223,7 @@ def add_args(p: argparse.ArgumentParser) -> None:
 
 def run(args: argparse.Namespace) -> int:
     df = load_rows(args.data)  # refuses backfill rows: ADR 007 rows are descriptive only, never training data
+    refuse_before_analysis(df, bool(args.synthetic), datetime.now(UTC))
     rule: dict[str, object] | None = None
     if args.cuts and args.cut_rule:
         raise SystemExit("give --cuts or --cut-rule, not both")
@@ -220,6 +234,8 @@ def run(args: argparse.Namespace) -> int:
         cuts, rule = cuts_a4_latest(df, min_validation_pools=args.validation_pools)
     elif args.cut_rule == "cal20-latest":
         cuts, rule = cuts_cal20_latest(df, min_validation_pools=max(args.validation_pools, 100))
+    elif args.cut_rule == "cal20pct":
+        cuts, rule = cuts_cal20pct(df, min_validation_pools=max(args.validation_pools, 100))
     else:
         cuts = propose_cuts(df)
     cfg = load_config(args.config, args.monotone)

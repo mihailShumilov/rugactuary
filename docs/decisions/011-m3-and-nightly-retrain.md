@@ -216,4 +216,4 @@ fold is not scored, because a fold is scored only after its model's memo confirm
 
 The miss is by one level. The gate was fixed on 10 Dec, before this build, so it is not relaxed now.
 
-**Nightly retrain (decision 5):** not built as of 12 Dec.
+**Nightly retrain (decision 5):** not built. It is replaced by ADR 012.
