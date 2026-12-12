@@ -105,8 +105,8 @@ published, and why a pass is never reported as evidence of skill.
 - **First build:** the export of 2026-12-16, whatever the confirmatory result. If the pipeline is not running by then, each
   day from 16 Dec until the first build is reported as missing, with the reason. The start date is not chosen later.
 - **The switch.** `RETRAIN_ENABLED` is a line in `apps/engine/wrangler.jsonc`, so every change is a commit, copied to the
-  public mirror, and it is also written in ADR 002's operations log with the reason. The job reads the same line. GitHub
-  can also stop a scheduled workflow without a commit; such days are reported as missing too. A day without a build while the switch is on is reported as
+  public mirror, and it is also written in ADR 002's operations log with the reason. The job runs on GitHub Actions in the
+  public mirror (`rugactuary`), so its logs are public, and it reads the same line there. GitHub can also stop a scheduled workflow without a commit; such days are reported as missing too. A day without a build while the switch is on is reported as
   missing. The switch is not used to skip nights because of their results.
 
 ### 5. Validation
