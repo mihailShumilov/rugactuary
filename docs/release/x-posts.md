@@ -197,3 +197,27 @@ Thread:
    > allows that and still requires CoinGecko's SOL price to agree within 3%.
 5. > Count: 10,400+ forecasts in 761 Merkle batches on Solana, each written before its outcome; 5,300+ outcomes
    > resolved and committed. Pre-registered test: 15 Dec 00:00 UTC. Posted either way. Data provided by CoinGecko.
+
+## Day 12 - M3 failed its release gate (12 Dec 2026)
+
+Numbers from ADR 011 (outcome) and `/api/status` on 12 Dec 2026; re-check before posting. Attach a screenshot of the
+"so far at this level" panel on a token page.
+
+Single post:
+
+> Rug Actuary, day 12 for #LongTail: we trained a new model today and did not ship it. The release gate, fixed two days
+> earlier, asks for 5 calibrated levels below 98%. It got 4. The old model stays live, flaws listed.
+> rugactuary.com @coingecko_api @superteam
+
+Thread:
+
+1. > Day 12 of Rug Actuary for #LongTail with @coingecko_api and @superteam: we trained a new model today and did not
+   > ship it. It missed a release gate we had fixed two days earlier. rugactuary.com
+2. > Why we wanted it: below 98%, the live model's levels barely separate risk. At its 20% level 36% of tokens died. At
+   > its 83% level 45% died. Each token page shows that record next to the number.
+3. > The gate: at least 5 calibrated levels below 98%. The new model has 4. One build, one try, no moving the bar
+   > afterwards. The failed model and the reason are in the public repo.
+4. > Live model so far, 1,707 scored 24 h forecasts (Brier, lower is better): model 0.060, plain logistic 0.062, base
+   > rate 0.082. The gap to logistic is within noise. Interim numbers, no win claimed.
+5. > Next: one test, registered on Solana before the first forecast, runs once at 15 Dec 00:00 UTC. We post the result
+   > either way. 11,000+ forecasts committed before their outcomes. Data provided by CoinGecko.

@@ -90,8 +90,9 @@ Protocol transaction: https://solscan.io/tx/3SQB1FSCw7wwm48GEigbePpMBFt48FNB9dKS
   actually done next to the number, and warns when the number has run low.
 - **A replacement that did not ship.** We built M3 on 12 Dec to fix those levels. It missed a release gate we had fixed
   two days earlier (4 calibrated levels, 5 needed), so M1 stays live. The failed model is published in the repo.
-- **The confirmatory test.** One test, registered on-chain before the first forecast, runs on 15 Dec 00:00 UTC on the
-  24 h fallback head. The result will be published verbatim on /track-record and in the README, whatever it is.
+- **The confirmatory test.** One test, registered on-chain before the first forecast. It runs once, at 15 Dec 00:00 UTC,
+  on 24 h forecasts that have resolved before then (the 24 h head is the registered fallback). The result will be
+  published verbatim on the track record page and in the README, whatever it is.
 
 **Links.**
 - Track record: https://rugactuary.com/track-record
