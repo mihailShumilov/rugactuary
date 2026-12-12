@@ -1,0 +1,1 @@
+{"model_hash": "d7c9a741d945b32ca064def788b07f30ed75dc79a6339cb97e22e60337cc8ea8", "levels_below_ceiling": [0.001, 0.285714, 0.481481, 0.9], "pass": false, "failures": ["24 h isotonic map has 4 distinct levels below 0.98 (< 5): [0.001, 0.285714, 0.481481, 0.9]"]}

@@ -1,0 +1,44 @@
+{
+ "lgd": {
+  "by_cohort": {
+   "meteora-damm-v2|SOL": 0.02997,
+   "pumpswap|SOL": 0.358373
+  },
+  "default": 0.316783
+ },
+ "lgd_p90": {
+  "by_cohort": {
+   "meteora-damm-v2|SOL": 0.014698,
+   "pumpswap|SOL": 0.999938
+  },
+  "default": 0.999888
+ },
+ "survivor_loss": {
+  "by_cohort": {
+   "pumpswap|SOL": 0.110836
+  },
+  "default": 0.118448
+ },
+ "card": {
+  "head": 72,
+  "lgd_below_survivor_loss": {
+   "pumpswap|SOL": {
+    "lgd_raw": 0.358373,
+    "survivor_loss_raw": 0.110836,
+    "lgd_below": false
+   },
+   "default": {
+    "lgd_raw": 0.316783,
+    "survivor_loss_raw": 0.118448,
+    "lgd_below": false
+   }
+  },
+  "fold": "train",
+  "dead_rows": 837,
+  "dead_delisted_as_total_loss": 0,
+  "alive_rows": 42,
+  "min_cohort_rows": 30,
+  "p90_method": "numpy quantile, linear",
+  "rule": "delisted deaths count as loss_frac = 1 (ADR 004)"
+ }
+}

@@ -191,3 +191,29 @@ survivals however much data accumulates, so the ≥ 5-level gate may keep failin
 **Decision.** Following decision 3 (one shot), M3 is still built once on the 12 Dec export under the unchanged rule
 and gate. If it fails, M1 stays active until the analysis time, and this is reported. Any change to the rule or the
 gate for the nightly pipeline after 15 Dec will be a new ADR. It will state that it was written after this dry run.
+
+## Outcome, 12 Dec 2026 ~07:50 UTC: M3 fails the level gate and is not released
+
+M3 was built once, with the commands of decision 3, on the pre-declared export `datasets/F1/L1/2026-12-12` (sha256
+`4ea41b9c…`; 5,744 rows, of which 3,131 are 24 h rows with 267 alive). Trained at 2026-12-12 07:45:25 UTC; hash
+`d7c9a741d945b32ca064def788b07f30ed75dc79a6339cb97e22e60337cc8ea8`. Files: `docs/decisions/data/m3/`.
+
+- **Split:** T_a = 9 Dec 02:00, T_cut = 10 Dec 18:00, T_end = 12 Dec 02:00 UTC.
+
+| 24 h fold | Rows | Pools | Alive |
+|---|---|---|---|
+| Train | 1,763 | 1,417 | 144 |
+| Calibration | 299 | 253 | 21 |
+| Validation (class counts only, not scored) | 113 | 103 | 8 |
+
+- **Gate: fails.** The 24 h isotonic map has 4 distinct values below 0.98 (0.001, 0.286, 0.481, 0.9). The gate needs 5.
+  Every other check in `rugml gate` passes.
+- **Not run, because the gate had already failed:** the TS parity test and the model-critic review.
+
+**Decision, as pre-declared (decision 3).** M3 is not committed, not uploaded to the public bucket and not activated.
+M1 stays the active hash through the analysis time. No other model is built or committed before then. M3's validation
+fold is not scored, because a fold is scored only after its model's memo confirms (decision 3).
+
+The miss is by one level. The gate was fixed on 10 Dec, before this build, so it is not relaxed now.
+
+**Nightly retrain (decision 5):** not built as of 12 Dec.

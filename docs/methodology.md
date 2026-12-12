@@ -100,7 +100,7 @@ used (about 98% of its rows died, mostly by inactivity, in a population far belo
 are baseline A placeholders), replaced M0.1 for new records on 7 Dec 2026 (memo slot 478508939,
 [tx](https://solscan.io/tx/2MeZFYXRFSDsRLdjPKAtrZkgcdsyvCr9e4Ufg4PUG2zMUmn4pG9c3h8UPP8Cg2i5wQCDo8igMCJHH5e9d5qartKA)). Its
 calibration fold had 5 survivals, so most pools get p = 0.999 (shown as ≥98%); its validation fold is empty ("not yet
-evaluable"). M2 is pre-declared for 9 Dec 12:00 UTC with a validation fold of ≥ 100 pools. Every model
+evaluable"). M2 (pre-declared for 9 Dec) was not built because its cut rule found no qualifying split. M3 was built on 12 Dec and not released because it failed its pre-declared gate (4 calibrated levels below 0.98; the gate needs 5). Every model
 hash ever committed is listed in the report, including replaced ones.
 
 **No reverting.** Before the analysis time, no `rates` hash may be committed after the first non-rates hash, and no

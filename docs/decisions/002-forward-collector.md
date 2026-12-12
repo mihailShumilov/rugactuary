@@ -192,6 +192,13 @@ before use.
 
 ## Operations log
 
+### 12 Dec 2026: M3 built once, failed its release gate, not committed
+
+M3 (ADR 011) was built at 07:45 UTC on the pre-declared 12 Dec export (sha256 `4ea41b9c…`), hash `d7c9a741d945…`. Its
+24 h isotonic map has 4 distinct levels below 0.98 and the gate needs 5, so `rugml gate` failed. As pre-declared, no
+memo is sent and M1 stays the active hash through the analysis time (15 Dec 00:00 UTC). No other model is built before
+then. Details: the ADR 011 outcome section; files in `docs/decisions/data/m3/`.
+
 ### 9 Dec 2026: nightly job hit the CPU limit; M2 not built
 
 - **What happened:** the nightly cron (`40 3 * * *`) on 9 Dec was stopped by the Workers CPU limit

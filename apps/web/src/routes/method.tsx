@@ -144,7 +144,13 @@ function MethodPage() {
                 for the 24 h head, trained on resolved forward records only. Its calibration fold had just 5 surviving
                 pools, so the map has three levels and most pools get p = 0.999, shown as ≥98%. Its 72 h and 7-day heads
                 are copies of its 24 h baseline A and are placeholders, not estimates: a trained 72 h head needs more
-                days of resolved data than exist before 15 Dec. M2 is pre-declared for 9 Dec 12:00 UTC.
+                days of resolved data than exist before 15 Dec.
+              </p>
+              <p>
+                <strong>Two planned replacements did not ship.</strong> M2 (9 Dec) was not built: its rule for splitting
+                the data found no valid split. M3 (12 Dec) was built and failed its release gate, which was fixed before
+                the build: it has 4 calibrated levels below 98% and the gate needs 5. So M1 stays live through the 15
+                Dec test.
               </p>
               <p>
                 Before M1 the live models were base-rate tables: M0 (from 3 Dec) and M0.1 (from 7 Dec morning), the

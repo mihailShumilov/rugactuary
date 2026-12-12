@@ -1,6 +1,6 @@
-# Long Tail submission form: paste-ready answers (10 Dec 2026)
+# Long Tail submission form: paste-ready answers (12 Dec 2026)
 
-Numbers are from `/api/status` and `/api/track-record` on 10 Dec 2026 at about 09:00 UTC. Re-check them just before
+Numbers are from `/api/status` and `/api/track-record` on 12 Dec 2026 at about 07:45 UTC. Re-check them just before
 you submit. Fill in the fields marked TODO yourself.
 
 ## Link to Your Submission
@@ -36,7 +36,7 @@ CoinGecko's on-chain API is the only data source. Every model input comes from i
   labelled instead of silently dropped.
 - **SOL/USD.** The SOL/USD simple price cross-checks the capped buy (within 3%).
 - **One gated client.** All calls go through one client and one Durable Object budget gate, with per-job credit
-  budgets. About 90,000 credits have been used since 2 Dec, and the spend is public on https://rugactuary.com/status.
+  budgets. About 121,000 credits have been used since 2 Dec, and the spend is public on https://rugactuary.com/status.
 - **A finding.** CoinGecko's pool index stops listing drained pools after about 7 days (ADR 001). That is why the
   models train on forward data collected live, not on a backfill that would be survivorship-biased.
 - **Attribution.** Every data view says "Data provided by CoinGecko" and "On-chain data provided by GeckoTerminal".
@@ -47,7 +47,7 @@ CoinGecko's on-chain API is the only data source. Every model input comes from i
   carrying its Merkle root. Outcomes are committed the same way when they resolve, with the batch Brier score.
 - **Pre-registered protocol.** The evaluation protocol and each model hash were committed on-chain before the first
   scored forecast.
-- **Counts so far.** 619 commit batches and 216 resolve batches; 8,289 forecasts and 3,713 resolved outcomes.
+- **Counts so far.** 806 commit batches and 345 resolve batches; 11,022 forecasts and 5,985 resolved outcomes.
 - **Public verifier.** `pnpm verify all` recomputes every root from the public batch files and checks the memo, the
   committer and the commit time window. A full run on 10 Dec checked 827 of 827 batches with 0 failures; the log is
   in the repo.
@@ -72,8 +72,8 @@ Protocol transaction: https://solscan.io/tx/3SQB1FSCw7wwm48GEigbePpMBFt48FNB9dKS
 - **Trailing candles.** OHLCV with `include_empty_intervals` fills gaps only up to the last trade, with no trailing
   candles.
 - **Missing initial adds.** Most PumpSwap pools we sampled have no initial "add" liquidity event.
-- **Overall.** The on-chain endpoints were reliable for 8 days of continuous collection, with 7 errors in about 90,000
-  calls.
+- **Overall.** The on-chain endpoints were reliable for 9 days of continuous collection, with 49 errors in about
+  121,000 calls.
 
 ## Anything Else?
 
@@ -81,12 +81,14 @@ Protocol transaction: https://solscan.io/tx/3SQB1FSCw7wwm48GEigbePpMBFt48FNB9dKS
 
 - **The model.** The live model, M1, is LightGBM with isotonic calibration on the 24 h head. The 72 h and 7-day heads
   are base-rate placeholders by pre-registration.
-- **Results so far.** On 756 resolved 24 h forecasts:
-  - M1 scores a Brier of 0.053.
-  - The committed logistic baseline scores 0.048, so M1 does not beat it so far.
-  - The base-rate table scores 0.071.
+- **Results so far.** On 1,707 scored 24 h forecasts:
+  - M1 scores a Brier of 0.060 (lower is better).
+  - The committed logistic baseline scores 0.062. The difference is within noise, so M1 is not shown to beat it.
+  - The base-rate table scores 0.082.
 - **Calibration below 98%.** Below 98% the levels have not separated risk. Each token page shows how its level has
   actually done next to the number, and warns when the number has run low.
+- **A replacement that did not ship.** We built M3 on 12 Dec to fix those levels. It missed a release gate we had fixed
+  two days earlier (4 calibrated levels, 5 needed), so M1 stays live. The failed model is published in the repo.
 - **The confirmatory test.** One test, registered on-chain before the first forecast, runs on 15 Dec 00:00 UTC on the
   24 h fallback head. The result will be published verbatim on /track-record and in the README, whatever it is.
 

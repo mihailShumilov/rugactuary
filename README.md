@@ -101,26 +101,25 @@ these before using any number:
 
 - The 24 h head is LightGBM + isotonic trained on **202 rows**. Its calibration fold has **195 rows with 5
   survivals**, so most pools get p = 0.999, shown as "at least 98%". The probability barely separates pools.
-- **Below 98% the levels do not separate risk.** Resolved outcomes of M1's 24 h records on 10 Dec (interim,
-  descriptive) were:
+- **Below 98% the levels do not separate risk.** Resolved outcomes of M1's 24 h records in the 12 Dec export
+  (interim, descriptive; levels with one or two records left out) were:
 
   | Stated | Dead / resolved | Observed |
   |---|---|---|
-  | 99.9% | 737 / 744 | 99% |
-  | 83% | 22 / 51 | 43% |
-  | 20% | 16 / 37 | 43% |
+  | 99.9% | 1,465 / 1,493 | 98% |
+  | 83% | 49 / 110 | 45% |
+  | 20% | 30 / 84 | 36% |
 
-  So 83% runs high, and 20% runs low by about as much. Each token page now shows this record next to the number
+  So 83% runs high and 20% runs low. Each token page now shows this record next to the number
   ("so far at this level"). Where the level has run low, the page warns that the expected loss is likely too low.
   The committed numbers are unchanged.
-- **M3 is pre-declared (ADR 011, `docs/decisions/011-m3-and-nightly-retrain.md`).**
-  - **The rule.** The cut rule `cal20-latest` keeps at least 20 survivals in the calibration fold.
-  - **The gate.** M3 is released only if the gate passes: at least 5 distinct calibrated levels below 0.98.
-  - **When and how often.** M3 is built once, on the 12 Dec export. Its memo is not sent before 12 Dec 19:00 UTC, and
-    the engine enforces this. Since no record built under M3 can be eligible for the 15 Dec test, the test stays on M1.
-  - **Dry run.** A disclosed dry run on the 10 Dec export failed the gate (3 levels), so M3 may well not ship. In that
-    case M1 stays until 15 Dec.
-  - **After 15 Dec.** A nightly retrain takes over, with its rule set in a new ADR.
+- **M3 was built and not released (ADR 011, `docs/decisions/011-m3-and-nightly-retrain.md`).** It was meant to fix the
+  levels above, with at least 20 survivals in the calibration fold (M1 had 5).
+  - **The gate**, fixed on 10 Dec before the build: at least 5 distinct calibrated levels below 0.98.
+  - **The result.** M3 was built once, on 12 Dec, on the pre-declared export. It has 4 levels, so it failed by one.
+  - **What follows.** As pre-declared, M3 is not committed on-chain, no other model is built before the 15 Dec test,
+    and M1 stays live with the flaws listed here. The failed model is in `docs/decisions/data/m3/`.
+  - The nightly retrain planned in ADR 011 is not built.
 - The 72 h and 7-day heads are baseline A placeholders (base rates copied from the 24 h pilot), not estimates. On the
   10 Dec export no 72 h head can be trained even at the A4 minimums (52 survivals in total), so they stay placeholders
   past 15 Dec.
@@ -364,8 +363,8 @@ test are described in `docs/methodology.md`; the binding text is `docs/protocol.
 
 ## Results
 
-Interim and descriptive (protocol section 7); read from `GET /api/track-record` on 9 Dec 2026, 22:10 UTC (nightly
-snapshot of 21:05 UTC). Nothing here is the confirmatory test, which runs once on 15 Dec 00:00 UTC, and nothing here
+Interim and descriptive (protocol section 7); read from `GET /api/track-record` on 12 Dec 2026, 07:45 UTC (nightly
+snapshot of 03:40 UTC). Nothing here is the confirmatory test, which runs once on 15 Dec 00:00 UTC, and nothing here
 supports a claim that a model beats a baseline. "Constant at observed rate" is the Brier of predicting the cell's own
 observed death rate for every row, `d(1-d)`; it is computed after the fact from the same rows, so it is a reference a
 forecaster could not have used, not a published baseline. Brier: lower is better; 95% interval is the pool bootstrap.
@@ -374,22 +373,28 @@ forecaster could not have used, not a published baseline. Brier: lower is better
 |---|---|---|---|---|---|---|---|---|---|
 | 24 h | M0 `8d82a067…` | 1,402 | 1,150 | 1,295 | 0.0728 (0.0599 to 0.0869) | 0.0705 | 0.549 (0.525 to 0.569) | 0.059 | descriptive; sample minimum met |
 | 24 h | M0.1 `3df0c034…` | 22 resolved | | | n/a | n/a | n/a | n/a | insufficient sample |
-| 24 h | M1 `44d2bbbb…` | 647 | 516 | 597 | 0.0570 (0.0404 to 0.0750) | 0.0713 | 0.900 (0.848 to 0.947) | 0.025 | descriptive; sample minimum met |
-| 72 h | M0 `8d82a067…` | 1,199 | 993 | 1,149 | 0.0472 (0.0360 to 0.0580) | 0.0400 | 0.523 (0.450 to 0.569) | 0.085 | descriptive; sample minimum met |
-| 72 h | M0.1, M1 | 0 | 0 | 0 | n/a | n/a | n/a | n/a | no data yet (M1's 72 h head is a baseline A placeholder) |
-| 7 d | all | 0 | 0 | 0 | n/a | n/a | n/a | n/a | no data yet |
+| 24 h | M1 `44d2bbbb…` | 1,707 | 1,339 | 1,554 | 0.0604 (0.0486 to 0.0729) | 0.0816 | 0.881 (0.848 to 0.914) | 0.037 | descriptive; sample minimum met |
+| 72 h | M0 `8d82a067…` | 1,402 | 1,150 | 1,349 | 0.0443 (0.0350 to 0.0553) | 0.0364 | 0.523 (0.453 to 0.564) | 0.089 | descriptive; sample minimum met |
+| 72 h | M0.1 `3df0c034…` | 22 resolved | | | n/a | n/a | n/a | n/a | insufficient sample |
+| 72 h | M1 `44d2bbbb…` | 756 | 601 | 736 | 0.0372 (0.0279 to 0.0473) | 0.0258 | 0.661 (0.564 to 0.751) | 0.097 | descriptive; this head is a baseline A placeholder, not a trained model |
+| 7 d | M0 `8d82a067…` | 511 resolved | | | n/a | n/a | n/a | n/a | insufficient sample (13 survivals; the minimum is 20) |
+| 7 d | M0.1, M1 | 0 | 0 | 0 | n/a | n/a | n/a | n/a | no data yet |
 
-M1's committed baselines on the same 647 rows (paired, descriptive): baseline A (the frozen base-rate table) has
-Brier 0.0731, so ΔBrier(M1 − A) = −0.016 (pool bootstrap −0.029 to −0.004); this interval excludes zero, but per protocol §7 interim
-numbers never support a claim that M1 beats baseline A; baseline B (logistic, committed with every
-record) has Brier 0.0518, so ΔBrier(M1 − B) = +0.005 (−0.009 to +0.019). M1's AUC on its rows is 0.90; M0's 0.55 is on
-different, earlier rows, and a cell table ranks pools almost not at all by construction, so the two are not
-comparable. On M1's rows it does **not** do better than the simpler logistic baseline B (its commit-day interval,
-+0.003 to +0.009, is entirely above zero).
+M1's committed baselines on the same 1,707 rows (paired, descriptive):
 
-Reading it: these rows are dominated by deaths (about 92%), mostly inactivity (see "What dead means"), so a low Brier
-here mostly reflects how common death is in this population. M1's rows come from about 2.5 days of pools (7 to 9 Dec),
-one regime, with only 50 survivals among 647 rows; the AUC and both intervals rest on those 50. None of this is the confirmatory test; it can turn out either way.
+- **Baseline A** (the frozen base-rate table) has Brier 0.0825, so ΔBrier(M1 − A) = −0.022 (pool bootstrap −0.030 to
+  −0.014). This interval excludes zero, but per protocol §7 interim numbers never support a claim that M1 beats
+  baseline A.
+- **Baseline B** (logistic, committed with every record) has Brier 0.0619, so ΔBrier(M1 − B) = −0.002 (−0.011 to
+  +0.008). The interval includes zero: M1 is **not** distinguishable from the simpler logistic baseline. On 9 Dec, with
+  647 rows, B was slightly ahead.
+
+M1's AUC on its rows is 0.88; M0's 0.55 is on different, earlier rows, and a cell table ranks pools almost not at all
+by construction, so the two are not comparable.
+
+Reading it: these rows are dominated by deaths (about 91%), mostly inactivity (see "What dead means"), so a low Brier
+here mostly reflects how common death is in this population. M1's rows come from a few days of records (from 7 Dec),
+one regime, with only 153 survivals among 1,707 rows; the AUC and both intervals rest on those 153. None of this is the confirmatory test; it can turn out either way.
 
 Confirmatory test (15 Dec 00:00 UTC, 24 h fallback as explained above): **not run yet.** If the model does not beat
 baseline A, this README says so, with the interval and the sample size.
@@ -407,11 +412,11 @@ baseline A, this README says so, with the interval and the sample size.
   windows only begin to close around 10 Dec. A head with fewer than 100 validation pools is reported as "not yet
   evaluable".
 - **Small samples.** A metric is published as a result only with >= 200 resolved rows from >= 100 pools with >= 20
-  deaths and >= 20 survivals. Otherwise it is labelled "insufficient sample". Current sample sizes (9 Dec 2026): 24 h M0 1,402 and M1 647 scored rows, 72 h M0 1,199 (all sample met), 7 d none.
+  deaths and >= 20 survivals. Otherwise it is labelled "insufficient sample". Current sample sizes (12 Dec 2026): 24 h M0 1,402 and M1 1,707 scored rows, 72 h M0 1,402 and M1 756 (all sample met), 7 d M0 511 resolved (insufficient sample).
 - **Pilot deviations.** The M0 24 h table was estimated on a pilot cohort with declared deviations from L1
   (protocol section 5): narrower activity screen, `price_ref` from the latest price at capture, no majors
   denylist, one OHLCV attempt.
-- **Out-of-sample status:** M1 has 647 resolved 24 h rows on its forward track record (interim, descriptive); the
+- **Out-of-sample status:** M1 has 1,707 scored 24 h rows on its forward track record (interim, descriptive); the
   confirmatory test runs on 15 Dec 00:00 UTC. If the model does not beat baseline A, this README will say so.
 - **Population.** Only pools that megafilter lists at creation, on two DEXes, with reserve >= $25,000 and >= 20
   trades in 6 h. No Raydium or Orca. Out-of-scope tokens get no probability.
