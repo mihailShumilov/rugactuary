@@ -11,6 +11,7 @@
       "*/15 * * * *", // collect + decision points + predict + commit
       "7 * * * *", // resolve matured predictions, outcome batches
       "25 3 * * *", // confirmatory test (once, from 15 Dec), dataset export
+      "35 3-23 * * *", // confirmatory test retry, then its on-chain memo (no-op once confirmed)
       "40 3 * * *" // metrics snapshot with bootstrap CIs (CPU-heavy, runs alone)
     ]
   },

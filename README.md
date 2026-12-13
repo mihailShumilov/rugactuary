@@ -397,8 +397,10 @@ Reading it: these rows are dominated by deaths (about 91%), mostly inactivity (s
 here mostly reflects how common death is in this population. M1's rows come from a few days of records (from 7 Dec),
 one regime, with only 153 survivals among 1,707 rows; the AUC and both intervals rest on those 153. None of this is the confirmatory test; it can turn out either way.
 
-Confirmatory test (15 Dec 00:00 UTC, 24 h fallback as explained above): **not run yet.** If the model does not beat
-baseline A, this README says so, with the interval and the sample size.
+Confirmatory test (15 Dec 00:00 UTC, 24 h fallback as explained above): **not run yet when this was written
+(13 Dec 2026).** The engine runs it once, on 15 Dec from 03:25 UTC, stores the result and commits its hash on-chain. The
+result, with the interval and the sample size, appears at [rugactuary.com/track-record](https://rugactuary.com/track-record),
+whether the model beats baseline A or not. This README is updated after that.
 
 ## Limitations
 

@@ -293,6 +293,7 @@ Rules:
       "*/15 * * * *",   // collect + decision points + predict + commit
       "7 * * * *",      // resolve matured predictions, outcome batches
       "25 3 * * *",     // confirmatory test (once), dataset export
+      "35 3-23 * * *",  // confirmatory test retry, then its memo
       "40 3 * * *"      // metrics snapshot with bootstrap CIs
     ]
   },
@@ -799,7 +800,7 @@ RA1|resolve|<resolve_batch_id>|<outcomes_root>|n=<count>|brier=<x.xxxx>|for=<com
 RA1|model|<model_hash>|<prev_model_hash_12>
 RA1|confirmatory|<sha256 of JCS(confirmatory result)>|at=<analysis_at>
 ```
-- `confirmatory`: committed once, by hand, after the protocol P1 §7 result is stored (ADR 003).
+- `confirmatory`: committed once, by the `35 3-23` cron, after the protocol P1 §7 result is stored (ADR 003).
 - `for=`: first 12 hex chars of sha256 of the JCS array of the distinct commit batch ids referenced by the outcomes, sorted in UTF-8 byte order (`core/batch.ts` `commitBatchesHash`).
 - `brier=`: mean (p_death − y)² over the batch's `dead`/`alive` outcomes (unresolvable excluded), 4 decimals; `NaN` if none is resolved.
 

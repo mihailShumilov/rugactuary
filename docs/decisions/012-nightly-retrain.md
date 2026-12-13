@@ -145,7 +145,8 @@ dependency install scripts run. The dependencies still run in the process that h
 ### 8. Memos without a person
 
 The owner authorised automatic `RA1|model` memos on 10 Dec 2026 (ADR 011) and confirmed the nightly pipeline on
-12 Dec 2026. This covers only models that meet decision 3. Protocol and confirmatory memos are still sent by hand.
+12 Dec 2026. This covers only models that meet decision 3. Protocol memos are still sent by hand. (Changed on 13 Dec 2026: the confirmatory memo is sent by
+the engine, ADR 003.)
 
 ## Consequences
 

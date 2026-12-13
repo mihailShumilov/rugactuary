@@ -184,8 +184,11 @@ pool absent at `end` waits for the re-check (or for the re-check window to close
 
 ## Known gaps
 
-- The confirmatory memo is sent by hand (admin route) after the result is stored. It is not automatic, so the
-  result is tamper-evident on-chain only after that call.
+- Closed on 13 Dec 2026, before the analysis time: the confirmatory memo was to be sent by hand (admin route). The
+  engine now sends it. Cron `35 3-23 * * *` (1) runs the one-time test again if the 03:25 UTC run stored nothing, and
+  (2) sends the memo for the stored result, whatever its status. The test, its rows, the memo format and the stored
+  result are unchanged. Both steps do nothing before the analysis time and once the memo is confirmed. The admin route
+  stays as a fallback; both paths use the same batch id, so only one memo is recorded.
 - TODO (§7 (c) corrections): `outcomes` is keyed by `prediction_id`, so a record has one outcome and there is no
   correction flow yet. Core already selects the latest outcome confirmed ≤ `analysis_at` per record id when given
   several; a correction flow must keep every version (new table or key) and feed them all to `confirmatoryTest`.

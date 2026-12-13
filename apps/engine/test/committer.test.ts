@@ -25,6 +25,7 @@ import {
   runCommitter,
   SEND_MARGIN_S,
 } from "../src/committer/committer";
+import { autoCommitConfirmatory } from "../src/committer/confirmatory-cron";
 import { D1CommitterStore } from "../src/committer/d1-store";
 import {
   type Chain,
@@ -505,6 +506,71 @@ describe("admin: confirmatory commit route", () => {
     const send = await post({ analysis_at: at, dry_run: false });
     expect(send.status).toBe(503);
     expect(await new D1CommitterStore(env.DB).getBatch(`confirmatory-${at}`)).toBeNull();
+  });
+});
+
+describe("automatic confirmatory memo", () => {
+  const base = ConfirmatoryResult.parse({
+    v: 1,
+    computed_at: 1_797_400_000,
+    status: "does_not_beat_a",
+    analysis_at: 1_797_390_000,
+    window_end_cutoff: 1_797_390_000 - 30 * 3600,
+    head: 24,
+    fallback_used: true,
+    primary_sample: { n: 0, pools: 0, deaths: 0, survivals: 0 },
+    hashes: [MODEL],
+    rates_hashes: [],
+    baseline_a_head_hashes: [],
+    unverified_hashes: [],
+    order_violations: [],
+    resolve_batches: [],
+    rows_sha256: "7".repeat(64),
+    n: 300,
+    pools: 200,
+    deaths: 250,
+    unresolvable: 0,
+    unresolved: 0,
+    dropped_no_pa: 0,
+    brier_model: 0.21,
+    brier_a: 0.2,
+    delta_brier: 0.01,
+    ci_pool: { lo: -0.01, hi: 0.03, valid: 1000 },
+    ci_day: { lo: -0.02, hi: 0.04, valid: 1000 },
+    ci_used: "day",
+    resamples: 1000,
+    seed: 20261203,
+  });
+  const store = (at: number) => {
+    const r = { ...base, analysis_at: at };
+    return env.DB.prepare("INSERT INTO confirmatory_results (analysis_at, computed_at, json) VALUES (?, ?, ?)")
+      .bind(at, r.computed_at, JSON.stringify(r))
+      .run()
+      .then(() => confirmatoryResultSha256(r));
+  };
+
+  it("does nothing before the analysis time or without a stored result, then sends once, negative result included", async () => {
+    const at = 1_797_390_000;
+    const chain = new FakeChain({}, at + 100, null);
+    const run = (now: number) => autoCommitConfirmatory(env.DB, async () => deps(chain, now), now, at);
+    expect(await run(at + 10)).toBeNull();
+    const sha = await store(at);
+    expect(await run(at - 1)).toBeNull();
+    expect(chain.prepares).toEqual([]);
+    expect(await run(at + 60)).toMatchObject({ state: "confirmed" });
+    expect(chain.prepares).toEqual([`RA1|confirmatory|${sha}|at=${at}`]);
+    expect(await run(at + 3660)).toBeNull();
+    expect(chain.sends).toHaveLength(1);
+  });
+
+  it("an unconfirmed send is checked on the next run, not sent twice", async () => {
+    const at = 1_797_391_000;
+    await store(at);
+    const chain = new FakeChain({ wait: ["pending"] }, at + 100, null);
+    const run = (now: number) => autoCommitConfirmatory(env.DB, async () => deps(chain, now), now, at);
+    expect(await run(at + 60)).toMatchObject({ state: "pending" });
+    expect(await run(at + 3660)).toMatchObject({ state: "confirmed" });
+    expect(chain.sends).toHaveLength(1);
   });
 });
 

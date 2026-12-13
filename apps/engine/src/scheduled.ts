@@ -2,11 +2,13 @@ export const CRON_COLLECT = "*/15 * * * *";
 export const CRON_RESOLVE = "7 * * * *";
 export const CRON_NIGHTLY = "40 3 * * *";
 export const CRON_NIGHTLY_EARLY = "25 3 * * *";
+export const CRON_CONFIRMATORY = "35 3-23 * * *";
 
 import { createCoinGeckoClient } from "@rug-actuary/coingecko";
 import { collectDeps, collectTick } from "./collector/collect";
 import { recordSolPrice } from "./collector/sol-price";
 import { runCommitter } from "./committer/committer";
+import { autoCommitConfirmatory } from "./committer/confirmatory-cron";
 import { committerConfigured, committerDeps, jsonLog, redact } from "./committer/runtime";
 import { exportDataset } from "./dataset/export";
 import { recordGateUsage } from "./gate/usage-snapshot";
@@ -24,7 +26,9 @@ export async function handleScheduled(controller: ScheduledController, env: Env)
           ? "nightly"
           : controller.cron === CRON_NIGHTLY_EARLY
             ? "nightly_early"
-            : "unknown";
+            : controller.cron === CRON_CONFIRMATORY
+              ? "confirmatory"
+              : "unknown";
   console.log(JSON.stringify({ level: "info", event: `cron.${job}`, cron: controller.cron }));
   if (job === "collect" && env.MODE === "live" && env.COINGECKO_API_KEY) {
     try {
@@ -105,6 +109,20 @@ export async function handleScheduled(controller: ScheduledController, env: Env)
       });
     } catch (err) {
       jsonLog("error", "dataset.export_failed", {
+        error: err instanceof Error ? err.name : "unknown",
+        message: err instanceof Error ? redact(err.message).slice(0, 200) : null,
+      });
+    }
+  }
+  if (job === "confirmatory" && env.MODE === "live") {
+    // Retries the one-time test if the 03:25 run stored nothing, then sends its memo. A no-op before 15 Dec 2026
+    // 00:00 UTC and once the memo is confirmed.
+    await runConfirmatoryCron(env, jsonLog);
+    try {
+      const res = await autoCommitConfirmatory(env.DB, () => committerDeps(env), Math.floor(Date.now() / 1000));
+      if (res) jsonLog(res.state === "failed" ? "error" : "info", "confirmatory.memo", { state: res.state });
+    } catch (err) {
+      jsonLog("error", "confirmatory.memo_failed", {
         error: err instanceof Error ? err.name : "unknown",
         message: err instanceof Error ? redact(err.message).slice(0, 200) : null,
       });
