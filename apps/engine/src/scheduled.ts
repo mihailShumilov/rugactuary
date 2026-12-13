@@ -9,6 +9,7 @@ import { collectDeps, collectTick } from "./collector/collect";
 import { recordSolPrice } from "./collector/sol-price";
 import { runCommitter } from "./committer/committer";
 import { autoCommitConfirmatory } from "./committer/confirmatory-cron";
+import { ConcurrencyConflict } from "./committer/ports";
 import { committerConfigured, committerDeps, jsonLog, redact } from "./committer/runtime";
 import { exportDataset } from "./dataset/export";
 import { recordGateUsage } from "./gate/usage-snapshot";
@@ -122,7 +123,9 @@ export async function handleScheduled(controller: ScheduledController, env: Env)
       const res = await autoCommitConfirmatory(env.DB, () => committerDeps(env), Math.floor(Date.now() / 1000));
       if (res) jsonLog(res.state === "failed" ? "error" : "info", "confirmatory.memo", { state: res.state });
     } catch (err) {
-      jsonLog("error", "confirmatory.memo_failed", {
+      // Losing a race to another run is normal: that run sends the memo, and the next hour checks it.
+      const raced = err instanceof ConcurrencyConflict;
+      jsonLog(raced ? "info" : "error", raced ? "confirmatory.memo_raced" : "confirmatory.memo_failed", {
         error: err instanceof Error ? err.name : "unknown",
         message: err instanceof Error ? redact(err.message).slice(0, 200) : null,
       });
