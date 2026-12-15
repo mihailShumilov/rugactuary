@@ -1,7 +1,14 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BatchList, MarketsResponse, ProofResponse, StatusResponse, TrackRecord } from "@rug-actuary/core";
+import {
+  BatchList,
+  MarketsResponse,
+  ModelRunsResponse,
+  ProofResponse,
+  StatusResponse,
+  TrackRecord,
+} from "@rug-actuary/core";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { app } from "../app";
 import { memoryR2, publicFiles, seed, sqliteD1 } from "../test/sqlite-d1";
@@ -189,6 +196,31 @@ describe("routes in live mode over D1 + R2", () => {
     expect((await app.request(`/public/batches/${b.batch_id}.tx.json`, {}, e)).status).toBe(404);
     const other = t.batches.find((x) => x.kind === "commit" && x.batch_id !== b.batch_id);
     expect((await app.request(`/public/batches/${other?.batch_id}.jsonl`, {}, e)).status).toBe(200);
+  });
+
+  it("/api/model-runs lists failed builds too, and the latest activation is the active model (ADR 012)", async () => {
+    const { db, raw } = sqliteD1();
+    await seed(raw, t);
+    const [h1, h2] = ["1".repeat(64), "2".repeat(64)] as const;
+    const source = d1Source(db, memoryR2(publicFiles(t)));
+    expect(await source.activatedModelHash()).toBeNull();
+    const build =
+      "INSERT INTO model_builds (run_date, status, model_hash, export_sha256, failures_json, created_at) VALUES (?, ?, ?, ?, ?, ?)";
+    await db.prepare(build).bind("2026-12-16", "passed", h2, h1, "[]", 2).run();
+    await db.prepare(build).bind("2026-12-15", "gate_failed", h1, h1, '["4 levels"]', 1).run();
+    const activate =
+      "INSERT INTO model_activations (model_hash, prev_model_hash, activated_at, source) VALUES (?, ?, ?, 'nightly')";
+    await db.prepare(activate).bind(h1, h2, 1).run();
+    await db.prepare(activate).bind(h2, h1, 2).run();
+    expect(await source.activatedModelHash()).toBe(h2);
+    const res = await app.request("/api/model-runs", {}, { ...liveEnv, DB: db });
+    const runs = ModelRunsResponse.parse(await res.json());
+    expect(runs.builds.map((b) => [b.run_date, b.status, b.failures])).toEqual([
+      ["2026-12-16", "passed", []],
+      ["2026-12-15", "gate_failed", ["4 levels"]],
+    ]);
+    expect(runs.builds[1]?.model_url).toBe(`/public/models/${h1}.json`);
+    expect(runs.activations.map((x) => x.model_hash)).toEqual([h2, h1]);
   });
 
   it("/api/status reads gate usage the engine recorded in D1; the confirmatory result is read from D1", async () => {

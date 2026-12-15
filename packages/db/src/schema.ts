@@ -410,3 +410,33 @@ export const reserveObservations = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.poolAddress, t.e, t.kind] })],
 );
+
+/**
+ * Nightly model builds (ADR 012 §4): one row per export day, including builds whose split or gate failed.
+ * Append-only: triggers in migration 0012 forbid UPDATE and DELETE on these three tables.
+ */
+export const modelBuilds = sqliteTable("model_builds", {
+  runDate: text("run_date").primaryKey(), // UTC day of the export, YYYY-MM-DD
+  status: text("status", { enum: ["passed", "gate_failed", "no_split", "failed"] }).notNull(),
+  modelHash: text("model_hash"), // null for no_split and failed
+  exportSha256: text("export_sha256").notNull(),
+  failuresJson: text("failures_json").notNull(), // string[]
+  createdAt: integer("created_at").notNull(),
+});
+
+/** The validation fold of a committed nightly model, scored once (protocol P1 §6, ADR 012 §5). Descriptive. */
+export const modelValidations = sqliteTable("model_validations", {
+  modelHash: text("model_hash").primaryKey(),
+  scoredAt: integer("scored_at").notNull(),
+  reportJson: text("report_json").notNull(),
+});
+
+/** Activation log. The active model is the latest row, or the `MODEL_HASH` variable while the table is empty. */
+export const modelActivations = sqliteTable("model_activations", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  modelHash: text("model_hash").notNull(),
+  prevModelHash: text("prev_model_hash").notNull(),
+  activatedAt: integer("activated_at").notNull(),
+  source: text("source", { enum: ["nightly", "manual"] }).notNull(),
+  reason: text("reason"), // required by the admin route; null for the nightly job
+});

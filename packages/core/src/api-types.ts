@@ -489,6 +489,44 @@ export const StatusResponse = z.strictObject({
 });
 export type StatusResponse = z.infer<typeof StatusResponse>;
 
+// ---------- /api/model-runs (ADR 012) ----------
+
+/** Every nightly build, validation score and activation, newest first. A failed build is listed like any other. */
+export const ModelRunsResponse = z.strictObject({
+  generated_at: UnixSeconds,
+  active_model_hash: Hex64.nullable(),
+  builds: z.array(
+    z.strictObject({
+      run_date: z.string(),
+      status: z.enum(["passed", "gate_failed", "no_split", "failed"]),
+      model_hash: Hex64.nullable(),
+      model_url: z.string().nullable(),
+      export_sha256: Hex64,
+      failures: z.array(z.string()),
+      created_at: UnixSeconds,
+    }),
+  ),
+  validations: z.array(
+    z.strictObject({
+      model_hash: Hex64,
+      scored_at: UnixSeconds,
+      /** `rug-actuary-report/v1` as scored. Descriptive: never a claim that the model beats a baseline. */
+      report: z.record(z.string(), z.unknown()),
+    }),
+  ),
+  activations: z.array(
+    z.strictObject({
+      model_hash: Hex64,
+      prev_model_hash: Hex64,
+      activated_at: UnixSeconds,
+      source: z.enum(["nightly", "manual"]),
+      /** Why a person switched the model; null for the nightly job. */
+      reason: z.string().nullable(),
+    }),
+  ),
+});
+export type ModelRunsResponse = z.infer<typeof ModelRunsResponse>;
+
 // ---------- Survival-market feed (GET /api/markets) ----------
 
 /**

@@ -5,6 +5,7 @@ export const CRON_NIGHTLY_EARLY = "25 3 * * *";
 export const CRON_CONFIRMATORY = "35 3-23 * * *";
 
 import { createCoinGeckoClient } from "@rug-actuary/coingecko";
+import { activeModelHash } from "@rug-actuary/db";
 import { collectDeps, collectTick } from "./collector/collect";
 import { recordSolPrice } from "./collector/sol-price";
 import { runCommitter } from "./committer/committer";
@@ -52,7 +53,10 @@ export async function handleScheduled(controller: ScheduledController, env: Env)
   if (job === "collect" && env.MODE === "live" && env.COINGECKO_API_KEY) {
     try {
       // Forward collector (ADR 002): discover, snapshot due decision points, enqueue PoolJobs, window-end reserves.
-      const summary = await collectTick(collectDeps(env, jsonLog));
+      const summary = await collectTick({
+        ...collectDeps(env, jsonLog),
+        modelHash: await activeModelHash(env.DB, env.MODEL_HASH),
+      });
       jsonLog("info", "collector.tick", summary);
     } catch (err) {
       jsonLog("error", "collector.tick_failed", {

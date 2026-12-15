@@ -34,6 +34,7 @@ import {
   tokenSignalsOf,
   tradesLast6h,
 } from "@rug-actuary/core";
+import { activeModelHash } from "@rug-actuary/db";
 import { z } from "zod";
 import { makeClient, parseBody, TokenInfo } from "../collector/cg";
 import {
@@ -480,7 +481,18 @@ export async function handlePoolJobs(
   env: Env,
   opts: ConsumerOptions = {},
 ): Promise<void> {
-  const deps = jobDeps(env, opts);
+  const base = jobDeps(env, opts);
+  let deps = base;
+  if (base) {
+    try {
+      deps = { ...base, modelHash: await activeModelHash(env.DB, env.MODEL_HASH) };
+    } catch (e) {
+      // Never predict under a guessed model. Delay every message, so a D1 outage does not use up their attempts.
+      base.log("error", "pool_job.active_model_failed", { error: e instanceof Error ? e.name : "unknown" });
+      for (const msg of batch.messages) msg.retry({ delaySeconds: ERROR_RETRY_S });
+      return;
+    }
+  }
   for (const msg of batch.messages) {
     const parsed = PoolJob.safeParse(msg.body);
     if (!parsed.success) {

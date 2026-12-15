@@ -1,0 +1,56 @@
+# ADR 012: nightly retrain. The only switch is RETRAIN_ENABLED in apps/engine/wrangler.jsonc: the job reads it from the
+# checked-out commit and the engine from its deployment.
+# RETRAIN_TOKEN and ENGINE_URL are secrets of the `nightly-retrain` environment, which must be restricted to the main branch.
+name: nightly-retrain
+
+on:
+  schedule:
+    - cron: "20 4 * * *" # the engine writes the export at 03:25 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: nightly-retrain
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  retrain:
+    # Runs in the public repository only, where its logs are public; the private one has no token.
+    if: github.repository == 'mihailShumilov/rugactuary' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: nightly-retrain
+    timeout-minutes: 45
+    steps:
+      # Pinned to commits: this job later holds a token.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          enable-cache: false
+      # Wheels only, hashes from uv.lock: no third-party build script runs. rugml itself is imported from src.
+      - run: uv sync --locked --no-build --no-install-project
+        working-directory: ml
+      - run: uv run --no-sync python -c "import sys; from rugml.cli import main; sys.exit(main(['nightly']))"
+        working-directory: ml
+        env:
+          PYTHONPATH: src
+          ENGINE_URL: ${{ secrets.ENGINE_URL }}
+          RETRAIN_TOKEN: ${{ secrets.RETRAIN_TOKEN }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: nightly-${{ github.run_id }}
+          path: |
+            ml/artifacts/nightly/*/model.json
+            ml/artifacts/nightly/*/loss.json
+            ml/artifacts/nightly/*/report.json
+          if-no-files-found: ignore
+          retention-days: 30

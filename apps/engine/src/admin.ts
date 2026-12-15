@@ -1,8 +1,10 @@
 import { CONFIRMATORY_ANALYSIS_AT, ConfirmatoryResult, confirmatoryResultSha256, ModelError } from "@rug-actuary/core";
+import { activeModelHash } from "@rug-actuary/db";
 import { confirmatoryMemo, modelMemo, protocolMemo } from "@rug-actuary/solana";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
+import { bearerAuth } from "./auth";
 import { finishRun, runSummary } from "./backfill/backfill-workflow";
 import {
   BackfillParamError,
@@ -29,33 +31,11 @@ import { modelCommitRefusal } from "./committer/model-guard";
 import { CommitterConfigError, ConcurrencyConflict, InvariantViolation } from "./committer/ports";
 import { committerDeps, jsonLog, redact } from "./committer/runtime";
 import { exportDataset } from "./dataset/export";
-import { loadActiveModel, ModelUnavailable, modelKey } from "./predictor/model-store";
-
-/** Constant-time compare via SHA-256 digests (equal length regardless of input). */
-async function safeEqual(a: string, b: string): Promise<boolean> {
-  const enc = new TextEncoder();
-  const [da, db] = await Promise.all([
-    crypto.subtle.digest("SHA-256", enc.encode(a)),
-    crypto.subtle.digest("SHA-256", enc.encode(b)),
-  ]);
-  return crypto.subtle.timingSafeEqual(da, db);
-}
+import { loadActiveModel, ModelUnavailable, modelCommittedOnChain, modelKey } from "./predictor/model-store";
 
 export const admin = new Hono<{ Bindings: Env }>();
 
-/** Shorter tokens are treated as unset: admin stays closed. */
-export const ADMIN_TOKEN_MIN_LENGTH = 32;
-
-admin.use("*", async (c, next) => {
-  const configured = c.env.ADMIN_TOKEN;
-  const expected = configured && configured.length >= ADMIN_TOKEN_MIN_LENGTH ? configured : undefined;
-  const header = c.req.header("authorization") ?? "";
-  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
-  if (!expected || !token || !(await safeEqual(token, expected))) {
-    return c.json({ error: { code: "unauthorized", message: "Missing or invalid bearer token" } }, 401);
-  }
-  await next();
-});
+admin.use("*", bearerAuth("ADMIN_TOKEN"));
 
 admin.use(
   "*",
@@ -152,7 +132,7 @@ admin.post("/commit/protocol", async (c) => {
 
 const ModelBody = z.strictObject({
   model_hash: Hex64,
-  /** Must be the active hash (MODEL_HASH): a replacement is committed only while its predecessor is active. */
+  /** Must be the active hash (D1 `model_activations`, else MODEL_HASH): a replacement is committed only while its predecessor is active. */
   prev_model_hash: Hex64,
   /** Default: run the guards and build the memo (and simulate it when the committer is configured); nothing is sent. */
   dry_run: z.boolean().default(true),
@@ -162,7 +142,7 @@ const ModelBody = z.strictObject({
  * Commit a model replacement on-chain as `RA1|model|<model_hash>|<prev12>` (BUILD_SPEC §9.2, protocol §5, §7).
  * Refused (409 `model_refused`) when the model.json does not load, `prev_model_hash` is not the active hash, any
  * committed model.json does not verify, or the §7 no-revert rule would break (rates after non-rates, or a
- * `baseline_a` head after that head was trained). Switching `MODEL_HASH` after the memo confirms is a deploy step.
+ * `baseline_a` head after that head was trained). Activate it afterwards with `POST /admin/activate-model`.
  */
 admin.post("/commit/model", async (c) => {
   const body = ModelBody.safeParse(await c.req.json().catch(() => ({})));
@@ -170,7 +150,11 @@ admin.post("/commit/model", async (c) => {
   const { model_hash, prev_model_hash, dry_run } = body.data;
   const refusal =
     (await protocolModelRefusal(c.env.PUBLIC, model_hash, true)) ??
-    (await modelCommitRefusal(c.env, { modelHash: model_hash, prevModelHash: prev_model_hash, now: nowS() }));
+    (await failedBuildRefusal(c.env.DB, model_hash)) ??
+    (await modelCommitRefusal(
+      { DB: c.env.DB, PUBLIC: c.env.PUBLIC, MODEL_HASH: (await activeModelHash(c.env.DB, c.env.MODEL_HASH)) ?? "" },
+      { modelHash: model_hash, prevModelHash: prev_model_hash, now: nowS() },
+    ));
   if (refusal !== null) {
     jsonLog("warn", "admin.model_refused", { model_hash, reason: refusal });
     return c.json({ error: { code: "model_refused", message: refusal } }, 409);
@@ -200,6 +184,46 @@ admin.post("/commit/model", async (c) => {
   } catch (e) {
     return committerError(c, e);
   }
+});
+
+/** A nightly build that failed its gates is never released, by hand either (ADR 012 §3). */
+async function failedBuildRefusal(db: D1Database, modelHash: string): Promise<string | null> {
+  const row = await db
+    .prepare("SELECT status FROM model_builds WHERE model_hash = ? AND status != 'passed' LIMIT 1")
+    .bind(modelHash)
+    .first<{ status: string }>();
+  return row ? `this nightly build is recorded as ${row.status} (ADR 012)` : null;
+}
+
+/**
+ * Make any on-chain committed model active (the §9 model, or a rollback from a nightly model). The reason is stored
+ * and public. After the analysis time only (protocol §7 no-revert rule); before it, switching stays a reviewed deploy
+ * of `MODEL_HASH`.
+ */
+admin.post("/activate-model", async (c) => {
+  const body = z
+    .strictObject({ model_hash: Hex64, reason: z.string().trim().min(10).max(500) })
+    .safeParse(await c.req.json().catch(() => null));
+  if (!body.success) return c.json({ error: { code: "bad_request", message: z.prettifyError(body.error) } }, 400);
+  const hash = body.data.model_hash;
+  const active = await activeModelHash(c.env.DB, c.env.MODEL_HASH);
+  const refusal =
+    nowS() < CONFIRMATORY_ANALYSIS_AT
+      ? "before the analysis time"
+      : active === null
+        ? "no active model to replace"
+        : !(await modelCommittedOnChain(c.env.DB, hash))
+          ? "the model has no confirmed memo"
+          : ((await protocolModelRefusal(c.env.PUBLIC, hash, true)) ?? (await failedBuildRefusal(c.env.DB, hash)));
+  if (refusal !== null) return c.json({ error: { code: "model_refused", message: refusal } }, 409);
+  if (active !== hash)
+    await c.env.DB.prepare(
+      "INSERT INTO model_activations (model_hash, prev_model_hash, activated_at, source, reason) VALUES (?, ?, ?, 'manual', ?)",
+    )
+      .bind(hash, active, nowS(), body.data.reason)
+      .run();
+  jsonLog("info", "admin.model_activated", { model_hash: hash, prev_model_hash: active });
+  return c.json({ model_hash: hash, activated: active !== hash });
 });
 
 const ConfirmatoryBody = z.strictObject({

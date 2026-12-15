@@ -6,6 +6,9 @@ import {
   ConfirmatoryRow,
   type DataSource,
   MarketRow,
+  ModelActivationRow,
+  ModelBuildRow,
+  ModelValidationRow,
   modelKey,
   OutcomeCountRow,
   PoolPredictionRow,
@@ -182,6 +185,39 @@ export function d1Source(db: D1Database, bucket: R2Bucket): DataSource {
           .bind(h, state, after?.t0 ?? null, after?.id ?? "", limit, minOffsetH, maxP),
         MarketRow,
       ),
+
+    async modelRuns() {
+      const [builds, validations, activations] = await Promise.all([
+        all(
+          db.prepare(
+            `SELECT run_date, status, model_hash, export_sha256, failures_json, created_at
+             FROM model_builds ORDER BY run_date DESC LIMIT 60`,
+          ),
+          ModelBuildRow,
+        ),
+        all(
+          db.prepare(
+            "SELECT model_hash, scored_at, report_json FROM model_validations ORDER BY scored_at DESC LIMIT 60",
+          ),
+          ModelValidationRow,
+        ),
+        all(
+          db.prepare(
+            "SELECT model_hash, prev_model_hash, activated_at, source, reason FROM model_activations ORDER BY id DESC LIMIT 60",
+          ),
+          ModelActivationRow,
+        ),
+      ]);
+      return { builds, validations, activations };
+    },
+
+    async activatedModelHash() {
+      const row = await first(
+        db.prepare("SELECT model_hash FROM model_activations ORDER BY id DESC LIMIT 1"),
+        ModelActivationRow.pick({ model_hash: true }),
+      );
+      return row?.model_hash ?? null;
+    },
 
     async getModelJson(hash) {
       const obj = await bucket.get(modelKey(hash));

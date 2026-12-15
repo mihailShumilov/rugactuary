@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { F1_FEATURES } from "./features";
@@ -232,5 +233,24 @@ describe("isotonic map", () => {
         expect(isotonic(c, hi)).toBeLessThanOrEqual(0.3);
       }),
     );
+  });
+});
+
+describe("baseline A of M1 as a rates model (ADR 012 §3)", () => {
+  const read = (f: string) =>
+    JSON.parse(readFileSync(new URL(`../../../docs/decisions/data/${f}/model.json`, import.meta.url), "utf8"));
+
+  it("predicts M1's own p_a and keeps its losses, the 90th percentile included", async () => {
+    const m1 = await loadModel(read("m1"));
+    const a = await loadModel(read("m1-a"));
+    for (const h of [24, 72, 168] as const)
+      for (const dex of ["pumpswap", "meteora-damm-v2"])
+        for (const offsetH of [1, 6, 24, 72]) {
+          const x = { h, dex, quote: "SOL", offsetH };
+          const want = predictHead(m1, { ...x, features: m1.features.map(() => 0) });
+          const got = predictHead(a, { ...x, features: [] });
+          expect([got.p, got.pA, got.pB]).toEqual([want.pA, want.pA, null]);
+          expect([got.lgd, got.lgdP90, got.survivorLoss]).toEqual([want.lgd, want.lgdP90, want.survivorLoss]);
+        }
   });
 });

@@ -27,6 +27,29 @@ export const BatchRow = z.object({
 export type BatchRow = z.infer<typeof BatchRow>;
 export type BatchKind = BatchRow["kind"];
 
+/** ADR 012 tables. */
+export const ModelBuildRow = z.object({
+  run_date: z.string(),
+  status: z.enum(["passed", "gate_failed", "no_split", "failed"]),
+  model_hash: Hex64.nullable(),
+  export_sha256: Hex64,
+  failures_json: z.string(),
+  created_at: Int,
+});
+export const ModelValidationRow = z.object({ model_hash: Hex64, scored_at: Int, report_json: z.string() });
+export const ModelActivationRow = z.object({
+  model_hash: Hex64,
+  prev_model_hash: Hex64,
+  activated_at: Int,
+  source: z.enum(["nightly", "manual"]),
+  reason: z.string().nullable(),
+});
+export type ModelRunRows = {
+  builds: z.infer<typeof ModelBuildRow>[];
+  validations: z.infer<typeof ModelValidationRow>[];
+  activations: z.infer<typeof ModelActivationRow>[];
+};
+
 export const PoolPredictionRow = z.object({
   id: z.string(),
   batch_id: BatchId,
@@ -125,6 +148,10 @@ export interface DataSource {
   confirmatoryResult(analysisAt: number): Promise<z.infer<typeof ConfirmatoryRow> | null>;
   /** Latest CoinGecko gate usage recorded by the engine's collect cron, or null. */
   latestGateUsage(): Promise<z.infer<typeof SnapshotRow> | null>;
+  /** Nightly builds, validation scores and activations (ADR 012), newest first. */
+  modelRuns(): Promise<ModelRunRows>;
+  /** Hash of the latest activation, or null while MODEL_HASH is still the active model. */
+  activatedModelHash(): Promise<string | null>;
   /** Raw `public/models/<hash>.json`, or null. */
   getModelJson(hash: string): Promise<string | null>;
   /** A small UTF-8 object of the PUBLIC bucket (e.g. the validation ledger and reports), or null. */

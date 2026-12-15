@@ -250,6 +250,15 @@ export function fixtureSource(load: () => Promise<FixtureTables>): DataSource {
       return (await load()).pack.files[key] ?? null;
     },
 
+    // The fixture pack predates the nightly pipeline (ADR 012).
+    async modelRuns() {
+      return { builds: [], validations: [], activations: [] };
+    },
+
+    async activatedModelHash() {
+      return null;
+    },
+
     async getModelJson(hash) {
       const t = await load();
       const m = t.pack.models[hash];

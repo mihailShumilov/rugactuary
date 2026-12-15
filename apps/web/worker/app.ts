@@ -23,6 +23,7 @@ import {
   Mode,
   ModelError,
   ModelResponse,
+  ModelRunsResponse,
   PoolProofs,
   type PredictionRecord,
   PredictionRecord as PredictionRecordSchema,
@@ -107,6 +108,24 @@ function sourceOf(env: WebBindings): DataSource {
   if (modeOf(env) === "fixtures") return fixtureSource(loadFixtureTables);
   if (!env.DB || !env.PUBLIC) throw new ApiFailure(503, "unavailable", "Storage bindings are not configured");
   return d1Source(env.DB, env.PUBLIC);
+}
+
+/** Active model per isolate, at most a minute old: it is a response header, so it must not cost a query each time. */
+let activeCache: { at: number; hash: string | null } | null = null;
+
+/** The latest activation (ADR 012), else the `MODEL_HASH` variable. A failed lookup is logged, never guessed. */
+async function activeModel(env: WebBindings): Promise<string | null> {
+  if (modeOf(env) === "fixtures") return env.MODEL_HASH ?? null;
+  if (activeCache && Date.now() - activeCache.at < 60_000) return activeCache.hash;
+  try {
+    const hash = (await sourceOf(env).activatedModelHash()) ?? env.MODEL_HASH ?? null;
+    activeCache = { at: Date.now(), hash };
+    return hash;
+  } catch (e) {
+    const error = e instanceof Error ? e.name : "unknown";
+    console.error(JSON.stringify({ level: "error", event: "api.active_model_failed", error }));
+    return null;
+  }
 }
 
 /**
@@ -273,7 +292,7 @@ app.use(
   async (c, next) => {
     await next();
     c.header("x-rug-actuary-mode", c.env.MODE);
-    c.header("x-model-hash", c.env.MODEL_HASH ?? "none");
+    c.header("x-model-hash", (await activeModel(c.env)) ?? "none");
   },
 );
 
@@ -582,6 +601,30 @@ async function gateUsage(source: DataSource, env: WebBindings): Promise<z.infer<
   return { available: true, as_of: u.computed_at, credits_total: u.credits_total, by_day: u.by_day };
 }
 
+/** Nightly model builds (ADR 012), failed ones included. */
+app.get("/api/model-runs", async (c) => {
+  const [rows, active, now] = await Promise.all([sourceOf(c.env).modelRuns(), activeModel(c.env), nowOf(c.env)]);
+  return send(
+    c,
+    ModelRunsResponse,
+    {
+      generated_at: now,
+      active_model_hash: active,
+      builds: rows.builds.map(({ failures_json, ...b }) => ({
+        ...b,
+        model_url: b.model_hash && `/public/models/${b.model_hash}.json`,
+        failures: z.array(z.string()).parse(JSON.parse(failures_json)),
+      })),
+      validations: rows.validations.map(({ report_json, ...v }) => ({
+        ...v,
+        report: z.record(z.string(), z.unknown()).parse(JSON.parse(report_json)),
+      })),
+      activations: rows.activations,
+    },
+    CACHE.short,
+  );
+});
+
 app.get("/api/status", async (c) => {
   const source = sourceOf(c.env);
   const base = baseUrl(c);
@@ -607,7 +650,7 @@ app.get("/api/status", async (c) => {
       // Fixtures set no MODEL_HASH: use the model of the latest commit batch, the one the track record shows.
       model_hash: Hex64.nullable()
         .catch(null)
-        .parse(c.env.MODEL_HASH ?? (modeOf(c.env) === "fixtures" ? (commit[0]?.model_hash ?? null) : null)),
+        .parse((await activeModel(c.env)) ?? (modeOf(c.env) === "fixtures" ? (commit[0]?.model_hash ?? null) : null)),
       generated_at: now,
       latest: {
         commit: commit[0] ? summary(commit[0], base, explorer) : null,

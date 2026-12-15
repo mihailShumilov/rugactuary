@@ -150,6 +150,8 @@ export const RatesModel = z.looseObject({
   kind: z.literal("rates"),
   rates: RatesTable,
   loss_head: LossHead.optional(),
+  /** M0 / M0.1 have none, so they give no tail loss; the baseline A model of ADR 012 carries M1's. */
+  lgd_p90: CohortTable.optional(),
 });
 export const LightgbmModel = z.looseObject({
   ...Trained,
@@ -408,7 +410,7 @@ function finiteP(p: number): number {
 
 export function predictHead(model: Model, x: HeadPredictionInput): HeadPrediction {
   const lgd = cohortValue(model.lgd, x.dex, x.quote);
-  const lgdP90 = model.kind === "rates" ? null : cohortValue(model.lgd_p90, x.dex, x.quote);
+  const lgdP90 = model.lgd_p90 === undefined ? null : cohortValue(model.lgd_p90, x.dex, x.quote);
   const survivorLoss = cohortValue(model.survivor_loss, x.dex, x.quote);
   const out = (p: number, pA: number | null, pB: number | null, cell: string | null): HeadPrediction => ({
     p,
