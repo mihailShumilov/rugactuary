@@ -71,8 +71,17 @@ describe("d1Source agrees with the fixture source on the same world", () => {
 
 describe("routes in live mode over D1 + R2", () => {
   it("track record equals the fixtures response (except mode)", async () => {
-    const live = TrackRecord.parse(await (await app.request("/api/track-record", {}, liveEnv)).json());
-    const fixtures = TrackRecord.parse(await (await app.request("/api/track-record", {}, { MODE: "fixtures" })).json());
+    // Live reads the wall clock, fixtures the pack's frozen time: pin the clock so time-dependent text agrees.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(t.pack.now * 1000);
+    let live: TrackRecord;
+    let fixtures: TrackRecord;
+    try {
+      live = TrackRecord.parse(await (await app.request("/api/track-record", {}, liveEnv)).json());
+      fixtures = TrackRecord.parse(await (await app.request("/api/track-record", {}, { MODE: "fixtures" })).json());
+    } finally {
+      vi.useRealTimers();
+    }
     // Live links its real signatures to an explorer; fixtures mode does not.
     const strip = (tr: TrackRecord) => ({
       ...tr,

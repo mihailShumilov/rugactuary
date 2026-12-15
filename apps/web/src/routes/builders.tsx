@@ -189,7 +189,8 @@ function BuildersPage() {
               Since 7 Dec the live model is M1, a first trained model (gradient-boosted trees) for the 24 h question,
               calibrated on only 5 surviving pools, so most pools get p ≥ 0.98. Its 72 h and 7-day answers are still
               base-rate placeholders. Before it, base-rate tables (M0, M0.1) scored about as well as the best constant
-              guess. Whether M1 beats the base rate is decided on the forward record on 15 Dec; current numbers are on
+              guess. On the pre-registered 15 Dec test M1 beat the base rate on the 24 h head (ΔBrier &minus;0.022, 95%
+              interval &minus;0.028 to &minus;0.015); it is not shown to beat a simple logistic baseline. Details are on
               the{" "}
               <Link to="/track-record" className="text-link underline underline-offset-2">
                 track record

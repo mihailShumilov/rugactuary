@@ -90,9 +90,11 @@ Protocol transaction: https://solscan.io/tx/3SQB1FSCw7wwm48GEigbePpMBFt48FNB9dKS
   actually done next to the number, and warns when the number has run low.
 - **A replacement that did not ship.** We built M3 on 12 Dec to fix those levels. It missed a release gate we had fixed
   two days earlier (4 calibrated levels, 5 needed), so M1 stays live. The failed model is published in the repo.
-- **The confirmatory test.** One test, registered on-chain before the first forecast. It runs once, at 15 Dec 00:00 UTC,
-  on 24 h forecasts that have resolved before then (the 24 h head is the registered fallback). The result will be
-  published verbatim on the track record page and in the README, whatever it is.
+- **The confirmatory test (ran 15 Dec 2026).** One test, registered on-chain before the first forecast. Verdict: the
+  model beats the base-rate baseline on the 24 h head (the registered fallback; the 72 h head had no trained model).
+  2,467 resolved forecasts from 1,935 pools: Brier 0.057 against 0.079, difference -0.022 (95% interval -0.028 to
+  -0.015). The result's hash is committed on Solana: https://solscan.io/tx/3JQ317CRZfLyVF27nnez31dj8SoB6sKTnsKuLQDJwAMzrnFUXYWk92Wz2zVzv7phjL2yhih8X8moVqExLgu5D4bC. It is not shown to beat the plain logistic baseline,
+  and about 92% of these pools die, so this is a narrow claim.
 
 **Links.**
 - Track record: https://rugactuary.com/track-record

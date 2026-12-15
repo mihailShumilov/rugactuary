@@ -78,7 +78,7 @@ function MethodPage() {
               <p>
                 The label is the state at the window end, not &ldquo;ever dead during the window&rdquo;: a pool that
                 collapses and then recovers before the end is labelled alive. The 72 h head is the primary evaluation
-                head. The 7-day head is the headline number, but before 15 Dec 2026 it has no out-of-sample validation.
+                head. The 7-day head is the headline number, but it has no out-of-sample validation.
               </p>
               <h3 className="font-bold">what counts as dead (label L1)</h3>
               <p>A pool is dead at the window end if any of these hold:</p>
@@ -200,6 +200,13 @@ function MethodPage() {
                 result is reported as a protocol failure.
               </p>
               <p>
+                <strong>Result (15 Dec 2026):</strong> M1 beats baseline A on the 24 h fallback head. The 72 h head had
+                no eligible rows. On 2,467 rows from 1,935 pools, M1&rsquo;s Brier is 0.057 against 0.079 for baseline
+                A, a difference of &minus;0.022 (95% interval &minus;0.028 to &minus;0.015). The hash of the stored
+                result is committed on-chain. This is the only comparison claim: M1 is not shown to beat the logistic
+                baseline B, and the 72 h and 7-day heads were never tested.
+              </p>
+              <p>
                 Live results are on the{" "}
                 <Link to="/track-record" className="text-link underline underline-offset-2">
                   track record
@@ -239,7 +246,7 @@ function MethodPage() {
             <Section id="limits" title="known limitations">
               <ul className="list-disc space-y-1 pl-5">
                 <li>M0&rsquo;s 72 h and 7-day heads are placeholders, not estimates.</li>
-                <li>The 7-day head has no out-of-sample validation before 15 Dec 2026.</li>
+                <li>The 7-day head has no out-of-sample validation.</li>
                 <li>Samples are small and the minimum-sample thresholds above apply.</li>
                 <li>The pilot cohort behind M0 deviates from label L1 in declared ways.</li>
                 <li>Scope is two DEXes with a reserve of at least $25,000.</li>

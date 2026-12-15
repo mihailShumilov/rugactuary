@@ -10,11 +10,13 @@ Entry for **Long Tail** (CoinGecko API x Superteam), Trading & Financial Markets
 - Demo with synthetic, labelled fixtures: <https://rug-actuary-web-fixtures.mschumilow.workers.dev>
 - Protocol, methodology, model cards: `docs/protocol.md`, `docs/methodology.md`, `docs/model-card-template.md`
 
-> Status: work in progress, last updated 9 Dec 2026. Nothing in this file is a result unless it cites a source
-> (`report.json` via `/api/track-record`, a committed batch, or a transaction). **No claim of accuracy or
-> calibration is made.** The live model is M1 (since 7 Dec), the first trained model, for the 24 h head only; its 72 h
-> and 7-day heads are base-rate placeholders. M2 was pre-declared for 9 Dec and was **not built**: its pre-declared
-> cut rule found no qualifying cuts (ADR 002 operations log), so M1 stays live until the 15 Dec test.
+> Status: last updated 15 Dec 2026. Nothing in this file is a result unless it cites a source
+> (`report.json` via `/api/track-record`, a committed batch, or a transaction). **The pre-registered confirmatory test
+> ran on 15 Dec 2026: M1 beats baseline A on the 24 h fallback head** (ΔBrier −0.022, 95% CI −0.028 to −0.015,
+> 2,467 rows from 1,935 pools; result hash committed on-chain). That is the only comparison claim made; M1 is not
+> shown to beat the logistic baseline B, and no general claim of accuracy is made. See "Confirmatory test result".
+> The live model is M1 (since 7 Dec), trained for the 24 h head only; its 72 h and 7-day heads are base-rate
+> placeholders.
 
 ### Live numbers (read from the public API on 9 Dec 2026, 22:10 UTC)
 
@@ -120,12 +122,12 @@ these before using any number:
   - **What follows.** As pre-declared, M3 is not committed on-chain, no other model is built before the 15 Dec test,
     and M1 stays live with the flaws listed here. The failed model is in `docs/decisions/data/m3/`.
   - A nightly retrain for after the test is pre-declared in ADR 012 (`docs/decisions/012-nightly-retrain.md`). It
-    is not deployed, and it releases nothing unless M1 beats baseline A in the 15 Dec test.
+    releases nothing unless M1 beats baseline A in the 15 Dec test; M1 did (see "Confirmatory test result").
 - The 72 h and 7-day heads are baseline A placeholders (base rates copied from the 24 h pilot), not estimates. On the
   10 Dec export no 72 h head can be trained even at the A4 minimums (52 survivals in total), so they stay placeholders
   past 15 Dec.
 - The validation fold is **empty**: M1 is "not yet evaluable" out of sample. Its forward track record so far is in
-  "Results" below; it is interim and descriptive, and only the 15 Dec test can support a comparison claim.
+  "Results" below; it is interim and descriptive. The 15 Dec confirmatory test, the only comparison claim, is reported under Results.
 - **M2 was not built.** It was pre-declared for 9 Dec 12:00 UTC with the same cut rule and at least 100 validation
   pools. Applied (late, at about 20:30 UTC) to the latest nightly export (8 Dec), the rule found no cuts: no
   calibration fold had 5 survivals while also leaving a train fold of at least 100 rows (best: 70 rows, 2 survivals).
@@ -247,7 +249,7 @@ forecast.
   else is descriptive.
 - **M0** is the frozen base-rate predictor (baseline A), built from a pilot cohort and frozen on 3 Dec (about
   20:05 UTC). **M0.1** (`3df0c0342c7e…`, 72 h table from the pilot 72 h labels, 7-day head a copy of it) replaced M0 for new records on 7 Dec 2026, one day late: the protocol set 6 Dec 16:00 UTC. Its `RA1|model` memo confirmed at 06:04:30 UTC on 7 Dec (slot 478478582, [tx](https://solscan.io/tx/4hgboArusjQWNWtG5qPuVDFP8nLLDLfGeG5mebyy39zNdfFfLBDxLj3hK9Sb6PtaAJnWRDRNGmNu8fcqU4eYhnEq)). The delay is a declared deviation, recorded in the hashed model card (`card.m01`, docs/decisions/data/m0.1/): the inputs depend only on windows closed before the cutoff, labels were fetched on 7 Dec, LGD and survivor loss are M0's unchanged. 819 records in 57 batches were committed under M0 between 6 Dec 16:00 UTC and the memo; they stay attributed to M0.
-  **M1** (`44d2bbbbf0ac…`, ADR 010, docs/decisions/data/m1/), the first trained model, replaced M0.1 for new records on 7 Dec 2026: LightGBM + isotonic for the 24 h head (train 202 rows, calibration 195 rows with 5 survivals, validation empty so "not yet evaluable"); its 72 h and 7-day heads are baseline A placeholders. Its `RA1|model` memo confirmed on 7 Dec (slot 478508939, [tx](https://solscan.io/tx/2MeZFYXRFSDsRLdjPKAtrZkgcdsyvCr9e4Ufg4PUG2zMUmn4pG9c3h8UPP8Cg2i5wQCDo8igMCJHH5e9d5qartKA)). Most pools get p = 0.999 (shown as ≥98%). M2, pre-declared for 9 Dec 12:00 UTC, was not built because its cut rule found no qualifying cuts (ADR 002 operations log). No trained 72 h head exists before 15 Dec, and protocol §7 (a) excludes heads that publish baseline A, so the 72 h test has no eligible rows and the confirmatory test will be the **24 h fallback** (or "not evaluable" if the eligible 24 h rows miss the minimum sample).
+  **M1** (`44d2bbbbf0ac…`, ADR 010, docs/decisions/data/m1/), the first trained model, replaced M0.1 for new records on 7 Dec 2026: LightGBM + isotonic for the 24 h head (train 202 rows, calibration 195 rows with 5 survivals, validation empty so "not yet evaluable"); its 72 h and 7-day heads are baseline A placeholders. Its `RA1|model` memo confirmed on 7 Dec (slot 478508939, [tx](https://solscan.io/tx/2MeZFYXRFSDsRLdjPKAtrZkgcdsyvCr9e4Ufg4PUG2zMUmn4pG9c3h8UPP8Cg2i5wQCDo8igMCJHH5e9d5qartKA)). Most pools get p = 0.999 (shown as ≥98%). M2, pre-declared for 9 Dec 12:00 UTC, was not built because its cut rule found no qualifying cuts (ADR 002 operations log). No trained 72 h head existed before 15 Dec, and protocol §7 (a) excludes heads that publish baseline A, so the 72 h test had no eligible rows and the confirmatory test ran as the **24 h fallback**. Result: see "Confirmatory test result" under Results.
 - A guard (ADR 009) stops the active model from reverting to a rates model, or a trained head from reverting to
   baseline A, before the analysis time; every committed `model.json` must verify or the result is reported as a
   protocol failure, not as "not evaluable".
@@ -365,8 +367,8 @@ test are described in `docs/methodology.md`; the binding text is `docs/protocol.
 ## Results
 
 Interim and descriptive (protocol section 7); read from `GET /api/track-record` on 12 Dec 2026, 07:45 UTC (nightly
-snapshot of 03:40 UTC). Nothing here is the confirmatory test, which runs once on 15 Dec 00:00 UTC, and nothing here
-supports a claim that a model beats a baseline. "Constant at observed rate" is the Brier of predicting the cell's own
+snapshot of 03:40 UTC). Nothing in this table is the confirmatory test (its result is below), and nothing in this
+table supports a claim that a model beats a baseline. "Constant at observed rate" is the Brier of predicting the cell's own
 observed death rate for every row, `d(1-d)`; it is computed after the fact from the same rows, so it is a reference a
 forecaster could not have used, not a published baseline. Brier: lower is better; 95% interval is the pool bootstrap.
 
@@ -395,12 +397,39 @@ by construction, so the two are not comparable.
 
 Reading it: these rows are dominated by deaths (about 91%), mostly inactivity (see "What dead means"), so a low Brier
 here mostly reflects how common death is in this population. M1's rows come from a few days of records (from 7 Dec),
-one regime, with only 153 survivals among 1,707 rows; the AUC and both intervals rest on those 153. None of this is the confirmatory test; it can turn out either way.
+one regime, with only 153 survivals among 1,707 rows; the AUC and both intervals rest on those 153. None of this is the confirmatory test.
 
-Confirmatory test (15 Dec 00:00 UTC, 24 h fallback as explained above): **not run yet when this was written
-(13 Dec 2026).** The engine runs it once, on 15 Dec from 03:25 UTC, stores the result and commits its hash on-chain. The
-result, with the interval and the sample size, appears at [rugactuary.com/track-record](https://rugactuary.com/track-record),
-whether the model beats baseline A or not. This README is updated after that.
+### Confirmatory test result (15 Dec 2026)
+
+**Verdict: M1 beats baseline A on the pre-registered test (24 h fallback head).** This is the one claim-bearing result
+of protocol P1 §7; everything else in this README is descriptive.
+
+| | |
+|---|---|
+| Analysis time | 2026-12-15 00:00 UTC (computed 03:25 UTC by the engine) |
+| Head | 24 h (fallback): the 72 h head had 0 eligible rows, because no trained 72 h head was ever committed |
+| Model hashes pooled | M1 `44d2bbbbf0ac…` (the only committed non-rates model) |
+| Sample | 2,467 rows from 1,935 pools; 2,259 deaths, 208 survivals; 0 unresolved, 0 dropped |
+| Brier, M1 | 0.0572 |
+| Brier, baseline A (committed `p_a`, same rows) | 0.0790 |
+| ΔBrier (M1 − A) | **−0.022**, 95% CI −0.028 to −0.015 (pool bootstrap, the wider of the two; commit-day bootstrap −0.028 to −0.016), 1,000 resamples, seed 20261203 |
+| Model files | every committed `model.json` verified against its hash; no order violations |
+| On-chain commit | memo `RA1|confirmatory|10ecc8a1e3fc…|at=1797292800`, slot 481660105, 03:35 UTC, [tx](https://solscan.io/tx/3JQ317CRZfLyVF27nnez31dj8SoB6sKTnsKuLQDJwAMzrnFUXYWk92Wz2zVzv7phjL2yhih8X8moVqExLgu5D4bC) |
+| Result hash | `10ecc8a1e3fce1003cd3e0b210557616610089f3d4c48bd3f1ed433450b5a5b9` = SHA-256 of the JCS of `confirmatory.result` in `GET /api/track-record` |
+
+What this does and does not show:
+
+- It shows that M1's 24 h probabilities, committed on-chain before each outcome, had a lower Brier score than the
+  frozen base-rate table on the same pools, by more than chance would explain under the pre-declared bootstrap.
+- It does **not** show that M1 beats the simpler logistic baseline B: the interim ΔBrier(M1 − B) interval above
+  includes zero. It says nothing about the 72 h or 7-day heads, which were never trained.
+- The population is about 92% deaths, mostly inactivity, and the rows come from about one week of one market
+  regime. A lower Brier here mostly means M1 separates the rare survivors from the rest better than a cell table.
+- It is not a trading result and does not mean the tool detects scams.
+
+Recompute it: fetch `/api/track-record`, take `confirmatory.result`, canonicalize it with JCS (RFC 8785), SHA-256 it,
+and compare with the memo of the transaction above. The live view is
+[rugactuary.com/track-record](https://rugactuary.com/track-record).
 
 ## Limitations
 
@@ -419,8 +448,9 @@ whether the model beats baseline A or not. This README is updated after that.
 - **Pilot deviations.** The M0 24 h table was estimated on a pilot cohort with declared deviations from L1
   (protocol section 5): narrower activity screen, `price_ref` from the latest price at capture, no majors
   denylist, one OHLCV attempt.
-- **Out-of-sample status:** M1 has 1,707 scored 24 h rows on its forward track record (interim, descriptive); the
-  confirmatory test runs on 15 Dec 00:00 UTC. If the model does not beat baseline A, this README will say so.
+- **Out-of-sample status:** on the pre-registered confirmatory test (15 Dec 2026, 24 h fallback head, 2,467 rows),
+  M1 beats baseline A (ΔBrier −0.022, 95% CI −0.028 to −0.015). It is not shown to beat baseline B, and the 72 h and
+  7-day heads were never tested.
 - **Population.** Only pools that megafilter lists at creation, on two DEXes, with reserve >= $25,000 and >= 20
   trades in 6 h. No Raydium or Orca. Out-of-scope tokens get no probability.
 - **Soft death is not a scam label.** Price, liquidity and inactivity rules only. A pool can die for benign reasons

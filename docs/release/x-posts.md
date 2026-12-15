@@ -221,3 +221,21 @@ Thread:
    > rate 0.082. The gap to logistic is within noise. Interim numbers, no win claimed.
 5. > Next: one test, registered on Solana before the first forecast, runs once at 15 Dec 00:00 UTC. We post the result
    > either way. 11,000+ forecasts committed before their outcomes. Data provided by CoinGecko.
+
+## Day 15 - confirmatory test result (15 Dec 2026)
+
+Numbers from `/api/track-record` `confirmatory.result` (computed 15 Dec 03:25 UTC) and the `RA1|confirmatory` memo
+(slot 481660105). Attach a screenshot of the confirmatory section of `/track-record`.
+
+Single post:
+
+> Rug Actuary for #LongTail: the one test we registered on Solana before our first forecast ran today. Verdict: the model beats the base rate on 24 h death odds. ΔBrier −0.022 (95% CI −0.028 to −0.015), 2,467 forecasts. rugactuary.com/track-record @coingecko_api @superteam
+
+Thread:
+
+1. > Rug Actuary for #LongTail with @coingecko_api and @superteam: the one test we registered on Solana before our first forecast ran today. Verdict, verbatim: the model beats baseline A (the base rate). rugactuary.com/track-record
+2. > The setup: protocol hashed on-chain 3 Dec. Every forecast committed on-chain before its outcome. On 15 Dec, compare the model's Brier score with the frozen base-rate table on the same forecasts. A win only if the whole 95% interval is below zero.
+3. > Result on 2,467 resolved 24 h forecasts from 1,935 pools: model 0.057, base rate 0.079 (lower is better). Difference −0.022, 95% CI −0.028 to −0.015. The 72 h head had no trained model, so the registered 24 h fallback ran.
+4. > What it does not show: the model is not shown to beat a plain logistic baseline. About 92% of these pools die, and the data is one week of one market. It prices risk; it does not detect scams.
+5. > Check it: the result's hash is in a Solana memo, so anyone can recompute it from /api/track-record. 14,800+ forecasts committed before their outcomes. Data provided by CoinGecko.
+   > https://solscan.io/tx/3JQ317CRZfLyVF27nnez31dj8SoB6sKTnsKuLQDJwAMzrnFUXYWk92Wz2zVzv7phjL2yhih8X8moVqExLgu5D4bC
