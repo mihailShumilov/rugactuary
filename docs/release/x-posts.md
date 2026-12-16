@@ -224,6 +224,8 @@ Thread:
 
 ## Day 15 - confirmatory test result (15 Dec 2026)
 
+Published 16 Dec 2026 (updated wording: "ran on 15 Dec", nightly retrain line): https://x.com/mschumilow/status/2133166294300266831
+
 Numbers from `/api/track-record` `confirmatory.result` (computed 15 Dec 03:25 UTC) and the `RA1|confirmatory` memo
 (slot 481660105). Attach a screenshot of the confirmatory section of `/track-record`.
 
