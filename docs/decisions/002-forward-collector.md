@@ -192,6 +192,15 @@ before use.
 
 ## Operations log
 
+### 16 Dec 2026: nightly retrain switched on; 16 Dec build missing
+
+ADR 012 code was merged and deployed on 15 Dec (~08:10 UTC, migration 0012 applied) with `RETRAIN_ENABLED` = `false`.
+The job's credentials (`RETRAIN_TOKEN` in the engine and in the `nightly-retrain` environment of the public repository,
+and `ENGINE_URL`) were not in place, so the pipeline was not switched on before the first scheduled run (16 Dec 04:20
+UTC). **The 16 Dec build is missing** (reason: pipeline not switched on); no model was fitted on the 16 Dec export.
+The credentials were set on 16 Dec (~11:45 UTC) and `RETRAIN_ENABLED` set to `true` in this commit. The first build is
+the 17 Dec export. The switch was not used to skip a night because of its result.
+
 ### 12 Dec 2026: M3 built once, failed its release gate, not committed
 
 M3 (ADR 011) was built at 07:45 UTC on the pre-declared 12 Dec export (sha256 `4ea41b9c…`), hash `d7c9a741d945…`. Its
