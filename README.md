@@ -5,6 +5,7 @@ stated horizon, the price of being wrong, and a position size that caps what you
 choice; it does not use the probability unless you also set an average-loss limit, see Sizing).
 
 Entry for **Long Tail** (CoinGecko API x Superteam), Trading & Financial Markets track.
+**Result (22 Dec 2026): 4th place** in the track ([submission](https://superteam.fun/earn/feed/submission/f73fd920-b844-4a16-89d9-7ccd4d94b672)).
 
 - Live: <https://rugactuary.com> (production, `MODE=live`)
 - Demo with synthetic, labelled fixtures: <https://rug-actuary-web-fixtures.mschumilow.workers.dev>

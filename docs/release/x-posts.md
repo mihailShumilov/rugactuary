@@ -241,3 +241,23 @@ Thread:
 4. > What it does not show: the model is not shown to beat a plain logistic baseline. About 92% of these pools die, and the data is one week of one market. It prices risk; it does not detect scams.
 5. > Check it: the result's hash is in a Solana memo, so anyone can recompute it from /api/track-record. 14,800+ forecasts committed before their outcomes. Data provided by CoinGecko.
    > https://solscan.io/tx/3JQ317CRZfLyVF27nnez31dj8SoB6sKTnsKuLQDJwAMzrnFUXYWk92Wz2zVzv7phjL2yhih8X8moVqExLgu5D4bC
+
+## Hackathon result - 4th place (22 Dec 2026)
+
+Published:
+
+- X: https://x.com/mschumilow/status/2135462051820839256
+- LinkedIn: https://www.linkedin.com/feed/update/urn:li:activity:7541227980891512833/
+
+Submission: https://superteam.fun/earn/feed/submission/f73fd920-b844-4a16-89d9-7ccd4d94b672. The 838 submissions figure is
+from the track's listing page on 22 Dec 2026.
+
+X draft (the published wording may differ):
+
+> 4th place for Rug Actuary in the Trading track of #LongTail, on a page showing 838 submissions 🎉
+>
+> It estimates the odds that a new Solana token is dead in 24 h. Every scored forecast goes on-chain before the outcome.
+>
+> Thanks @coingecko_api @superteam
+>
+> rugactuary.com
