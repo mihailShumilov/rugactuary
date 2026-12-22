@@ -100,7 +100,12 @@ used (about 98% of its rows died, mostly by inactivity, in a population far belo
 are baseline A placeholders), replaced M0.1 for new records on 7 Dec 2026 (memo slot 478508939,
 [tx](https://solscan.io/tx/2MeZFYXRFSDsRLdjPKAtrZkgcdsyvCr9e4Ufg4PUG2zMUmn4pG9c3h8UPP8Cg2i5wQCDo8igMCJHH5e9d5qartKA)). Its
 calibration fold had 5 survivals, so most pools get p = 0.999 (shown as ≥98%); its validation fold is empty ("not yet
-evaluable"). M2 (pre-declared for 9 Dec) was not built because its cut rule found no qualifying split. M3 was built on 12 Dec and not released because it failed its pre-declared gate (4 calibrated levels below 0.98; the gate needs 5). Every model
+evaluable"). M2 (pre-declared for 9 Dec) was not built because its cut rule found no qualifying split. M3 was built on 12 Dec and not released because it failed its pre-declared gate (4 calibrated levels below 0.98; the gate needs 5).
+
+**Nightly models.** Since 16 Dec 2026 the 24 h head is retrained once a day (cut rule `cal20pct`, ADR 012). A build that
+passes every gate is committed with a `RA1|model` memo and becomes the live model; every build is listed at
+`GET /api/model-runs`. The 72 h and 7-day heads stay baseline A placeholders. The confirmatory verdict of 15 Dec covers M1
+only, and a passed gate is not evidence of skill. Every model
 hash ever committed is listed in the report, including replaced ones.
 
 **No reverting.** Before the analysis time, no `rates` hash may be committed after the first non-rates hash, and no

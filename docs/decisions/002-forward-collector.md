@@ -192,6 +192,14 @@ before use.
 
 ## Operations log
 
+### 22 Dec 2026: correction, the 16 Dec build is not missing
+
+The 16 Dec entry below was written at about 11:45 UTC and says that the 16 Dec build is missing and that the first build is
+the 17 Dec export. That turned out to be wrong. GitHub started that day's scheduled run late, at 15:25 UTC, after the
+switch was on. It built `N-2026-12-16` (hash `7aeb1d1e2c8d…`) on the 16 Dec export; the build passed the gate and was
+activated at 15:26 UTC. So the first build is the 16 Dec export, as ADR 012 decision 4 declared, and every day from 16 to
+22 Dec has a build (`GET /api/model-runs`). The scheduled runs start about 6 to 11 hours after their 04:20 UTC slot.
+
 ### 16 Dec 2026: nightly retrain switched on; 16 Dec build missing
 
 ADR 012 code was merged and deployed on 15 Dec (~08:10 UTC, migration 0012 applied) with `RETRAIN_ENABLED` = `false`.
