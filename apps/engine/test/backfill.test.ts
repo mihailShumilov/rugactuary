@@ -537,6 +537,12 @@ describe("processBackfillPool", () => {
     const rows = await readGz(out.backfill.key);
     expect(rows.every((x) => x.source === "backfill" && x.s === x.t0 && x.model === null)).toBe(true);
     expect(rows.some((x) => x.status === "alive")).toBe(false);
+    // The page size changes neither the rows nor the hash of the file (6 rows: short, exact and single-row pages).
+    for (const size of [1, 3, 4]) {
+      const paged = await exportDataset(env.DB, env.RAW, now, size);
+      expect(paged.backfill).toEqual(out.backfill);
+      expect(await readGz(paged.backfill.key)).toEqual(rows);
+    }
     const r0 = rows[0];
     expect(r0?.source === "backfill" && [r0.status, r0.provenance.status_pi, r0.provenance.strict_l1]).toEqual([
       "unresolvable",
@@ -799,6 +805,50 @@ describe("forward rows in the export", () => {
     expect(out).toMatchObject({ forward: { rows: 1 }, skipped: {} });
     const [row] = await readGz(out.forward.key);
     expect(row).toMatchObject({ source: "forward", s, e, status: "dead", loss_frac: 0.95, p_a: 0.2 });
+
+    // Pages: six records, one with a bad outcome record, one whose resolve batch is still pending. Every page size
+    // gives the same rows in id order, the same hash and the same skip count.
+    await env.DB.prepare(
+      "INSERT INTO batches (batch_id, kind, created_at, n, memo, status, block_time) VALUES ('r-late', 'resolve', ?, 1, 'm', 'pending', NULL)",
+    )
+      .bind(s + 30 * H)
+      .run();
+    const clones = ["p1", "p2", "p3", "p4", "p5"].map((x) => predictionId(`c-test-${x}`, pool, 24));
+    await env.DB.batch(
+      clones.flatMap((cid, i) => [
+        env.DB.prepare(
+          `INSERT INTO predictions (id, batch_id, pool_address, t0, offset_h, h, status, model_hash, feature_version,
+             label_version, p_death, el_frac, lgd, price_t0, reserve_t0, record_jcs, leaf_hash)
+           SELECT ?, batch_id, pool_address, t0, offset_h, h, status, model_hash, feature_version, label_version, p_death,
+             el_frac, lgd, price_t0, reserve_t0, record_jcs, leaf_hash FROM predictions WHERE id = ?`,
+        ).bind(cid, id),
+        env.DB.prepare(
+          `INSERT INTO outcomes (prediction_id, label_version, h, status, died, death_reason, end_price_ratio, resolved_at,
+             resolve_batch_id, record_jcs) VALUES (?, 'L1', 24, 'dead', 1, 'price', 0.05, ?, ?, ?)`,
+        ).bind(
+          cid,
+          s + 30 * H,
+          i === 3 ? "r-late" : "r-test",
+          // The second clone keeps the original record, which names another prediction.
+          i === 1 ? outcome(s + 5 * H) : outcome(s + 5 * H).replace(id, cid),
+        ),
+      ]),
+    );
+    const whole = await exportDataset(env.DB, env.RAW, realNow());
+    const wholeRows = await readGz(whole.forward.key);
+    expect(wholeRows.map((r) => r.prediction_id)).toEqual([clones[0], clones[2], clones[4], id]);
+    expect(whole.skipped).toEqual({ "forward:bad_outcome_record": 1 });
+    for (const size of [1, 2, 5]) {
+      const paged = await exportDataset(env.DB, env.RAW, realNow(), size);
+      expect(paged).toEqual(whole);
+      expect(await readGz(paged.forward.key)).toEqual(wholeRows);
+    }
+    await env.DB.batch(
+      clones.flatMap((cid) => [
+        env.DB.prepare("DELETE FROM outcomes WHERE prediction_id = ?").bind(cid),
+        env.DB.prepare("DELETE FROM predictions WHERE id = ?").bind(cid),
+      ]),
+    );
 
     // An outcome record whose death lies outside [s, e] belongs to another window: refused.
     await env.DB.prepare("UPDATE outcomes SET record_jcs = ? WHERE prediction_id = ?")

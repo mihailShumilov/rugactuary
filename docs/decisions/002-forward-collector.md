@@ -192,6 +192,18 @@ before use.
 
 ## Operations log
 
+### 28 Dec 2026: no dataset export since 26 Dec; 26 and 27 Dec builds missing
+
+- **What happened:** the 03:25 UTC cron wrote no export on 26, 27 and 28 Dec (last one: `2026-12-25`, 22,579 rows). The
+  retrain job stopped each day with "no dataset export", as ADR 012 decision 4 requires. **The 26 and 27 Dec builds are
+  missing.** `N-2026-12-25` stayed active; collecting, committing and resolving were not affected. It was noticed on
+  28 Dec at 13:15 UTC, because nothing alerts on a missing export.
+- **Probable cause:** the export held every row, its parsed objects and the whole JSONL text in memory at once. On 28 Dec
+  the stored JSON alone was about 50 MB for 27,556 records, and a Worker has 128 MB. The Worker logs of those nights were
+  not read, so this is not confirmed.
+- **Fix:** the export reads 1,000 rows at a time and streams them into gzip and SHA-256. Row content, order and hash rule
+  are unchanged, so `F1`, `L1` and the row format keep their versions.
+
 ### 22 Dec 2026: correction, the 16 Dec build is not missing
 
 The 16 Dec entry below was written at about 11:45 UTC and says that the 16 Dec build is missing and that the first build is
