@@ -203,6 +203,10 @@ before use.
   not read, so this is not confirmed.
 - **Fix:** the export reads 1,000 rows at a time and streams them into gzip and SHA-256. Row content, order and hash rule
   are unchanged, so `F1`, `L1` and the row format keep their versions.
+- **Result (28 Dec):** deployed at about 13:20 UTC. The export was started by hand at 13:22 UTC: 27,556 rows (sha256
+  `2831c0ea…`), and all 22,579 rows of the 25 Dec export are in it unchanged. The job was then started by hand at 13:32 UTC,
+  because that day's scheduled run had already failed. `N-2026-12-28` (hash `b1db11a4b37f…`) passed the gate and was
+  activated, so 28 Dec has a build.
 
 ### 22 Dec 2026: correction, the 16 Dec build is not missing
 
