@@ -192,6 +192,14 @@ before use.
 
 ## Operations log
 
+### 30 Dec 2026: credit hard cap raised from 400k to 480k
+
+- **Why:** the gate compares `CG_CREDIT_HARD_CAP` with the lifetime credit total. At 10:45 UTC the total was 388,525 and
+  29 Dec used 14,119, so the cap would have been reached early on 31 Dec. The gate would then refuse every call, and due
+  decision points would be skipped for good (reason `budget`).
+- **Change:** the cap is 480,000 of the 500,000 credits budgeted for the hackathon key (BUILD_SPEC §6.3). Nothing else
+  in the collector changes. The key itself still expires on 31 Dec.
+
 ### 28 Dec 2026: no dataset export since 26 Dec; 26 and 27 Dec builds missing
 
 - **What happened:** the 03:25 UTC cron wrote no export on 26, 27 and 28 Dec (last one: `2026-12-25`, 22,579 rows). The

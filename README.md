@@ -347,7 +347,7 @@ The client registry has more entries (pool, top holders, wallet balances, `oncha
 are defined and tested but not called by the engine, and spend no credits.
 
 Budgets: credits are budgeted per category (probe, collector, resolver, ui, backfill) with a hard cap
-(`CG_CREDIT_HARD_CAP` 400,000), a daily soft cap (`CG_DAILY_SOFT_CAP` 30,000), a per-minute limit and a reserve kept
+(`CG_CREDIT_HARD_CAP` 480,000; 400,000 until 30 Dec 2026), a daily soft cap (`CG_DAILY_SOFT_CAP` 30,000), a per-minute limit and a reserve kept
 for judging. Observed collector spend (`/api/status`, 22 Dec 19:53 UTC): 3,106 credits on 3 Dec, 14,612 on 4 Dec, 10,932 on 5 Dec, 12,481 on 6 Dec,
 13,025 on 7 Dec, 13,716 on 8 Dec, 13,431 on 9 Dec, and 11,694 to 14,525 per day from 10 to 21 Dec. In total 265,922 credits since 2 Dec, all categories (`/api/status`, 22 Dec 19:53 UTC; the pre-launch estimate in ADR 002 was about 7,100 per day). Live figures are on `/status`.
 

@@ -309,7 +309,7 @@ Rules:
   "durable_objects": { "bindings": [{ "name": "CG_GATE", "class_name": "CoinGeckoGate" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CoinGeckoGate"] }],
   "workflows": [{ "name": "backfill", "binding": "BACKFILL", "class_name": "BackfillWorkflow" }],
-  "vars": { "MODE": "live", "CG_RPM_LIMIT": "450", "CG_CREDIT_HARD_CAP": "400000", "CG_DAILY_SOFT_CAP": "30000" }
+  "vars": { "MODE": "live", "CG_RPM_LIMIT": "450", "CG_CREDIT_HARD_CAP": "480000", "CG_DAILY_SOFT_CAP": "30000" }
 }
 ```
 
@@ -403,7 +403,7 @@ Not used in v1 (keep out of scope unless time remains): derivatives, treasuries,
 | Resolver | 10k | batch price checks + OHLCV at maturity |
 | On-demand UI (dev + demo + public) | 70k | cached 5 min; per-IP limits |
 | **Judging reserve (16–22 Dec)** | **120k** | must not be touched before 15 Dec |
-| Hard cap | 400k | gate refuses beyond this; remaining 100k is safety margin |
+| Hard cap | 480k | gate refuses beyond this (lifetime total); 400k until 30 Dec 2026, raised so collection lasts until the key expires; remaining 20k is safety margin |
 
 The gate keeps per-day and per-category counters:
 - categories: `probe`, `backfill`, `collector`, `resolver`, `ui`;
