@@ -250,14 +250,102 @@ export function quantileSorted(xs: readonly number[], q: number): number {
 }
 
 export type Ci = { lo: number; hi: number; valid: number };
-export type BootstrapStat = (rows: readonly EvalRow[]) => number;
+export type BootstrapStat = ((rows: readonly EvalRow[]) => number) & {
+  /**
+   * Optional faster form for the bootstrap: called once with all rows, returns a statistic for samples drawn from
+   * them (same row objects, repeats allowed). It must return exactly what the plain form returns.
+   */
+  prepare?: (all: readonly EvalRow[]) => (sample: readonly EvalRow[]) => number;
+};
+
+/**
+ * Resolved rows sorted once by (p, id), and a function that counts how often a sample draws each of them. Copies of
+ * a row are interchangeable, so walking the counts in this order equals sorting the sample, without the sort.
+ */
+function drawCounter(all: readonly EvalRow[]) {
+  const sorted = all
+    .filter((r) => r.status !== "unresolvable")
+    .sort((a, b) => a.p - b.p || compareUtf8(a.id, b.id))
+    .map((row) => ({ row, p: row.p, y: yOf(row) }));
+  const rankOf = new Map(sorted.map((s, i) => [s.row, i]));
+  const count = (sample: readonly EvalRow[]): { counts: Uint32Array; n: number } => {
+    const counts = new Uint32Array(sorted.length);
+    let n = 0;
+    for (const r of sample) {
+      const i = rankOf.get(r);
+      if (i === undefined) continue; // unresolvable
+      counts[i] = (counts[i] ?? 0) + 1;
+      n++;
+    }
+    return { counts, n };
+  };
+  return { sorted, count };
+}
+
+/** `expectedCalibrationError` of a sample, in the same order of float operations. */
+function prepareEce(all: readonly EvalRow[]): (sample: readonly EvalRow[]) => number {
+  const { sorted, count } = drawCounter(all);
+  return (sample) => {
+    const { counts, n } = count(sample);
+    if (n === 0) return Number.NaN;
+    const q = Math.floor(n / ECE_BINS);
+    const extra = n % ECE_BINS;
+    let ece = 0;
+    let bin = 0;
+    let size = q + (extra > 0 ? 1 : 0);
+    let filled = 0;
+    let sumP = 0;
+    let sumY = 0;
+    for (const [i, { p, y }] of sorted.entries()) {
+      for (let c = counts[i] ?? 0; c > 0; c--) {
+        sumP += p;
+        sumY += y;
+        if (++filled < size) continue;
+        ece += (size / n) * Math.abs(sumP / size - sumY / size);
+        bin++;
+        size = q + (bin < extra ? 1 : 0);
+        filled = 0;
+        sumP = 0;
+        sumY = 0;
+      }
+    }
+    return ece;
+  };
+}
+
+/** `rocAuc` of a sample (ranks are integers or halves, so the sums are exact). */
+function prepareAuc(all: readonly EvalRow[]): (sample: readonly EvalRow[]) => number {
+  const { sorted, count } = drawCounter(all);
+  return (sample) => {
+    const { counts, n } = count(sample);
+    let pos = 0;
+    let rankSumPos = 0;
+    let before = 0;
+    for (let i = 0; i < sorted.length; ) {
+      const p = sorted[i]?.p;
+      let tied = 0;
+      let tiedPos = 0;
+      for (; i < sorted.length && sorted[i]?.p === p; i++) {
+        const c = counts[i] ?? 0;
+        tied += c;
+        if (sorted[i]?.y === 1) tiedPos += c;
+      }
+      rankSumPos += tiedPos * (before + (tied + 1) / 2);
+      pos += tiedPos;
+      before += tied;
+    }
+    const neg = n - pos;
+    if (pos === 0 || neg === 0) return Number.NaN;
+    return (rankSumPos - (pos * (pos + 1)) / 2) / (pos * neg);
+  };
+}
 
 /** Bootstrapped by default: model metrics and the paired ΔBrier against baselines A and B. */
 export const DEFAULT_BOOTSTRAP_STATS: Readonly<Record<string, BootstrapStat>> = {
   brier: (rows) => brierScore(scoredRows(rows)),
   log_loss: (rows) => logLoss(scoredRows(rows)),
-  auc: (rows) => rocAuc(scoredRows(rows)),
-  ece: (rows) => expectedCalibrationError(scoredRows(rows)),
+  auc: Object.assign((rows: readonly EvalRow[]) => rocAuc(scoredRows(rows)), { prepare: prepareAuc }),
+  ece: Object.assign((rows: readonly EvalRow[]) => expectedCalibrationError(scoredRows(rows)), { prepare: prepareEce }),
   delta_brier_a: (rows) => pairedDelta(rows, (r) => r.pA).delta,
   delta_brier_b: (rows) => pairedDelta(rows, (r) => r.pB).delta,
 };
@@ -285,7 +373,7 @@ export function groupedBootstrapCi(
     else groups.set(k, [r]);
   }
   const keys = [...groups.keys()].sort(compareUtf8);
-  const entries = Object.entries(stats);
+  const entries = Object.entries(stats).map(([n, f]) => [n, f.prepare?.(rows) ?? f] as const);
   const draws = new Map<string, number[]>(entries.map(([n]) => [n, []]));
   if (keys.length > 0) {
     const rand = mulberry32(opts.seed ?? BOOTSTRAP_SEED);
@@ -328,18 +416,26 @@ export function reliabilityBinCis(
     for (const r of sorted.slice(at, at + size)) binOf.set(r.id, b);
     at += size;
   });
+  // Every bin's rate comes from one pass over the sample; the bins of a replicate share the same sample array.
+  let last: readonly EvalRow[] | null = null;
+  let rates: number[] = [];
+  const ratesOf = (sample: readonly EvalRow[]): number[] => {
+    if (sample === last) return rates;
+    const n = new Array<number>(sizes.length).fill(0);
+    const deaths = new Array<number>(sizes.length).fill(0);
+    for (const r of sample) {
+      const b = r.status === "unresolvable" ? undefined : binOf.get(r.id);
+      if (b === undefined) continue;
+      n[b] = (n[b] ?? 0) + 1;
+      deaths[b] = (deaths[b] ?? 0) + yOf(r);
+    }
+    last = sample;
+    rates = n.map((k, b) => (k === 0 ? Number.NaN : (deaths[b] ?? 0) / k));
+    return rates;
+  };
   const stats: Record<string, BootstrapStat> = {};
   sizes.forEach((_, b) => {
-    stats[`bin${b}`] = (sample) => {
-      let n = 0;
-      let y = 0;
-      for (const r of sample) {
-        if (r.status === "unresolvable" || binOf.get(r.id) !== b) continue;
-        n++;
-        y += yOf(r);
-      }
-      return n === 0 ? Number.NaN : y / n;
-    };
+    stats[`bin${b}`] = (sample) => ratesOf(sample)[b] ?? Number.NaN;
   });
   const cis = groupedBootstrapCi(rows, groupOf, stats, opts);
   return sizes.map((_, b) => cis[`bin${b}`] ?? null);

@@ -4,6 +4,7 @@ import { MetricsSnapshot } from "./api-types";
 import {
   buildMetricsSnapshot,
   cellMetrics,
+  DEFAULT_BOOTSTRAP_STATS,
   type EvalRow,
   equalMassBins,
   expectedCalibrationError,
@@ -253,6 +254,26 @@ describe("bootstrap", () => {
       { resamples: 20 },
     );
     expect(one.brier?.lo).toBeCloseTo(one.brier?.hi as number, 12);
+  });
+
+  it("property: the prepared AUC and ECE equal the plain ones exactly on any resample", () => {
+    const status = fc.constantFrom<EvalRow["status"]>("dead", "alive", "unresolvable");
+    const p = fc.oneof(fc.constantFrom(0.999, 0.5), fc.double({ min: 0, max: 1, noNaN: true }));
+    fc.assert(
+      fc.property(
+        fc.array(fc.record({ p, status }), { minLength: 1, maxLength: 60 }),
+        fc.array(fc.nat(), { maxLength: 150 }),
+        (specs, picks) => {
+          const rows = specs.map((s, i) => row((i * 37) % 1000, s.p, s.status));
+          const sample = picks.map((k) => rows[k % rows.length] as EvalRow);
+          for (const name of ["auc", "ece"] as const) {
+            const stat = DEFAULT_BOOTSTRAP_STATS[name];
+            expect(stat?.prepare?.(rows)(sample)).toBe(stat?.(sample));
+          }
+        },
+      ),
+      { numRuns: 500 },
+    );
   });
 
   it("empty input gives null intervals", () => {

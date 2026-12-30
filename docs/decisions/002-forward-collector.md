@@ -192,6 +192,17 @@ before use.
 
 ## Operations log
 
+### 30 Dec 2026: nightly metrics snapshot missing; bootstrap made faster
+
+- **What happened:** the `40 3 * * *` cron stored no nightly snapshot on 30 Dec. The site keeps showing the intervals of
+  29 Dec 03:40 UTC. Hourly snapshots, the dataset export, committing and resolving were not affected.
+- **Probable cause:** the 300 s CPU limit. The rows scored over all cells grew from 11,488 on 12 Dec to 56,766 on 29 Dec,
+  and each nightly model adds cells. The Worker logs were not read, so this is not confirmed.
+- **Fix:** inside the bootstrap, AUC and ECE sort the rows once and count draws instead of sorting every replicate, and
+  the reliability bins share one pass. On synthetic data the whole snapshot is byte-identical to the old code and about
+  2.5 times faster. The seed, resamples and definitions are unchanged. The work still grows with every nightly model.
+- **To check:** the 31 Dec 03:40 UTC snapshot.
+
 ### 30 Dec 2026: credit hard cap raised from 400k to 480k
 
 - **Why:** the gate compares `CG_CREDIT_HARD_CAP` with the lifetime credit total. At 10:45 UTC the total was 388,525 and
