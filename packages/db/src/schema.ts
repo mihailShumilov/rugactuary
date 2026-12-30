@@ -71,7 +71,12 @@ export const decisionPoints = sqliteTable(
     jobErrors: integer("job_errors").notNull().default(0), // PoolJob errors (gate-wait retries not counted)
     jobCredits: integer("job_credits").notNull().default(0), // CoinGecko calls spent by PoolJob runs (all attempts)
   },
-  (t) => [primaryKey({ columns: [t.poolAddress, t.offsetH] }), index("decision_points_due_idx").on(t.status, t.dueAt)],
+  (t) => [
+    primaryKey({ columns: [t.poolAddress, t.offsetH] }),
+    index("decision_points_due_idx").on(t.status, t.dueAt),
+    // Covers the skip-reason counts of /api/track-record: most rows are skipped, so row lookups read the whole table.
+    index("decision_points_status_reason_idx").on(t.status, t.reason),
+  ],
 );
 
 export const features = sqliteTable(

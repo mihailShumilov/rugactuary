@@ -301,7 +301,9 @@ app.onError((err, c) => {
     c.header("cache-control", CACHE.none);
     return c.json({ error: { code: err.code, message: err.message } }, err.status);
   }
-  console.error(JSON.stringify({ level: "error", event: "api.error", path: c.req.path, error: err.name }));
+  // Only D1 messages are logged: other errors (e.g. a failed upstream fetch) may carry a URL with a key.
+  const message = err.message.startsWith("D1_") ? err.message.slice(0, 200) : undefined;
+  console.error(JSON.stringify({ level: "error", event: "api.error", path: c.req.path, error: err.name, message }));
   c.header("cache-control", CACHE.none);
   return c.json({ error: { code: "internal", message: "Internal error" } }, 500);
 });

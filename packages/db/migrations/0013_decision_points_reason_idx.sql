@@ -1,0 +1,1 @@
+CREATE INDEX `decision_points_status_reason_idx` ON `decision_points` (`status`,`reason`);
