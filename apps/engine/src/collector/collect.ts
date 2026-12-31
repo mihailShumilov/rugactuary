@@ -449,7 +449,7 @@ async function observe(d: CollectDeps, rows: { pool: string; e: number }[], kind
 // ---------------- 4. sweep ----------------
 
 /** Queued points whose job never finished: past the send deadline they can never be committed. */
-export async function sweepStale(d: CollectDeps): Promise<number> {
+export async function sweepStale(d: Pick<CollectDeps, "db" | "now">): Promise<number> {
   const res = await d.db
     .prepare(
       "UPDATE decision_points SET status = 'skipped', reason = 'job_timeout' WHERE status = 'queued' AND t0 + ? < ?",
@@ -457,6 +457,24 @@ export async function sweepStale(d: CollectDeps): Promise<number> {
     .bind(QUEUED_STALE_S, d.now())
     .run();
   return res.meta.changes ?? 0;
+}
+
+/**
+ * Tick while the CoinGecko key is rejected: no call, but overdue points are still closed as `late` (protocol P1 §2), as
+ * the normal tick would. Otherwise they would pile up and, being oldest first, block live points after the key is back.
+ */
+export async function outageTick(
+  d: Pick<CollectDeps, "db" | "now" | "modelHash">,
+): Promise<{ late: number; swept: number }> {
+  const late = await d.db
+    .prepare(
+      `UPDATE decision_points SET status = 'skipped', reason = 'late', model_hash = ?1
+       WHERE status = 'pending' AND rowid IN (
+         SELECT rowid FROM decision_points WHERE status = 'pending' AND due_at < ?2 ORDER BY due_at LIMIT ${DUE_LIMIT})`,
+    )
+    .bind(d.modelHash, d.now() - LATE_AFTER_S)
+    .run();
+  return { late: late.meta.changes ?? 0, swept: await sweepStale(d) };
 }
 
 export async function collectTick(d: CollectDeps): Promise<CollectSummary> {

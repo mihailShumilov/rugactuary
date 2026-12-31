@@ -302,10 +302,10 @@ describe("GET /api/models/:hash", () => {
 });
 
 describe("GET /api/status", () => {
-  it("is no-store and reports the gate as unavailable offline", async () => {
+  it("is cached for a minute and reports the gate as unavailable offline", async () => {
     const res = await get("/api/status");
     expect(res.status).toBe(200);
-    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("cache-control")).toBe("public, max-age=60");
     const s = StatusResponse.parse(await res.json());
     expect(s.gate).toEqual({ available: false, reason: "fixtures mode" });
     expect(s.latest.commit?.kind).toBe("commit");

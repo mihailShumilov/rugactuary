@@ -445,3 +445,23 @@ export const modelActivations = sqliteTable("model_activations", {
   source: text("source", { enum: ["nightly", "manual"] }).notNull(),
   reason: text("reason"), // required by the admin route; null for the nightly job
 });
+
+/**
+ * Periods in which CoinGecko rejected our key (or none was set). A row with `ended_at` null is an outage in progress:
+ * the engine stops collecting and the site serves `replay`. Kept as history: windows that closed inside an outage have
+ * no reserve observation, which matters when outcomes are analysed.
+ */
+export const cgKeyOutages = sqliteTable("cg_key_outages", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  startedAt: integer("started_at").notNull(),
+  lastCheckedAt: integer("last_checked_at").notNull(),
+  endedAt: integer("ended_at"),
+  reason: text("reason").notNull(), // "missing_key" | "http_<status>"
+});
+
+/** Counts for the public pages, recomputed about hourly by the engine (see `aggregates.ts`). One row, id = 1. */
+export const webAggregates = sqliteTable("web_aggregates", {
+  id: integer("id").primaryKey(),
+  computedAt: integer("computed_at").notNull(),
+  json: text("json").notNull(),
+});

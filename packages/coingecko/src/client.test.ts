@@ -63,6 +63,23 @@ describe("createCoinGeckoClient", () => {
     await expect(c2.request("dexesList", {}, { category: "probe" })).rejects.toBeInstanceOf(AuthError);
   });
 
+  it("raises AuthError for key error codes under any 4xx status, and only for those", async () => {
+    for (const [status, code] of [
+      [400, 10010],
+      [400, 10011],
+      [403, 10005],
+      [429, 10002],
+    ] as const) {
+      const body = () => json({ status: { error_code: code, error_message: "x" } }, status);
+      const { client } = setup(mockFetch(body(), body(), body(), body(), body()));
+      const e = await client.request("dexesList", {}, { category: "probe" }).catch((x: unknown) => x);
+      expect(e).toBeInstanceOf(AuthError);
+      expect((e as AuthError).status).toBe(status);
+    }
+    const { client } = setup(mockFetch(json({ status: { error_code: 400 } }, 400)));
+    await expect(client.request("dexesList", {}, { category: "probe" })).rejects.toBeInstanceOf(CoinGeckoHttpError);
+  });
+
   it("stops at the gate's credit cap", async () => {
     const gate = new LocalGate(450, 1);
     const { client } = setup(mockFetch(json({}), json({})), gate);

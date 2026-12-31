@@ -83,6 +83,7 @@ import {
   TokenPack,
   type TokenSource,
 } from "./data/token-source";
+import { cachedValue, edgeCached } from "./edge-cache";
 
 export type TokenBindings = {
   MODE: string;
@@ -468,7 +469,11 @@ function resolvedHeads(rows: readonly ResolvedRow[]): { key: string; head: Resol
 
 function curvesOf(rows: readonly ResolvedRow[]): CohortCurve[] {
   const byKey = new Map<string, ResolvedHead[]>();
-  for (const { key, head } of resolvedHeads(rows)) byKey.set(key, [...(byKey.get(key) ?? []), head]);
+  for (const { key, head } of resolvedHeads(rows)) {
+    const heads = byKey.get(key);
+    if (heads) heads.push(head);
+    else byKey.set(key, [head]);
+  }
   return [...byKey]
     .map(([key, heads]) => {
       const obs = kmObservationsFromHeads(heads);
@@ -477,6 +482,11 @@ function curvesOf(rows: readonly ResolvedRow[]): CohortCurve[] {
     })
     .sort((a, b) => b.n - a.n || a.key.localeCompare(b.key));
 }
+
+/** Curves over every resolved forecast. Outcomes arrive once an hour, and reading all rows is heavy for D1. */
+const CURVES_TTL_S = 3_600;
+const cohortCurves = (c: C, source: TokenSource): Promise<CohortCurve[]> =>
+  cachedValue(c, c.env.MODE, "cohort-curves", CURVES_TTL_S, async () => curvesOf(await source.resolved()));
 
 // ---------- report ----------
 
@@ -491,6 +501,7 @@ const solscan = (sig: string) => `https://solscan.io/tx/${sig}`;
 
 async function buildReport(
   source: TokenSource,
+  curves: () => Promise<CohortCurve[]>,
   ctx: Ok,
   mint: string,
   base: string,
@@ -547,8 +558,7 @@ async function buildReport(
     offsetH: first.offset_h as 1 | 6 | 24 | 72,
   });
   const tier = reserveTier(rec72.reserve_t0);
-  const resolved = await source.resolved();
-  const curve = key === null ? null : (curvesOf(resolved).find((c) => c.key === key) ?? null);
+  const curve = key === null ? null : ((await curves()).find((c) => c.key === key) ?? null);
 
   // Drivers (BUILD_SPEC §8): rates models have no feature drivers, they show the cell used.
   let drivers: DriversView;
@@ -562,7 +572,7 @@ async function buildReport(
   } else if (ctx.features === null) {
     drivers = { kind: "insufficient", caveat: DRIVERS_CAVEAT, note: "The committed feature vector is not available." };
   } else {
-    const rows = (await source.driverRows(lossHead)).filter(
+    const rows = (await source.driverRows(lossHead, ctx.pool.dex_id, ctx.pool.quote_kind)).filter(
       (r) => r.dex === ctx.pool.dex_id && r.quote === ctx.pool.quote_kind && reserveTier(r.reserve_t0) === tier,
     );
     const parse = (j: string): FeatureRow => FeatureJson.catch({}).parse(JSON.parse(j));
@@ -745,7 +755,17 @@ tokenApp.get("/api/token/:mint", async (c) => {
   const now = nowS();
   let body: unknown;
   if (ctx.kind === "ok")
-    body = await buildReport(source, ctx, mint, baseUrl(c), now, modeOf(c), committerOf(c), await asOfFor(c.env, now));
+    body = await buildReport(
+      source,
+      () => cohortCurves(c, source),
+      ctx,
+      mint,
+      baseUrl(c),
+      now,
+      modeOf(c),
+      committerOf(c),
+      await asOfFor(c.env, now),
+    );
   else {
     const pool = {
       address: ctx.pool.pool_address,
@@ -805,42 +825,48 @@ const LATEST_ROWS = 12;
 tokenApp.get("/api/latest", async (c) => {
   if (Object.keys(c.req.query()).length > 0)
     throw new ApiFailure(400, "bad_request", "This endpoint takes no query parameters.");
-  const source = await sourceOf(c.env);
-  const snap = await source.latest(LATEST_ROWS);
-  const placeholders = new Map<string, { h72: string | null; lead24: boolean }>();
-  for (const r of snap.rows) {
-    if (r.model_hash === null || placeholders.has(r.model_hash)) continue;
-    const model = await modelFor(source, r.model_hash);
-    const ph = model ? cardPlaceholders(model) : {};
-    placeholders.set(r.model_hash, { h72: ph["72"] ?? null, lead24: ph["72"] !== undefined && ph["24"] === undefined });
-  }
-  const shown = (r: (typeof snap.rows)[number]) => {
-    const m = r.model_hash === null ? undefined : placeholders.get(r.model_hash);
-    if (m?.lead24 && r.p_24 !== null) return { h: 24 as const, p_death: r.p_24, placeholder: null };
-    return { h: r.h, p_death: r.p_death, placeholder: m?.h72 ?? null };
+  const build = async () => {
+    const source = await sourceOf(c.env);
+    const snap = await source.latest(LATEST_ROWS);
+    const placeholders = new Map<string, { h72: string | null; lead24: boolean }>();
+    for (const r of snap.rows) {
+      if (r.model_hash === null || placeholders.has(r.model_hash)) continue;
+      const model = await modelFor(source, r.model_hash);
+      const ph = model ? cardPlaceholders(model) : {};
+      placeholders.set(r.model_hash, {
+        h72: ph["72"] ?? null,
+        lead24: ph["72"] !== undefined && ph["24"] === undefined,
+      });
+    }
+    const shown = (r: (typeof snap.rows)[number]) => {
+      const m = r.model_hash === null ? undefined : placeholders.get(r.model_hash);
+      if (m?.lead24 && r.p_24 !== null) return { h: 24 as const, p_death: r.p_24, placeholder: null };
+      return { h: r.h, p_death: r.p_death, placeholder: m?.h72 ?? null };
+    };
+    const body = LatestResponse.safeParse({
+      generated_at: nowS(),
+      mode: modeOf(c),
+      totals: { committed_forecasts: snap.committed_forecasts, commit_batches: snap.commit_batches },
+      rows: snap.rows.map((r) => ({
+        mint: r.mint,
+        symbol: r.symbol,
+        name: r.name,
+        dex: r.dex,
+        quote: r.quote,
+        ...(({ h, p_death }) => ({ h, p_death }))(shown(r)),
+        t0: r.t0,
+        model_short: r.model_hash?.slice(0, 12) ?? null,
+        batch_id: r.batch_id,
+        batch_status: r.batch_id === null ? "none" : "confirmed",
+        note: r.note,
+        placeholder: shown(r).placeholder,
+      })),
+    });
+    if (!body.success) throw new ApiFailure(500, "schema_mismatch", "Response failed its schema");
+    c.header("cache-control", CACHE.latest);
+    return c.json(body.data);
   };
-  const body = LatestResponse.safeParse({
-    generated_at: nowS(),
-    mode: modeOf(c),
-    totals: { committed_forecasts: snap.committed_forecasts, commit_batches: snap.commit_batches },
-    rows: snap.rows.map((r) => ({
-      mint: r.mint,
-      symbol: r.symbol,
-      name: r.name,
-      dex: r.dex,
-      quote: r.quote,
-      ...(({ h, p_death }) => ({ h, p_death }))(shown(r)),
-      t0: r.t0,
-      model_short: r.model_hash?.slice(0, 12) ?? null,
-      batch_id: r.batch_id,
-      batch_status: r.batch_id === null ? "none" : "confirmed",
-      note: r.note,
-      placeholder: shown(r).placeholder,
-    })),
-  });
-  if (!body.success) throw new ApiFailure(500, "schema_mismatch", "Response failed its schema");
-  c.header("cache-control", CACHE.latest);
-  return c.json(body.data);
+  return edgeCached(c, build, { staleIfError: true });
 });
 
 /** "Buyable now" list (home page): see `BuyableResponse`. No query parameters. */
@@ -848,52 +874,55 @@ const BUYABLE_ROWS = 12;
 tokenApp.get("/api/buyable", async (c) => {
   if (Object.keys(c.req.query()).length > 0)
     throw new ApiFailure(400, "bad_request", "This endpoint takes no query parameters.");
-  const source = await sourceOf(c.env);
-  const now = nowS();
-  const recent = await source.recentBelow(now - MAX_ESTIMATE_AGE_S, BUY_P_DEATH_BLOCK, 400);
-  const lossHead = new Map<string, { h: number; placeholder: boolean } | null>();
-  const seen = new Set<string>();
-  const rows: LatestRow[] = [];
-  for (const r of recent) {
-    if (rows.length >= BUYABLE_ROWS) break;
-    if (seen.has(r.mint)) continue;
-    if (!lossHead.has(r.model_hash)) {
-      const model = await modelFor(source, r.model_hash);
-      const h = model ? lossHeadOf(model) : null;
-      lossHead.set(
-        r.model_hash,
-        model && h ? { h, placeholder: cardPlaceholders(model)[String(h)] !== undefined } : null,
-      );
+  const build = async () => {
+    const source = await sourceOf(c.env);
+    const now = nowS();
+    const recent = await source.recentBelow(now - MAX_ESTIMATE_AGE_S, BUY_P_DEATH_BLOCK, 400);
+    const lossHead = new Map<string, { h: number; placeholder: boolean } | null>();
+    const seen = new Set<string>();
+    const rows: LatestRow[] = [];
+    for (const r of recent) {
+      if (rows.length >= BUYABLE_ROWS) break;
+      if (seen.has(r.mint)) continue;
+      if (!lossHead.has(r.model_hash)) {
+        const model = await modelFor(source, r.model_hash);
+        const h = model ? lossHeadOf(model) : null;
+        lossHead.set(
+          r.model_hash,
+          model && h ? { h, placeholder: cardPlaceholders(model)[String(h)] !== undefined } : null,
+        );
+      }
+      const lh = lossHead.get(r.model_hash);
+      if (!lh || lh.placeholder || r.h !== lh.h) continue;
+      seen.add(r.mint);
+      rows.push({
+        mint: r.mint,
+        symbol: r.symbol,
+        name: r.name,
+        dex: r.dex,
+        quote: r.quote,
+        h: r.h,
+        p_death: r.p_death,
+        t0: r.t0,
+        model_short: r.model_hash.slice(0, 12),
+        batch_id: r.batch_id,
+        batch_status: "confirmed",
+        note: null,
+        placeholder: null,
+      });
     }
-    const lh = lossHead.get(r.model_hash);
-    if (!lh || lh.placeholder || r.h !== lh.h) continue;
-    seen.add(r.mint);
-    rows.push({
-      mint: r.mint,
-      symbol: r.symbol,
-      name: r.name,
-      dex: r.dex,
-      quote: r.quote,
-      h: r.h,
-      p_death: r.p_death,
-      t0: r.t0,
-      model_short: r.model_hash.slice(0, 12),
-      batch_id: r.batch_id,
-      batch_status: "confirmed",
-      note: null,
-      placeholder: null,
+    const body = BuyableResponse.safeParse({
+      generated_at: now,
+      mode: modeOf(c),
+      max_p: BUY_P_DEATH_BLOCK,
+      max_age_s: MAX_ESTIMATE_AGE_S,
+      rows,
     });
-  }
-  const body = BuyableResponse.safeParse({
-    generated_at: now,
-    mode: modeOf(c),
-    max_p: BUY_P_DEATH_BLOCK,
-    max_age_s: MAX_ESTIMATE_AGE_S,
-    rows,
-  });
-  if (!body.success) throw new ApiFailure(500, "schema_mismatch", "Response failed its schema");
-  c.header("cache-control", CACHE.latest);
-  return c.json(body.data);
+    if (!body.success) throw new ApiFailure(500, "schema_mismatch", "Response failed its schema");
+    c.header("cache-control", CACHE.latest);
+    return c.json(body.data);
+  };
+  return edgeCached(c, build, { staleIfError: true });
 });
 
 tokenApp.get("/api/cohorts", async (c) => {
@@ -901,7 +930,7 @@ tokenApp.get("/api/cohorts", async (c) => {
   const body = CohortsResponse.parse({
     generated_at: nowS(),
     min_n: MIN_COHORT_N,
-    cohorts: curvesOf(await source.resolved()),
+    cohorts: await cohortCurves(c, source),
     caption: SURVIVAL_CAPTION,
   });
   c.header("cache-control", CACHE.cohorts);

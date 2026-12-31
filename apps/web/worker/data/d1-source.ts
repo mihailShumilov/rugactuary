@@ -1,4 +1,5 @@
 /** D1 + R2 implementation of DataSource (`live` / `replay`). Read-only: SELECT and GET only. */
+import { WEB_AGGREGATE_SQL, type WebAggregateName } from "@rug-actuary/db/aggregates";
 import { z } from "zod";
 import {
   BatchRow,
@@ -32,7 +33,28 @@ async function first<T>(stmt: D1PreparedStatement, schema: z.ZodType<T>): Promis
   return row === null ? null : schema.parse(row);
 }
 
+/** Older stored counts mean the engine stopped refreshing them: count again instead. */
+export const AGGREGATES_MAX_AGE_S = 3 * 3600;
+const StoredAggregates = z.record(z.string(), z.array(z.unknown()));
+
 export function d1Source(db: D1Database, bucket: R2Bucket): DataSource {
+  // One read per request (a source lives for one request): the counts of one response are from the same moment.
+  let stored: Promise<z.infer<typeof StoredAggregates> | null> | null = null;
+  const readStored = async () => {
+    const row = await first(
+      db
+        .prepare("SELECT computed_at, json FROM web_aggregates WHERE id = 1 AND computed_at >= ?")
+        .bind(Math.floor(Date.now() / 1000) - AGGREGATES_MAX_AGE_S),
+      SnapshotRow,
+    );
+    return row === null ? null : StoredAggregates.parse(JSON.parse(row.json));
+  };
+  /** Counts stored by the engine (one row read), or the same query live when there are none. */
+  const aggregate = async <T>(name: WebAggregateName, schema: z.ZodType<T>): Promise<T[]> => {
+    stored ??= readStored();
+    const rows = (await stored)?.[name];
+    return rows === undefined ? all(db.prepare(WEB_AGGREGATE_SQL[name]), schema) : z.array(schema).parse(rows);
+  };
   return {
     listBatches: ({ kind, limit, after }) =>
       all(
@@ -78,54 +100,15 @@ export function d1Source(db: D1Database, bucket: R2Bucket): DataSource {
         PoolPredictionRow,
       ),
 
-    predictionCounts: () =>
-      all(
-        db.prepare(
-          `SELECT p.h, p.model_hash, p.status, p.skip_reason, COUNT(*) AS n,
-                  MIN(b.block_time) AS first_at, MAX(b.block_time) AS last_at
-           FROM predictions p LEFT JOIN batches b ON b.batch_id = p.batch_id AND b.status = 'confirmed'
-           GROUP BY p.h, p.model_hash, p.status, p.skip_reason`,
-        ),
-        PredictionCountRow,
-      ),
+    predictionCounts: () => aggregate("prediction_counts", PredictionCountRow),
 
-    outcomeCounts: () =>
-      all(
-        db.prepare(
-          `SELECT o.h, p.model_hash, o.status, o.death_reason, COUNT(*) AS n
-           FROM outcomes o
-           JOIN predictions p ON p.id = o.prediction_id AND p.status = 'committed'
-           JOIN batches rb ON rb.batch_id = o.resolve_batch_id AND rb.status = 'confirmed'
-           GROUP BY o.h, p.model_hash, o.status, o.death_reason`,
-        ),
-        OutcomeCountRow,
-      ),
+    outcomeCounts: () => aggregate("outcome_counts", OutcomeCountRow),
 
-    resolvedPools: () => {
-      const base = `FROM outcomes o
-        JOIN predictions p ON p.id = o.prediction_id AND p.status = 'committed'
-        JOIN batches rb ON rb.batch_id = o.resolve_batch_id AND rb.status = 'confirmed'
-        WHERE o.status IN ('dead', 'alive')`;
-      return all(
-        db.prepare(
-          `SELECT o.h, p.model_hash, COUNT(DISTINCT p.pool_address) AS pools ${base} GROUP BY o.h, p.model_hash
-           UNION ALL
-           SELECT o.h, NULL AS model_hash, COUNT(DISTINCT p.pool_address) AS pools ${base} GROUP BY o.h`,
-        ),
-        ResolvedPoolsRow,
-      );
-    },
+    resolvedPools: () => aggregate("resolved_pools", ResolvedPoolsRow),
 
-    decisionPointSkips: () =>
-      all(
-        db.prepare(
-          "SELECT reason, COUNT(*) AS n FROM decision_points WHERE status = 'skipped' AND reason IS NOT NULL GROUP BY reason",
-        ),
-        ReasonCountRow,
-      ),
+    decisionPointSkips: () => aggregate("decision_point_skips", ReasonCountRow),
 
-    decisionPointStatus: () =>
-      all(db.prepare("SELECT status, COUNT(*) AS n FROM decision_points GROUP BY status"), StatusCountRow),
+    decisionPointStatus: () => aggregate("decision_point_status", StatusCountRow),
 
     latestSnapshot: (kind) =>
       first(

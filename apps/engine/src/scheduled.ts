@@ -6,16 +6,31 @@ export const CRON_CONFIRMATORY = "35 3-23 * * *";
 
 import { createCoinGeckoClient } from "@rug-actuary/coingecko";
 import { activeModelHash } from "@rug-actuary/db";
-import { collectDeps, collectTick } from "./collector/collect";
+import { makeClient } from "./collector/cg";
+import { collectDeps, collectTick, outageTick } from "./collector/collect";
+import { checkKey } from "./collector/key-health";
 import { recordSolPrice } from "./collector/sol-price";
 import { runCommitter } from "./committer/committer";
 import { autoCommitConfirmatory } from "./committer/confirmatory-cron";
 import { ConcurrencyConflict } from "./committer/ports";
 import { committerConfigured, committerDeps, jsonLog, redact } from "./committer/runtime";
 import { exportDataset } from "./dataset/export";
+import { refreshWebAggregates } from "./export/web-aggregates";
 import { recordGateUsage } from "./gate/usage-snapshot";
 import { pilotTick } from "./pilot/m0-pilot";
 import { runConfirmatoryCron, runNightlyMetrics, runResolveCron } from "./resolver/runtime";
+
+/** False while CoinGecko rejects the key (key-health.ts). A failed check never stops the feed by itself. */
+async function keyUsable(env: Env): Promise<boolean> {
+  try {
+    const gate = env.CG_GATE.get(env.CG_GATE.idFromName("global"));
+    const cg = env.COINGECKO_API_KEY ? makeClient({ apiKey: env.COINGECKO_API_KEY, gate }) : null;
+    return await checkKey({ db: env.DB, cg, now: () => Math.floor(Date.now() / 1000), log: jsonLog });
+  } catch (err) {
+    jsonLog("error", "cg_key.check_failed", { error: err instanceof Error ? err.name : "unknown" });
+    return Boolean(env.COINGECKO_API_KEY);
+  }
+}
 
 /** Cron dispatch (BUILD_SPEC §6.6): collect (pilot, collector, committer), resolve, nightly metrics. */
 export async function handleScheduled(controller: ScheduledController, env: Env): Promise<string> {
@@ -32,7 +47,17 @@ export async function handleScheduled(controller: ScheduledController, env: Env)
               ? "confirmatory"
               : "unknown";
   console.log(JSON.stringify({ level: "info", event: `cron.${job}`, cron: controller.cron }));
-  if (job === "collect" && env.MODE === "live" && env.COINGECKO_API_KEY) {
+  const usable = (job === "collect" || job === "resolve") && env.MODE === "live" ? await keyUsable(env) : false;
+  if (job === "collect" && env.MODE === "live" && !usable) {
+    try {
+      const modelHash = await activeModelHash(env.DB, env.MODEL_HASH);
+      const res = await outageTick({ db: env.DB, now: () => Math.floor(Date.now() / 1000), modelHash });
+      jsonLog("warn", "collector.key_outage", res);
+    } catch (err) {
+      jsonLog("error", "collector.outage_tick_failed", { error: err instanceof Error ? err.name : "unknown" });
+    }
+  }
+  if (job === "collect" && usable && env.COINGECKO_API_KEY) {
     try {
       const gate = env.CG_GATE.get(env.CG_GATE.idFromName("global"));
       const res = await pilotTick({ bucket: env.RAW, gate, apiKey: env.COINGECKO_API_KEY });
@@ -50,7 +75,7 @@ export async function handleScheduled(controller: ScheduledController, env: Env)
       );
     }
   }
-  if (job === "collect" && env.MODE === "live" && env.COINGECKO_API_KEY) {
+  if (job === "collect" && usable && env.COINGECKO_API_KEY) {
     try {
       // Forward collector (ADR 002): discover, snapshot due decision points, enqueue PoolJobs, window-end reserves.
       const summary = await collectTick({
@@ -65,7 +90,7 @@ export async function handleScheduled(controller: ScheduledController, env: Env)
       });
     }
   }
-  if (job === "collect" && env.MODE === "live" && env.COINGECKO_API_KEY) {
+  if (job === "collect" && usable && env.COINGECKO_API_KEY) {
     try {
       // SOL/USD for the web Worker's capped-buy price cross-check (ADR 008, security review M3).
       const gate = env.CG_GATE.get(env.CG_GATE.idFromName("global"));
@@ -97,9 +122,21 @@ export async function handleScheduled(controller: ScheduledController, env: Env)
       jsonLog("error", "gate.usage_snapshot_failed", { error: err instanceof Error ? err.name : "unknown" });
     }
   }
+  if (job === "collect" && env.MODE === "live") {
+    try {
+      if (await refreshWebAggregates(env.DB, Math.floor(Date.now() / 1000)))
+        jsonLog("info", "web_aggregates.stored", {});
+    } catch (err) {
+      jsonLog("error", "web_aggregates.failed", {
+        error: err instanceof Error ? err.name : "unknown",
+        message: err instanceof Error ? redact(err.message).slice(0, 200) : null,
+      });
+    }
+  }
   if (job === "resolve" && env.MODE === "live") {
     // Resolver (BUILD_SPEC §6.6 B): outcomes, resolve batches, hourly metrics. Budget refusals wait for the next hour.
-    await runResolveCron(env, jsonLog);
+    // Key outage: only what is already stored is resolved; a rejected key is never an OHLCV attempt (protocol §3).
+    await runResolveCron(env, jsonLog, usable ? {} : { maxOhlcvCalls: 0 });
   }
   if (job === "nightly_early" && env.MODE === "live") {
     // Confirmatory test and dataset export: separate from the metrics snapshot, which is CPU-heavy (9 Dec 2026).

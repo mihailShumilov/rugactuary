@@ -175,7 +175,7 @@ export function ModeBanner() {
     const frozen = health.data?.frozen_at ?? null;
     return (
       <Banner>
-        replay mode · live feed ended · stored forecasts{frozen !== null ? ` up to ${formatTime(frozen)}` : ""}
+        replay mode · live feed paused · stored forecasts{frozen !== null ? ` up to ${formatTime(frozen)}` : ""}
       </Banner>
     );
   }

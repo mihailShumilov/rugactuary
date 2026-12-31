@@ -190,7 +190,10 @@ flowchart LR
 ### 3.3 Modes
 `MODE` env var:
 - `live` — default in production.
-- `replay` — never calls CoinGecko. Serves the latest stored snapshots and predictions from D1/R2. A banner shows the freeze timestamp. Switch production to `replay` before 31 Dec, when the hackathon key expires.
+- `replay` — never calls CoinGecko. Serves the latest stored snapshots and predictions from D1/R2. A banner shows the freeze timestamp. Production switches by itself while CoinGecko rejects the key:
+  - The collect and resolve crons first probe the key (1 credit). Two rejections in a row open a row in `cg_key_outages`; the first accepted probe closes it. Budget refusals, network errors and 5xx never change the state.
+  - While a row is open, a site configured as `live` answers as `replay` (looked up once a minute per isolate). The engine collects nothing and releases no nightly model. It still closes overdue points as `late`, sends batches already built, and resolves forecasts from stored data.
+  - A new key set with `wrangler secret put` therefore resumes collection within 15 minutes, with no other deploy.
 - `fixtures` — local/offline demo. Reads a committed fixture pack from `fixtures/`. No keys needed. `pnpm demo` uses it.
 
 ---
@@ -972,7 +975,7 @@ All JSON. Errors use `{ error: { code, message } }` with proper HTTP codes. Ever
 | `GET /api/predictions?pool=` | committed predictions of a pool with tx and proof links | 60 s |
 | `GET /api/models/:hash` | `model.json` (verified against its hash) + `card` | immutable |
 | `GET /api/cohorts` | KM curves + LGD tables | 1 h |
-| `GET /api/status` | ops info (no secrets); gate usage from the latest `gate_usage_snapshots` row the engine writes on each collect tick, with `as_of` | no-store |
+| `GET /api/status` | ops info (no secrets); gate usage from the latest `gate_usage_snapshots` row the engine writes on each collect tick, with `as_of` | 60 s |
 | `POST /api/buy/build` | `{ transaction }` | no-store |
 | `POST /api/rpc` | JSON-RPC passthrough (allowlist) | no-store |
 | `GET /actions.json`, `GET/POST /api/actions/size/:mint` | Solana Actions spec | GET 60 s |
@@ -1184,7 +1187,7 @@ Critical path: **forward commitments must start on 3 Dec**. Forecasts made on 3�
 | M6 | 10–13 Dec | **Polish & proof** | First 7-day batches resolved (from 10 Dec) → live reliability chart; `/cohorts`, `/method`; replay mode tested; README, methodology, model card; Lighthouse/axe budgets met; visual/a11y review PASS; cold rubric review #2 |
 | M7 | 14 Dec | **Video & submission draft** | 3-min video recorded and uploaded (public link); submission answers drafted; X posts drafted |
 | M8 | 15 Dec by 14:00 | **Submit** | Submitted on Superteam Earn; release checklist all green; tag `v1.0.0` |
-| Post | 16–31 Dec | Keep live, then replay | Collector keeps committing through judging (22 Dec). Before key expiry (31 Dec) switch to `MODE=replay` |
+| Post | 16–31 Dec | Keep live, then replay | Collector keeps committing through judging (22 Dec). On key expiry (31 Dec) the site switches to `replay` by itself (§3.3) |
 
 **Daily ritual:**
 - **Morning:** check `/status` (credits, lag, committer balance) and fix red items first.
@@ -1258,7 +1261,7 @@ Critical path: **forward commitments must start on 3 Dec**. Forecasts made on 3�
 | Jupiter free key limits (≈1 RPS) | 429s | Cache 15 s, queue builds, degrade "Buy capped" to Blink only |
 | Dialect registry not approved in time | No unfurl on X | Demo via dial.to; state status in README |
 | Committer tx failures | 3 failures | Retry next cycle; alert; batches stay `built` and are committed late with honest timestamps (window starts at block_time anyway) |
-| CoinGecko key expiry (31 Dec) | — | Switch to `MODE=replay` on 30 Dec |
+| CoinGecko key expiry (31 Dec) | — | Automatic `replay` while the key is rejected (§3.3) |
 | Domain not ready | — | Use workers.dev; Blink icon URLs via `PUBLIC_BASE_URL` |
 | Solo bandwidth | Milestone slips > 1 day | Apply the cut list |
 

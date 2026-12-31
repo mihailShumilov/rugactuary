@@ -130,10 +130,12 @@ export interface TokenSource {
   batch(batchId: string): Promise<BatchRow | null>;
   /** Raw `public/models/<hash>.json`. */
   modelJson(hash: string): Promise<string | null>;
+  /** Every resolved (dead or alive) committed head. */
   resolved(): Promise<ResolvedRow[]>;
   /** Resolved (dead or alive) committed records of head `h` made at decision point `offsetH`: count and dead. */
   resolvedCount(offsetH: number, h: number): Promise<{ n: number; dead: number }>;
-  driverRows(head: number): Promise<DriverRow[]>;
+  /** Resolved heads of one DEX and quote with their feature vectors, newest first, bounded. */
+  driverRows(head: number, dex: string, quote: string): Promise<DriverRow[]>;
 }
 
 export class SourceUnavailable extends Error {
@@ -143,8 +145,10 @@ export class SourceUnavailable extends Error {
 export const modelKey = (hash: string) => `public/models/${hash}.json`;
 export const batchFileKey = (batchId: string) => `public/batches/${batchId}.jsonl`;
 
-/** Hard cap on rows read for cohort statistics (hackathon-scale tables; keeps one request bounded). */
-export const RESOLVED_LIMIT = 20_000;
+/** Resolved rows are read in pages of this size until there are no more. */
+export const RESOLVED_PAGE = 10_000;
+/** Newest feature vectors read for the drivers of one token (keeps one request bounded). */
+export const DRIVER_ROWS_LIMIT = 20_000;
 
 function parseRows<T>(schema: z.ZodType<T>, rows: unknown[]): T[] {
   return rows.map((r) => schema.parse(r));
@@ -291,30 +295,38 @@ export function d1TokenSource(db: D1Database, bucket: R2Bucket): TokenSource {
       return obj ? obj.text() : null;
     },
     async resolved() {
-      const rows = await all(
-        z.object({
-          pool: z.string(),
-          offset_h: Int,
-          h: Int,
-          dex: z.string(),
-          quote: z.string(),
-          reserve_t0: z.number(),
-          s: Int,
-          died: Int,
-          death_time: Int.nullable(),
-        }),
-        `SELECT p.pool_address AS pool, p.offset_h, p.h, pl.dex_id AS dex, pl.quote_kind AS quote, p.reserve_t0,
+      const page = (after: string) =>
+        all(
+          z.object({
+            id: z.string(),
+            pool: z.string(),
+            offset_h: Int,
+            h: Int,
+            dex: z.string(),
+            quote: z.string(),
+            reserve_t0: z.number(),
+            s: Int,
+            died: Int,
+            death_time: Int.nullable(),
+          }),
+          `SELECT p.id, p.pool_address AS pool, p.offset_h, p.h, pl.dex_id AS dex, pl.quote_kind AS quote, p.reserve_t0,
            b.block_time AS s, o.died AS died, o.death_time
          FROM predictions p
          JOIN outcomes o ON o.prediction_id = p.id AND o.status IN ('dead', 'alive')
          JOIN batches b ON b.batch_id = p.batch_id AND b.kind = 'commit' AND b.status = 'confirmed' AND b.block_time IS NOT NULL
          JOIN pools pl ON pl.pool_address = p.pool_address
-         WHERE p.status = 'committed' LIMIT ${RESOLVED_LIMIT}`,
-      );
-      return parseRows(
-        ResolvedRow,
-        rows.map((r) => ({ ...r, died: r.died === 1 })),
-      );
+         WHERE p.status = 'committed' AND p.id > ? ORDER BY p.id LIMIT ${RESOLVED_PAGE}`,
+          after,
+        );
+      const out: ResolvedRow[] = [];
+      let after = "";
+      for (;;) {
+        const rows = await page(after);
+        for (const { id: _, ...r } of rows) out.push(ResolvedRow.parse({ ...r, died: r.died === 1 }));
+        const last = rows.at(-1);
+        if (!last || rows.length < RESOLVED_PAGE) return out;
+        after = last.id;
+      }
     },
     async resolvedCount(offsetH, h) {
       const r = await first(
@@ -329,7 +341,7 @@ export function d1TokenSource(db: D1Database, bucket: R2Bucket): TokenSource {
       );
       return { n: r?.n ?? 0, dead: r?.dead ?? 0 };
     },
-    async driverRows(head) {
+    async driverRows(head, dex, quote) {
       const rows = await all(
         z.object({
           dex: z.string(),
@@ -344,8 +356,11 @@ export function d1TokenSource(db: D1Database, bucket: R2Bucket): TokenSource {
          JOIN outcomes o ON o.prediction_id = p.id AND o.status IN ('dead', 'alive')
          JOIN features f ON f.pool_address = p.pool_address AND f.t0 = p.t0 AND f.feature_version = 'F1'
          JOIN pools pl ON pl.pool_address = p.pool_address
-         WHERE p.status = 'committed' AND p.h = ? LIMIT ${RESOLVED_LIMIT}`,
+         WHERE p.status = 'committed' AND p.h = ? AND pl.dex_id = ? AND pl.quote_kind = ?
+         ORDER BY p.t0 DESC, p.id LIMIT ${DRIVER_ROWS_LIMIT}`,
         head,
+        dex,
+        quote,
       );
       return parseRows(
         DriverRow,

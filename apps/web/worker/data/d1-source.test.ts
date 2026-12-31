@@ -287,7 +287,7 @@ describe("routes in live mode over D1 + R2", () => {
       default: {
         match: async (req: Request) => store.get(req.url)?.clone(),
         put: async (req: Request, res: Response) => {
-          puts.push(req.url);
+          if (!req.url.includes("/stale/")) puts.push(req.url); // stale copies: resilience.test.ts
           store.set(req.url, res);
         },
       },

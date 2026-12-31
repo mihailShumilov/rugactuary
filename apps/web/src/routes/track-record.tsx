@@ -101,8 +101,8 @@ function TrackRecordBody({ data }: { data: TrackRecord }) {
       {data.mode === "replay" && (
         <p role="note" className="mt-6 rounded-md border border-risk-mid bg-surface p-3 text-sm">
           <span className="font-medium">Replay mode.</span> Collection stopped
-          {data.frozen_at !== null ? ` at ${fmtUtc(data.frozen_at)}` : ""}: this page shows the stored record as of
-          then, and nothing after that time is forecast or resolved.
+          {data.frozen_at !== null ? ` at ${fmtUtc(data.frozen_at)}` : ""}: no new forecasts are made after that time.
+          Forecasts committed before it can still get an outcome.
         </p>
       )}
 

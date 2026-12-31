@@ -192,6 +192,24 @@ before use.
 
 ## Operations log
 
+### 31 Dec 2026: automatic replay on key expiry; D1 overload; cohort curves over all rows
+
+- **Key expiry.** The hackathon key expires today and the next one is at least three days away. The engine now detects a
+  rejected key and the site switches to `replay` and back by itself (BUILD_SPEC §3.3). Key rejections that arrive as 400
+  or 403 with a CoinGecko key code are treated like 401. Before, the resolver would have counted them as failed OHLCV
+  attempts, and three of those make a forecast `unresolvable` for good.
+- **Known effect on outcomes.** Reserve observations exist only for windows seen live ([e, e + 2 h], protocol §3). A
+  forecast whose window closes inside an outage can still be labelled `dead` by price or inactivity once OHLCV is
+  available again, but otherwise becomes `unresolvable`, never `alive`. Metrics and training rows from that period are
+  therefore biased towards deaths. The labels stay as the protocol defines them; `cg_key_outages` keeps the exact times
+  so that these windows can be reported separately.
+- **D1 overload.** `/api/status`, `/api/track-record` and `/api/model-runs` answered 500 while D1 reported "D1 DB is
+  overloaded. Too many resources consumed within a 10 second window". Status checks run in parallel at that moment added
+  to the load. The five heavy counts are now computed by the engine about once an hour (`web_aggregates`), hot answers
+  are cached at the edge, and a failed answer is replaced by the last good one if it is under an hour old.
+- **Cohort curves.** The site read at most 20,000 resolved heads in no defined order; there were 32,008. It now reads all
+  of them in pages. Forecasts, the track record and its metrics never used that query.
+
 ### 30 Dec 2026: nightly metrics snapshot missing; bootstrap made faster
 
 - **What happened:** the `40 3 * * *` cron stored no nightly snapshot on 30 Dec. The site keeps showing the intervals of

@@ -46,6 +46,7 @@ import { clientIp } from "./buy-service";
 import { d1Source } from "./data/d1-source";
 import { fixtureSource, loadFixtureTables } from "./data/fixture-source";
 import { type BatchRow, batchFileKey, type DataSource, manifestKey, validationReportKey } from "./data/source";
+import { edgeCached } from "./edge-cache";
 import { firstLookApp } from "./first-look";
 import { allowedByLimiter } from "./guards";
 import { rpcProxyRoutes } from "./rpc-proxy";
@@ -217,32 +218,6 @@ async function commitBatchRow(source: DataSource, rawId: string): Promise<BatchR
     throw new ApiFailure(501, "not_implemented", "Proofs by pool and head exist for commit batches only");
   if (row.kind !== "commit") throw new ApiFailure(400, "bad_request", `A ${row.kind} batch has no records`);
   return row;
-}
-
-/**
- * Edge cache (`caches.default`) for GET responses that are identical for every client (security review m5): the
- * track record and confirmed public batch files. A miss builds and stores a 200 response by its cache-control. Off in
- * MODE=fixtures and where the Cache API is absent (unit tests).
- */
-async function edgeCached(c: C, build: () => Promise<Response>): Promise<Response> {
-  const cache = modeOf(c.env) === "fixtures" || typeof caches === "undefined" ? null : caches.default;
-  if (!cache) return build();
-  // The mode is part of the key: switching to replay must not serve answers cached in live (they say mode "live").
-  const u = new URL(c.req.url);
-  const key = new Request(`https://edge-cache.internal/${modeOf(c.env)}${u.pathname}${u.search}`, { method: "GET" });
-  const hit = await cache.match(key);
-  if (hit) return new Response(hit.body, hit);
-  const res = await build();
-  if (res.status === 200) {
-    const put = cache.put(key, res.clone());
-    try {
-      c.executionCtx.waitUntil(put);
-    } catch (e) {
-      if (!(e instanceof Error)) throw e;
-      await put; // no execution context (e.g. app.request in tests)
-    }
-  }
-  return res;
 }
 
 export const app = new Hono<AppEnv>();
@@ -494,7 +469,7 @@ function parseStored<T>(schema: z.ZodType<T>, json: string, what: string): T {
 
 app.get("/api/track-record", async (c) => {
   parse(z.strictObject({}), c.req.query(), "query");
-  return edgeCached(c, async () => {
+  const build = async () => {
     const source = sourceOf(c.env);
     const base = baseUrl(c);
     const explorer = modeOf(c.env) !== "fixtures";
@@ -558,7 +533,8 @@ app.get("/api/track-record", async (c) => {
       },
     });
     return send(c, TrackRecord, body, CACHE.trackRecord);
-  });
+  };
+  return edgeCached(c, build, { staleIfError: true });
 });
 
 app.get("/api/models/:hash", async (c) => {
@@ -605,72 +581,80 @@ async function gateUsage(source: DataSource, env: WebBindings): Promise<z.infer<
 
 /** Nightly model builds (ADR 012), failed ones included. */
 app.get("/api/model-runs", async (c) => {
-  const [rows, active, now] = await Promise.all([sourceOf(c.env).modelRuns(), activeModel(c.env), nowOf(c.env)]);
-  return send(
-    c,
-    ModelRunsResponse,
-    {
-      generated_at: now,
-      active_model_hash: active,
-      builds: rows.builds.map(({ failures_json, ...b }) => ({
-        ...b,
-        model_url: b.model_hash && `/public/models/${b.model_hash}.json`,
-        failures: z.array(z.string()).parse(JSON.parse(failures_json)),
-      })),
-      validations: rows.validations.map(({ report_json, ...v }) => ({
-        ...v,
-        report: z.record(z.string(), z.unknown()).parse(JSON.parse(report_json)),
-      })),
-      activations: rows.activations,
-    },
-    CACHE.short,
-  );
+  parse(z.strictObject({}), c.req.query(), "query");
+  const build = async () => {
+    const [rows, active, now] = await Promise.all([sourceOf(c.env).modelRuns(), activeModel(c.env), nowOf(c.env)]);
+    return send(
+      c,
+      ModelRunsResponse,
+      {
+        generated_at: now,
+        active_model_hash: active,
+        builds: rows.builds.map(({ failures_json, ...b }) => ({
+          ...b,
+          model_url: b.model_hash && `/public/models/${b.model_hash}.json`,
+          failures: z.array(z.string()).parse(JSON.parse(failures_json)),
+        })),
+        validations: rows.validations.map(({ report_json, ...v }) => ({
+          ...v,
+          report: z.record(z.string(), z.unknown()).parse(JSON.parse(report_json)),
+        })),
+        activations: rows.activations,
+      },
+      CACHE.short,
+    );
+  };
+  return edgeCached(c, build, { staleIfError: true });
 });
 
 app.get("/api/status", async (c) => {
-  const source = sourceOf(c.env);
-  const base = baseUrl(c);
-  const explorer = modeOf(c.env) !== "fixtures";
-  const [commit, resolve, snap, decisionPoints, gate, totals, outcomes, now] = await Promise.all([
-    source.listBatches({ kind: "commit", limit: 1, after: null }),
-    source.listBatches({ kind: "resolve", limit: 1, after: null }),
-    source.latestSnapshot(),
-    source.decisionPointStatus(),
-    gateUsage(source, c.env),
-    source.batchTotals(),
-    source.outcomeCounts(),
-    nowOf(c.env),
-  ]);
-  const total = (kind: string) => totals.find((t) => t.kind === kind);
-  // TODO(M6): committer balance (getBalance via the Helius proxy), queue lag, last collector run and last errors
-  // (BUILD_SPEC §11.1 /status) need engine-side records the web cannot read yet.
-  return send(
-    c,
-    StatusResponse,
-    {
-      mode: modeOf(c.env),
-      // Fixtures set no MODEL_HASH: use the model of the latest commit batch, the one the track record shows.
-      model_hash: Hex64.nullable()
-        .catch(null)
-        .parse((await activeModel(c.env)) ?? (modeOf(c.env) === "fixtures" ? (commit[0]?.model_hash ?? null) : null)),
-      generated_at: now,
-      latest: {
-        commit: commit[0] ? summary(commit[0], base, explorer) : null,
-        resolve: resolve[0] ? summary(resolve[0], base, explorer) : null,
-        snapshot_at: snap?.computed_at ?? null,
+  parse(z.strictObject({}), c.req.query(), "query");
+  const build = async () => {
+    const source = sourceOf(c.env);
+    const base = baseUrl(c);
+    const explorer = modeOf(c.env) !== "fixtures";
+    const [commit, resolve, snap, decisionPoints, gate, totals, outcomes, now] = await Promise.all([
+      source.listBatches({ kind: "commit", limit: 1, after: null }),
+      source.listBatches({ kind: "resolve", limit: 1, after: null }),
+      source.latestSnapshot(),
+      source.decisionPointStatus(),
+      gateUsage(source, c.env),
+      source.batchTotals(),
+      source.outcomeCounts(),
+      nowOf(c.env),
+    ]);
+    const total = (kind: string) => totals.find((t) => t.kind === kind);
+    // TODO(M6): committer balance (getBalance via the Helius proxy), queue lag, last collector run and last errors
+    // (BUILD_SPEC §11.1 /status) need engine-side records the web cannot read yet.
+    return send(
+      c,
+      StatusResponse,
+      {
+        mode: modeOf(c.env),
+        // Fixtures set no MODEL_HASH: use the model of the latest commit batch, the one the track record shows.
+        model_hash: Hex64.nullable()
+          .catch(null)
+          .parse((await activeModel(c.env)) ?? (modeOf(c.env) === "fixtures" ? (commit[0]?.model_hash ?? null) : null)),
+        generated_at: now,
+        latest: {
+          commit: commit[0] ? summary(commit[0], base, explorer) : null,
+          resolve: resolve[0] ? summary(resolve[0], base, explorer) : null,
+          snapshot_at: snap?.computed_at ?? null,
+        },
+        totals: {
+          commit_batches: total("commit")?.batches ?? 0,
+          resolve_batches: total("resolve")?.batches ?? 0,
+          committed_records: total("commit")?.records ?? 0,
+          // Same definition as the track record: resolved (dead or alive) committed forecasts, not resolve-file rows.
+          resolved_records: outcomes.filter((r) => r.status !== "unresolvable").reduce((s, r) => s + r.n, 0),
+        },
+        decision_points: decisionPoints,
+        gate,
       },
-      totals: {
-        commit_batches: total("commit")?.batches ?? 0,
-        resolve_batches: total("resolve")?.batches ?? 0,
-        committed_records: total("commit")?.records ?? 0,
-        // Same definition as the track record: resolved (dead or alive) committed forecasts, not resolve-file rows.
-        resolved_records: outcomes.filter((r) => r.status !== "unresolvable").reduce((s, r) => s + r.n, 0),
-      },
-      decision_points: decisionPoints,
-      gate,
-    },
-    CACHE.none,
-  );
+      CACHE.short,
+    );
+  };
+  return edgeCached(c, build, { staleIfError: true });
 });
 
 // First look for tokens without a forecast (not committed): /api/token/:mint/first-look (worker/first-look.ts).

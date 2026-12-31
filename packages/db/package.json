@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./aggregates": "./src/aggregates.ts",
+    "./key-outage": "./src/key-outage.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p .",

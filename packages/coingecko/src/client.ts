@@ -1,6 +1,6 @@
 import { cacheKey, type QueryValue } from "./cache-key";
 import { ENDPOINTS, type EndpointName, type EndpointParams } from "./endpoints";
-import { AuthError, BudgetExceeded, CoinGeckoHttpError } from "./errors";
+import { AuthError, BudgetExceeded, CoinGeckoHttpError, isKeyRejection } from "./errors";
 import type { CgCategory } from "./index";
 
 export type AcquireResult = { ok: true } | { ok: false; retryAfterMs: number } | { ok: false; budgetExceeded: string };
@@ -139,10 +139,12 @@ export function createCoinGeckoClient(opts: ClientOptions) {
           },
         };
       }
-      if (res.status === 401) throw new AuthError();
       const retryable = !NO_RETRY.has(res.status) && (res.status === 429 || res.status >= 500);
       if (!retryable || attempts > RETRY_DELAYS_MS.length) {
-        throw new CoinGeckoHttpError(name, res.status, (await res.text()).slice(0, 300));
+        const text = await res.text();
+        // Never a CoinGeckoHttpError: callers count those as answers about a pool, not about our key.
+        if (isKeyRejection(res.status, text)) throw new AuthError(res.status);
+        throw new CoinGeckoHttpError(name, res.status, text.slice(0, 300));
       }
       const retryAfter = Number(res.headers.get("retry-after"));
       const base = RETRY_DELAYS_MS[attempts - 1] ?? 4000;

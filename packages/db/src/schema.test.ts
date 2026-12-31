@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import * as s from "./schema";
 
 describe("schema", () => {
-  it("declares every table from BUILD_SPEC §6.5 (+ reserve_observations, ADR 002; resolver_ohlcv, resolver; confirmatory_results, gate_usage_snapshots, 0006; sol_price_snapshots, web_daily_usage, 0008 ADR 008; model_*, 0012 ADR 012)", () => {
+  it("declares every table from BUILD_SPEC §6.5 (+ reserve_observations, ADR 002; resolver_ohlcv, resolver; confirmatory_results, gate_usage_snapshots, 0006; sol_price_snapshots, web_daily_usage, 0008 ADR 008; model_*, 0012 ADR 012; cg_key_outages, web_aggregates, 0014)", () => {
     const names = Object.values(s)
       .map((t) => getTableConfig(t).name)
       .sort();
@@ -15,6 +15,7 @@ describe("schema", () => {
       "backfill_progress",
       "backfill_runs",
       "batches",
+      "cg_key_outages",
       "cohort_stats",
       "confirmatory_results",
       "decision_points",
@@ -32,6 +33,7 @@ describe("schema", () => {
       "snapshots",
       "sol_price_snapshots",
       "train_rows",
+      "web_aggregates",
       "web_daily_usage",
     ]);
   });

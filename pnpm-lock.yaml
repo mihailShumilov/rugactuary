@@ -87,6 +87,9 @@ importers:
       '@rug-actuary/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@rug-actuary/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       '@rug-actuary/solana':
         specifier: workspace:*
         version: link:../../packages/solana

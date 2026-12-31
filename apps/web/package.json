@@ -21,6 +21,7 @@
     "@resvg/resvg-wasm": "^2.6.2",
     "@rug-actuary/config": "workspace:*",
     "@rug-actuary/core": "workspace:*",
+    "@rug-actuary/db": "workspace:*",
     "@rug-actuary/solana": "workspace:*",
     "@solana/kit": "^8.6.0",
     "@solana/kit-plugin-rpc": "^0.23.0",

@@ -11,7 +11,7 @@ import {
   loadModel,
   ModelError,
 } from "@rug-actuary/core";
-import { activeModelHash } from "@rug-actuary/db";
+import { activeModelHash, openKeyOutage } from "@rug-actuary/db";
 import { confirmatoryMemo, modelMemo } from "@rug-actuary/solana";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -46,6 +46,7 @@ async function readManifest(env: Env, date: string): Promise<z.infer<typeof Mani
 export async function releaseRefusal(env: Env, now: number): Promise<string | null> {
   if (env.MODE !== "live") return "MODE is not live";
   if (env.RETRAIN_ENABLED !== "true") return "RETRAIN_ENABLED is not true";
+  if ((await openKeyOutage(env.DB)) !== null) return "collection is paused: CoinGecko rejects the key";
   if (now < CONFIRMATORY_ANALYSIS_AT) return "before the analysis time (2026-12-15 00:00 UTC)";
   const row = await env.DB.prepare("SELECT json FROM confirmatory_results WHERE analysis_at = ?")
     .bind(CONFIRMATORY_ANALYSIS_AT)
